@@ -1,0 +1,36 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx/client-side-web-part-manifest.schema.json",
+  "id": "97f2e2cd-8e0a-4e8f-b074-92f22e6e0e9a",
+  "alias": "FlowControlWebPart",
+  "componentType": "WebPart",
+  "version": "*",
+  "manifestVersion": 2,
+  "requiresCustomScript": false,
+  "preconfiguredEntries": [{
+    "groupId": "5c03119e-3074-46fd-976b-c60198311f70",
+    "group": { "default": "SPS" },
+    "title": { "default": "SPS Flow Control" },
+    "description": { "default": "Run ordered Power Automate flows manually or after successful item operations." },
+    "officeFabricIconFontName": "Flow",
+    "properties": {
+      "buttonLabel": "Run flows",
+      "buttonDisplayMode": "text",
+      "appearanceMode": "manual",
+      "alignment": "right",
+      "buttonTextColor": "#000000",
+      "buttonBackgroundColor": "#f0f0f0",
+      "buttonBorderColor": "#f0f0f0",
+      "buttonBorderWidth": 1,
+      "buttonFontSize": 14,
+      "buttonCornerStyle": "square",
+      "buttonCornerRadius": 4,
+      "manualOperation": "manual",
+      "enableEventTriggers": false,
+      "eventSources": "GridControl,ListControl,DynamicForms,Calendar,EventRegistration",
+      "enableDiagnostics": true,
+      "cloud": "Commercial",
+      "signedUrlAcknowledged": false,
+      "steps": []
+    }
+  }]
+}

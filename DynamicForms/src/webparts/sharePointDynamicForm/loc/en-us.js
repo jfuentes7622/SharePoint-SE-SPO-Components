@@ -1,5 +1,14 @@
 define([], function() {
   return {
+    "GeneratedValueTitle": "Generated Value",
+    "GeneratedValueEnable": "Enable Generated Value",
+    "GeneratedValueFormula": "Formula",
+    "GeneratedValueInsert": "Insert Field",
+    "GeneratedValueSelect": "Choose a Text or Choice Column",
+    "GeneratedValuePreview": "Test Preview",
+    "GeneratedValueSample": "Sample Value for",
+    "GeneratedValueReadOnly": "Generated Value - Read Only",
+    "GeneratedValueHelp": "Use [InternalName] + 'text', JoinNonEmpty(' ', [FirstName], [LastName]), Trim, Upper or Lower. Generated text is read only and recalculated on every save, even when hidden. Empty fields become empty text; missing fields block saving. Native SharePoint forms and other applications do not run this formula.",
     "PropertyPaneDescription": "Dynamic form settings",
     "BasicGroupName": "Basic",
     "DescriptionFieldLabel": "Description",
@@ -187,6 +196,7 @@ define([], function() {
     "FormInvalidMessageDefault": "Invalid format",
     "FormStepValidationError": "Please complete all required fields before continuing",
     "FormSubmitFailedDefault": "Submit failed, please try again",
+    "FormAutomationFailed": "SharePoint save succeeded, but automation failed: {0}",
     "FormRedirectFailed": "Redirect failed: the target URL is not allowed.",
     "FormSubmitLabelEdit": "Save",
     "FormSubmitLabelAdd": "Add",

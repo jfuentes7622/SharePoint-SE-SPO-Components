@@ -1,0 +1,34 @@
+.sim-help-root .sim-help-dialog { box-sizing: border-box; width: 1100px; }
+.sim-help-root .sim-help-scroll { overflow: auto; min-height: 0; overflow-wrap: anywhere; }
+.sim-help-root .sim-help-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sim-help-root .sim-help-search input { flex: 1 1 180px; min-width: 0; max-width: 100%; }
+.sim-help-root .sim-help-layout { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px; }
+.sim-help-root nav { flex: 1 1 220px; min-width: 0; }
+.sim-help-root nav ul { list-style: none; padding: 0; margin: 0; }
+.sim-help-root nav li { margin-bottom: 6px; }
+.sim-help-root nav .gc-command-button { width: 100%; max-width: 100%; white-space: normal; text-align: center; justify-content: center; }
+.sim-help-root nav [aria-current="true"] { border: 2px solid currentColor; font-weight: bold; }
+.sim-help-root .sim-help-content { flex: 2 1 420px; min-width: 0; }
+.sim-help-root .sim-help-article h3 { margin-top: 0; }
+.sim-help-root .sim-help-article li { margin-bottom: 8px; }
+.sim-help-root .sim-help-related, .sim-help-root .sim-help-footer { display: flex; flex-wrap: wrap; gap: 8px; }
+.sim-help-root .sim-help-footer { flex-shrink: 0; padding-top: 12px; }
+.sim-help-root .sim-help-related button, .sim-help-root .sim-help-footer button { max-width: 100%; white-space: normal; }
+.sim-help-root .sim-help-workflow { margin: 20px 0 0; padding-top: 12px; border-top: 1px solid currentColor; }
+.sim-help-root .sim-help-workflow > div { display: flex; align-items: flex-start; gap: 12px; }
+.sim-help-root .sim-help-workflow svg { flex: 0 0 48px; width: 48px; max-height: 260px; }
+.sim-help-root .sim-help-workflow ol { margin: 0; padding-left: 24px; min-width: 0; }
+.sim-help-root .sim-help-workflow li { box-sizing: border-box; min-height: 39px; padding: 5px 0; }
+.sim-help-root .gc-command-content { display: inline-flex; align-items: center; justify-content: center; gap: 0; min-width: 0; max-width: 100%; line-height: 1.25; text-align: center; }
+.sim-help-root .gc-command-content .ms-Icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: auto; min-width: 0; height: 16px; margin: 0; padding: 0; font-size: 16px; line-height: 1; }
+.sim-help-root .gc-command-button:not(.gc-command-button-icon-only):not(.gc-compact-icon-button) .gc-command-content > .ms-Icon::before,
+.sim-help-root .gc-command-button:not(.gc-command-button-icon-only):not(.gc-compact-icon-button) .gc-command-content > svg { margin-right: 6px; }
+.sim-help-root .gc-command-button-icon-only { box-sizing: border-box; width: 36px; min-width: 36px !important; height: 36px; padding: 0 !important; }
+.sim-help-root .gc-visually-hidden { border: 0; clip: rect(0, 0, 0, 0); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; width: 1px; white-space: nowrap; }
+.sim-help-root .gc-compact-icon-button { box-sizing: border-box; width: 32px; min-width: 32px; height: 32px; padding: 0; }
+.sim-help-root button:focus, .sim-help-root input:focus, .sim-help-root h3:focus { outline: 2px solid #005a9e; outline-offset: 2px; }
+@media (max-width: 640px) {
+  .sim-help-root .sim-help-layout { display: block; }
+  .sim-help-root nav { margin-bottom: 16px; }
+  .sim-help-root nav li { width: 100%; max-width: 100%; }
+}

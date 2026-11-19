@@ -204,6 +204,18 @@ function validate(root, base) {
     }
     const build = read(path.join(project, 'config', 'config.json'));
     check(!!build.bundles && Object.keys(build.bundles).length > 0, `${project}: no configured bundles`);
+    for (const [name, pattern] of Object.entries(build.localizedResources || {})) {
+      const hasLocale = typeof pattern === 'string' && pattern.includes('{locale}');
+      check(hasLocale,
+        `${project}: localized resource ${name} must use {locale} so Karma can resolve en-us, not a singleton default locale`);
+      if (!hasLocale) continue;
+      const normalized = pattern.replace(/^\.\//, '');
+      if (normalized.startsWith('lib/')) {
+        const defaultSource = normalized.replace(/^lib\//, 'src/').replace(/\{locale\}/g, 'en-us');
+        check(source.includes(path.resolve(root, project, defaultSource)),
+          `${project}: localized resource ${name} is missing its en-us source file: ${defaultSource}`);
+      }
+    }
     for (const bundle of Object.values(build.bundles || {})) {
       for (const component of bundle.components || []) {
         check(typeof component.entrypoint === 'string', `${project}: missing bundle entrypoint`);

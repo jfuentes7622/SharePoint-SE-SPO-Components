@@ -55,6 +55,7 @@ var __generator = (this && this.__generator) || function (thisArg, body) {
 Object.defineProperty(exports, "__esModule", { value: true });
 var React = require("react");
 var sp_http_1 = require("@microsoft/sp-http");
+var control_operation_events_1 = require("../../../../../scripts/control-operation-events");
 var strings = require("ListControlWebPartStrings");
 var DateTime24HourInput_1 = require("./DateTime24HourInput");
 var LibraryBrowser_1 = require("./LibraryBrowser");
@@ -596,7 +597,12 @@ var ListControl = (function (_super) {
             }
             return;
         }
-        if (prevProps.pageSize !== this.props.pageSize || prevProps.filterJson !== this.props.filterJson) {
+        if (prevProps.filterJson !== this.props.filterJson) {
+            this._loadRowsRequestId += 1;
+            this.setState({ currentPage: 0 }, function () { return _this.loadRows(); });
+            return;
+        }
+        if (prevProps.pageSize !== this.props.pageSize) {
             this.setState({ currentPage: 0 });
         }
         if (prevProps.fetchBatchSize !== this.props.fetchBatchSize || prevProps.isEditMode !== this.props.isEditMode) {
@@ -1954,19 +1960,7 @@ var ListControl = (function (_super) {
         });
     };
     ListControl.prototype.getRuntimeFilterFieldNames = function () {
-        var conditions = [];
-        try {
-            var runtimeSources = [String(this.state.runtimeFilterJson || ''), String(this.props.externalFilterJson || '')];
-            for (var sourceIndex = 0; sourceIndex < runtimeSources.length; sourceIndex += 1) {
-                var parsed = JSON.parse(runtimeSources[sourceIndex] || '[]');
-                if (Array.isArray(parsed)) {
-                    conditions = conditions.concat(parsed);
-                }
-            }
-        }
-        catch (_parseError) {
-            conditions = [];
-        }
+        var conditions = this.parsePresetFilterConditions();
         var fieldNames = [];
         var seen = {};
         for (var i = 0; i < conditions.length; i += 1) {
@@ -2744,7 +2738,7 @@ var ListControl = (function (_super) {
     };
     ListControl.prototype.deleteSelected = function () {
         return __awaiter(this, void 0, void 0, function () {
-            var endpoint, response, error_7, deleteError;
+            var deletedItemId, endpoint, response, automationResult, error_7, deleteError;
             return __generator(this, function (_a) {
                 switch (_a.label) {
                     case 0:
@@ -2755,10 +2749,11 @@ var ListControl = (function (_super) {
                             return [2 /*return*/];
                         }
                         this.logDiagnostic('Deleting item. itemId=' + String(this.state.selectedItemId));
+                        deletedItemId = this.state.selectedItemId;
                         this.setState({ deleting: true, error: null });
                         _a.label = 1;
                     case 1:
-                        _a.trys.push([1, 4, , 5]);
+                        _a.trys.push([1, 5, , 6]);
                         endpoint = this.getWebUrl() + "/_api/web/lists/getByTitle('" + escapeODataText(this.props.listName) + "')/items(" + this.state.selectedItemId + ")";
                         return [4 /*yield*/, this.props.context.spHttpClient.post(endpoint, sp_http_1.SPHttpClient.configurations.v1, {
                                 headers: {
@@ -2771,14 +2766,27 @@ var ListControl = (function (_super) {
                         if (!response.ok) {
                             throw new Error(strings.RuntimeDeleteFailed);
                         }
+                        return [4 /*yield*/, control_operation_events_1.publishOperation(window, document, {
+                                operation: 'delete',
+                                itemId: deletedItemId,
+                                siteUrl: this.getWebUrl(),
+                                listName: this.props.listName,
+                                sourceControl: 'ListControl',
+                                sourceInstanceId: this.props.context.instanceId
+                            })];
+                    case 3:
+                        automationResult = _a.sent();
                         this.setState({ selectedItemId: 0, selectedMode: 'view', deleting: false });
                         this.props.onSelectionChange(0, 'view');
                         this.logDiagnostic('Item deleted successfully. itemId=' + String(this.state.selectedItemId));
                         return [4 /*yield*/, this.loadRows()];
-                    case 3:
-                        _a.sent();
-                        return [3 /*break*/, 5];
                     case 4:
+                        _a.sent();
+                        if (automationResult.errors.length > 0) {
+                            this.setState({ error: strings.RuntimeAutomationDeleteFailed.replace('{0}', automationResult.errors.join(' ')) });
+                        }
+                        return [3 /*break*/, 6];
+                    case 5:
                         error_7 = _a.sent();
                         deleteError = error_7;
                         this.setState({
@@ -2786,8 +2794,8 @@ var ListControl = (function (_super) {
                             error: deleteError && deleteError.message ? deleteError.message : strings.RuntimeDeleteFailed
                         });
                         this.logDiagnostic('Delete failed: ' + (deleteError && deleteError.message ? deleteError.message : String(deleteError)));
-                        return [3 /*break*/, 5];
-                    case 5: return [2 /*return*/];
+                        return [3 /*break*/, 6];
+                    case 6: return [2 /*return*/];
                 }
             });
         });

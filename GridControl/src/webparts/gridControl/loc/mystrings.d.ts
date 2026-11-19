@@ -1,4 +1,28 @@
 declare interface IGridControlWebPartStrings {
+  RuntimeRequired: string;
+  RuntimeDocumentDrop: string;
+  RuntimeDocumentDropHelp: string;
+  RuntimeDocumentDestination: string;
+  RuntimeDocumentQueue: string;
+  RuntimeDocumentFilesOnly: string;
+  RuntimeDocumentDropLibraryOnly: string;
+  RuntimeDocumentUseDropArea: string;
+  RuntimeDocumentMetadataReview: string;
+  RuntimeDocumentRequiredHelp: string;
+  RuntimeDocumentRequiredUnsupported: string;
+  RuntimeDocumentTargetChanged: string;
+  RuntimeDocumentMetadataIncomplete: string;
+  RuntimeDocumentUploaded: string;
+  RuntimeDocumentChangeOne: string;
+  GeneratedValueTitle: string;
+  GeneratedValueEnable: string;
+  GeneratedValueFormula: string;
+  GeneratedValueInsert: string;
+  GeneratedValueSelect: string;
+  GeneratedValuePreview: string;
+  GeneratedValueSample: string;
+  GeneratedValueReadOnly: string;
+  GeneratedValueHelp: string;
   PropMatchingDocumentFolders: string;
   PropMatchingDocumentFoldersHelp: string;
   PropLibraryLoadingMode: string;
@@ -358,6 +382,9 @@ declare interface IGridControlWebPartStrings {
   RuntimeSaving: string;
   RuntimeCancel: string;
   RuntimeSaveFailed: string;
+  RuntimeAutomationSaveFailed: string;
+  RuntimeAutomationDeleteFailed: string;
+  RuntimeAutomationItemIdMissing: string;
   RuntimeFieldRequired: string;
   RuntimeFieldInvalid: string;
   RuntimeReadOnlyCell: string;

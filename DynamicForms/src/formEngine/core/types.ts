@@ -1,6 +1,7 @@
 /**
  * SPFx Dynamic Form Engine - Core Type Definitions
  */
+import { IGeneratedValue } from '../../../../scripts/generated-values';
 
 // ============================================================================
 // Basic Types
@@ -158,6 +159,7 @@ export interface FormField {
   type: FieldType;
   label: string;
   fieldName: string;
+  generatedValue?: IGeneratedValue;
   description?: string;
   visible?: boolean | FilterExpression;
   required?: boolean | FilterExpression;
@@ -348,6 +350,7 @@ export enum SPFieldType {
 }
 
 export interface SPFieldInfo {
+  sharePointType?: string;
   id: string;
   internalName: string;
   title: string;

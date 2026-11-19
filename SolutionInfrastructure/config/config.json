@@ -1,0 +1,16 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx-build/config.2.0.schema.json",
+  "version": "2.0",
+  "bundles": {
+    "solution-infrastructure-web-part": {
+      "components": [{
+        "entrypoint": "./lib/webparts/solutionInfrastructure/SolutionInfrastructureWebPart.js",
+        "manifest": "./src/webparts/solutionInfrastructure/SolutionInfrastructureWebPart.manifest.json"
+      }]
+    }
+  },
+  "externals": {},
+  "localizedResources": {
+    "SolutionInfrastructureWebPartStrings": "lib/webparts/solutionInfrastructure/loc/{locale}.js"
+  }
+}

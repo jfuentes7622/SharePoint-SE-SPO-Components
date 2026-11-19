@@ -3,6 +3,7 @@ import * as ReactDOM from 'react-dom';
 import styles from './Calendar.module.scss';
 import { ICalendarDataSource, ICalendarProps } from './ICalendarProps';
 import { SPHttpClient } from '@microsoft/sp-http';
+import { INativeOperationMessage, matchesNativeOperation, publishOperation } from '../../../../../scripts/control-operation-events';
 import { WebPartTitle } from '@pnp/spfx-controls-react/lib/WebPartTitle';
 import { Placeholder } from '@pnp/spfx-controls-react/lib/Placeholder';
 import * as strings from 'CalendarWebPartStrings';
@@ -97,6 +98,13 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
   private _eventLoadSequence: number = 0;
   private _newEventFrameObserver: any;
   private _newEventFrameResizeTimer: number;
+  private _nativeEventFrame: HTMLIFrameElement;
+  private _nativeCorrelationId: string = '';
+  private _nativeItemId: number = 0;
+  private _nativeListName: string = '';
+  private _nativeOperationPending: boolean = false;
+  private _nativeOperationHandled: boolean = false;
+  private _bridgeUnmounted: boolean = false;
   private _newEventLayer: HTMLDivElement;
   private _calendarResizeObserver: any;
   private _calendarResizeTimers: number[] = [];
@@ -156,12 +164,15 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
   }
 
   public componentDidMount(): void {
+    window.addEventListener('message', this.handleNativeOperationMessage);
     if (typeof document !== 'undefined') {
       document.addEventListener('keydown', this.handleDocumentKeyDown);
     }
   }
 
   public componentWillUnmount(): void {
+    this._bridgeUnmounted = true;
+    window.removeEventListener('message', this.handleNativeOperationMessage);
     this.logDiagnostic('componentWillUnmount called.');
     if (typeof document !== 'undefined') {
       document.removeEventListener('keydown', this.handleDocumentKeyDown);
@@ -629,6 +640,12 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
   }
 
   private closeNewEventDialog(): void {
+    if (this._nativeOperationPending) {
+      this.logDiagnostic('Waiting for the completed native-form operation and configured automation.');
+      return;
+    }
+    this._nativeEventFrame = undefined;
+    this._nativeCorrelationId = '';
     this.disconnectNewEventFrameObserver();
     this.invalidateEventCacheForList(this.state.newEventSourceListName);
     this.setState({
@@ -666,6 +683,10 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
       return;
     }
     this.setState({ newEventFormLoading: true, newEventFormError: '' });
+    this._nativeCorrelationId = this.props.spfxContext.instanceId + '-' + String(Date.now()) + '-' + String(Math.random());
+    this._nativeListName = listName;
+    this._nativeItemId = itemId || 0;
+    this._nativeOperationHandled = false;
     try {
       var metadataUrl = this.getWebUrl() + "/_api/web/lists/getByTitle('" + escapeODataText(listName)
         + "')?$select=Id,RootFolder/ServerRelativeUrl&$expand=RootFolder";
@@ -687,6 +708,7 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
         formUrl = appendQueryParam(formUrl, 'ID', String(itemId));
       }
       formUrl = appendQueryParam(formUrl, 'IsDlg', '1');
+      formUrl = appendQueryParam(formUrl, 'SpseFlowCorrelationId', this._nativeCorrelationId);
       formUrl = appendQueryParam(formUrl, 'CalendarDate', this.formatLocalDate(this.state.newEventDate));
       if (typeof window !== 'undefined' && window.location) {
         formUrl = appendQueryParam(formUrl, 'Source', window.location.href);
@@ -705,9 +727,70 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
       return;
     }
     var dialogFrame: any = frame;
+    this._nativeEventFrame = frame;
     dialogFrame.cancelPopUp = () => this.closeNewEventDialog();
     dialogFrame.commitPopup = () => this.closeNewEventDialog();
     dialogFrame.commonModalDialogClose = () => this.closeNewEventDialog();
+  }
+
+  private handleNativeOperationMessage = (event: MessageEvent): void => {
+    if (!this._nativeEventFrame || this._nativeOperationHandled || !matchesNativeOperation(event, {
+      origin: window.location.origin,
+      source: this._nativeEventFrame.contentWindow,
+      correlationId: this._nativeCorrelationId,
+      listName: this._nativeListName,
+      itemId: this._nativeItemId,
+      mode: this.state.eventFormMode
+    })) {
+      return;
+    }
+    this._nativeOperationHandled = true;
+    this._nativeOperationPending = true;
+    this.confirmNativeOperation(event.data as INativeOperationMessage);
+  }
+
+  private async confirmNativeOperation(data: INativeOperationMessage): Promise<void> {
+    try {
+      var endpoint = this.getWebUrl() + "/_api/web/lists/getByTitle('" + escapeODataText(this._nativeListName)
+        + "')/items(" + String(data.itemId) + ")";
+      var response = await this.getWithAcceptFallback(endpoint);
+      var values: any = {};
+      if (data.operation === 'delete') {
+        if (response.status !== 404) {
+          throw new Error('The native form reported a deletion, but SharePoint did not confirm the item is absent.');
+        }
+      } else {
+        if (!response.ok) {
+          throw new Error('The native form reported a save, but SharePoint could not return the saved item.');
+        }
+        var payload = await response.json();
+        values = payload && payload.d ? payload.d : payload;
+        if (!values || Number(values.Id || values.ID) !== data.itemId) {
+          throw new Error('The native form saved-item confirmation did not match its item ID.');
+        }
+      }
+      if (this._bridgeUnmounted) {
+        throw new Error('Calendar was disposed before native-form operation confirmation.');
+      }
+      var automation = await publishOperation(window, document, {
+        operation: data.operation, itemId: data.itemId, values: values,
+        siteUrl: this.getWebUrl(), listName: this._nativeListName,
+        sourceControl: 'Calendar', sourceInstanceId: this.props.spfxContext.instanceId
+      });
+      this._nativeOperationPending = false;
+      if (automation.errors.length > 0 && !this._bridgeUnmounted) {
+        this.setState({ newEventFormError: 'SharePoint operation succeeded, but automation failed: ' + automation.errors.join(' ') });
+      } else if (!this._bridgeUnmounted) {
+        this.closeNewEventDialog();
+      }
+    } catch (error) {
+      this._nativeOperationPending = false;
+      var message = error && error.message ? error.message : 'Native-form operation confirmation failed.';
+      console.error('[Calendar] ' + message);
+      if (!this._bridgeUnmounted) {
+        this.setState({ newEventFormError: message });
+      }
+    }
   }
 
   private disconnectNewEventFrameObserver(): void {

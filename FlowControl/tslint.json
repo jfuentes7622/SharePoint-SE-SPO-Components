@@ -1,0 +1,12 @@
+{
+  "extends": "@microsoft/sp-tslint-rules/base-tslint.json",
+  "rules": {
+    "typedef": false,
+    "no-any": false,
+    "max-line-length": false,
+    "member-ordering": false,
+    "trailing-comma": false,
+    "member-access": true,
+    "no-function-expression": false
+  }
+}

@@ -1,0 +1,827 @@
+
+> sps-solution-infrastructure@1.0.76 test D:\Source\SharePoint-SE-Components\SolutionInfrastructure
+> node tests/run.js && node tests/solutionInventory.test.js
+
+PASS web-part catalogs accept explicit REST collection and method envelopes but reject ambiguous or partial responses
+PASS catalog and manifest GUIDs normalize case and balanced optional braces to one canonical control ID
+PASS catalog GUID normalization still rejects malformed identifiers and different valid GUIDs
+PASS definition validation recognizes required controls with braced catalog IDs without page or definition writes
+PASS destination control discovery parses a real verbose HTTP method response without the generic collection adapter
+PASS catalog rejection identifies the entry and exact invalid field without developer tools
+PASS catalog diagnostics are bounded and omit raw manifests and invalid identifier values
+PASS page validation renders actionable catalog diagnostics while retaining one blocker and unverified statuses
+PASS failed catalog verification reports one lookup blocker and unverified controls, not missing controls
+PASS native layout lookup distinguishes missing list-item metadata from unsupported layouts
+PASS SharePoint default thumbnails are platform references, not pinned solution assets
+PASS root-web transfers on the same origin do not double-rewrite platform or registered-page URLs
+PASS single-pass URL remapping retains encoded absolute asset and page paths
+PASS read-only promotion and native layout are preserved and verified instead of sent as writable fields
+PASS writable Integer promotion is compatible with legacy Number snapshots without weakening other metadata checks
+PASS read-only native metadata never silently changes requested news promotion or Home layout
+PASS native page metadata is checked during execution and a mismatched template stops before content is written
+PASS blank page authoring works with a native layout property and read-only promotion
+PASS capture retains valid Integer promotion metadata and rejects fractional or malformed native values
+PASS same-web existing list and view GUIDs are verified read-only without adopting solution ownership
+PASS same-web GUID verification does not waive missing views, foreign web scopes or cross-site remapping
+PASS portable solution roundtrips without target GUIDs or deployment data
+PASS solution-name authorization trims both ends without ignoring case, internal spacing or invalid names
+PASS shipped workflow example imports and plans three resources with logical lookup ordering
+PASS rejects unknown schemas, unsupported properties and malformed input
+PASS rejects traversal, encoded URLs, duplicate identities and protected fields
+PASS rejects prototype-property IDs and XML control characters
+PASS validates choices, default values, indexes and lookup dependencies
+PASS validates view fields, integer row limits and CAML declarations
+PASS XML creation escapes all field and choice values and validates lookup IDs
+PASS creates resources before regular fields, lookup fields and views
+PASS matching owned infrastructure is idempotent
+PASS does not silently take over an existing URL or column
+PASS blocks internal-name changes, type conversions and protected field changes
+PASS blocks missing owned resources and URL/kind changes
+PASS constraint tightening and new required fields on populated lists are blocked
+PASS removed resources and columns are retained unless cleanup is explicit
+PASS cleanup checks incoming lookup and view dependencies, including unmanaged resources
+PASS default views and protected columns are never automatically deleted
+PASS plan fingerprints bind exact definition, site state, ownership and cleanup choice
+PASS infrastructure plan never creates pages and requires a separate page review
+PASS same-origin targets reject credentials, fragments and off-origin requests
+PASS REST writes include concurrency tags and errors retain status and correlation ID
+PASS collection pagination refuses an off-origin continuation URL
+PASS preflight rejects users without Manage Lists before writes
+PASS preflight accepts verbose wrapped administrator permissions through the real REST reader
+PASS permission preflight accepts flat and wrapped numeric, string and signed masks
+PASS wrapped read-only permissions are denied before any storage mutation
+PASS invalid permission responses report unreadable permissions rather than missing rights
+PASS initialization reaches storage creation for a wrapped full-control response
+PASS file writes use non-overwriting creation or ETag-conditional content updates
+PASS resource creation uses ListCreationInformation and the specified URL
+PASS registry acquisition uses the exact loaded ETag and rejects active locks
+PASS publish refuses externally changed drafts instead of publishing stale UI data
+PASS restoring a version saves a new draft and does not apply or publish
+PASS resource restore preserves the other resources and never applies infrastructure
+PASS resource draft filenames are bounded before any registry mutation
+PASS new solutions save a canonical draft before resource mirrors and identify resource files
+PASS unchanged resource mirrors do not accumulate versions on metadata-only saves
+PASS recovery requires exact lock and solution-name confirmation
+PASS lock recovery ignores outer whitespace without changing the saved identity or current token
+PASS lock recovery still rejects wrong names, internal spacing, case, tokens and invalid input types
+PASS lock recovery cannot release a changed server token or bypass a conditional update failure
+PASS recovery fields stay editable while locked and each disabled-button reason is visible
+PASS recovery happens only on explicit release and reloads an unlocked solution with acknowledgement reset
+PASS refreshing a locked solution resets prior acknowledgement and all ordinary confirmation actions remain exact
+PASS version comparison reports exact changed properties
+PASS ownership claims use atomic non-overwrite creation and reject a different owner
+PASS mutations reject missing ownership claims before changing live schema
+PASS field cleanup detects calculated-column and filter-only view dependencies
+PASS ownership reconciliation only drops physically missing objects
+PASS adoption ignores outer name whitespace without changing stored names or bypassing ownership checks
+PASS incomplete creation repair cannot remove an ordinary solution or ownership
+PASS schema capture reports unsupported fields instead of silently dropping them
+PASS Apply creates multiple new lists and a library with real GUIDs, claims and verified checkpoints
+PASS real duplicate ownership remains blocked with contextual resource IDs and GUIDs before locking or writing
+PASS ownership size estimation preserves the exact 60000-character boundary and fails oversized projections before writes
+PASS Apply authorization accepts outer whitespace but rejects capitalization and internal-space changes before writes
+PASS execution journals before mutation, checkpoints ownership and verifies before LastApplied
+PASS changed plans and missing authorization produce no writes
+PASS failed operations remain uncertain, retain the lock and never set LastApplied
+PASS post-apply drift fails verification and never claims deployment success
+PASS journal failure before mutation prevents every infrastructure operation
+PASS real Apply creates views using SP.ViewCreationInformation.Query and verifies their saved query and ownership
+PASS existing view updates still send SP.View.ViewQuery and replace fields in the established sequence
+PASS resource view rejections are logged, independent resources continue, remaining resource work and all cleanup are skipped
+PASS a rejected list creation blocks transitive lookup dependents regardless of resource order but not an independent library
+PASS non-400 responses and unknown write outcomes stop every remaining resource and retain the lock
+PASS a server-side creation followed by a lost response stays uncertain and does not adopt or continue
+PASS ownership, checkpoint, lock and journal failures cannot be mistaken for recoverable resource bad requests
+PASS a checkpoint or journal failure after a recoverable rejection stops before the next independent resource
+PASS page browser reads paginated folders and pages, excluding Forms and non-ASPX files
+PASS page browser safely navigates nested folders and escapes apostrophes in REST paths
+PASS page browser rejects traversal, encoded and out-of-scope navigation before requests
+PASS page browser rejects out-of-scope and non-child entries returned by SharePoint
+PASS page browser surfaces SharePoint failures and rejects external continuation links
+PASS manager setup reports readiness without repeating unchanged callbacks
+PASS busy feedback uses current operation progress rather than stale run reports and clears Working after completion
+PASS manager setup protects unsaved drafts and execution locks
+PASS manager setup serializes operations and exposes failures
+PASS incomplete creation repair is restricted and refreshes the selected recovery state
+PASS page selection survives folder navigation and registers a whole batch as an unsaved draft
+PASS adding selected pages keeps the browser open until capture completes successfully
+PASS recapturing pages does not dismiss an open page browser or clear its filter
+PASS registering an existing page refreshes its snapshot while preserving the logical ID
+PASS a failed page capture preserves the entire draft, selections and visible error
+PASS normal toolbar has no setup actions and page picker has navigation instead of a URL input
+PASS property pane wires setup actions without persisting promises and guards storage settings
+PASS upgraded and new web parts expose the current manifest title instead of the saved infrastructure name
+PASS definitions library settings explain the effective default without persisting an override or changing custom storage
+PASS invalid manager configuration remains editable in the property pane
+PASS initial manager groups package transfer commands and keeps its native picker hidden
+PASS header searches solution names without losing selected context and hides storage URL
+PASS dismissing progress keeps the operation locked and can reopen its presentation
+PASS shared dialog close is an accessible SVG icon independent of Fabric fonts
+PASS new solutions open settings while saved solutions default to lists and libraries
+PASS tabs render only their own content and remove the redundant back button
+PASS tab navigation preserves unsaved metadata, selected resources and page selections
+PASS tabs expose matching panel IDs, keyboard focus navigation and disabled history for unsaved solutions
+PASS history and run tabs load on selection without discarding unsaved changes
+PASS resource-history refresh retains scope, while the history tab opens whole-solution history
+PASS failed tab reads display errors without replacing the current view or draft
+PASS compare tab does not generate or execute a plan until explicitly requested
+PASS Compare and Apply remain visible with snapshot wording and Apply requires every fresh-plan approval guard
+PASS a failed or pending comparison clears the previous plan and approvals and never leaves Apply enabled
+PASS blocker panels show neutral no-blocker text and reserve error styling for actual blockers
+PASS every Apply guard has a visible specific reason without weakening exact-name or freshness requirements
+PASS typing the displayed long solution name and checking the review enables both Apply buttons
+PASS Apply UI accepts names without saved outer whitespace, displays the trimmed name and preserves internal-space authorization
+PASS Apply uses the explicitly entered confirmation, invalidates the plan and retains a failed run report
+PASS Apply completed-with-errors reports never show success and immediately expose recovery, per-step reasons and readable history status
+PASS busy Apply progress counts both isolated failures and skipped operations as processed work
+PASS publishing opens the next-step notice only on success and navigation does not compare or apply
+PASS snapshot success dialog explains the deployment boundary and preserves standard command buttons
+PASS report review stays independent of the new solution export dialog and individual definition review
+PASS run-history reports do not replace the current execution report
+PASS report entry preserves selection, offers a return action and solution loading exits reports without refresh
+PASS resource settings start collapsed and do not contain the column or view designers
+PASS adding a resource opens its settings, keeps them open while editing, and saving collapses them
+PASS resource settings can reopen and collapse without changing the draft, plan, or export review
+PASS selecting another resource collapses settings while preserving unsaved edits
+PASS schema copy capture opens destination review without adding the original native resource
+PASS resource Advanced exposes all structures without solution content or deployment state and leaves the draft unchanged
+PASS expanding settings preserves bound identities and busy and execution-lock editing guards
+PASS failed saves retain the expanded settings and report the failure
+PASS suggested resource URLs follow prefix, suffix and kind while removing whitespace only
+PASS suggested URL validation still rejects unsupported characters, collisions and overlong names
+PASS add resource uses the same URL suggestion for suffix solutions
+PASS resource name and kind controls update an unprovisioned generated URL
+PASS solution abbreviation and naming controls update only generated unprovisioned URLs
+PASS custom URL edits survive later naming changes and can explicitly resume suggestions
+PASS saving and reloading an unprovisioned draft does not freeze its generated URL
+PASS bound resource names and solution naming can change without rewriting immutable URLs
+PASS stale Requests placeholder URLs are repaired explicitly without guessing away custom paths
+PASS every resource, column and view has its own adjacent removal control, not an editor delete button
+PASS removing an unselected resource preserves the selected editor and changes only the draft
+PASS removing the selected resource clears its resource, column and view editors
+PASS inline column removal targets the clicked column and clears selection only when needed
+PASS inline view removal targets the clicked view and preserves unrelated selections
+PASS compact remove controls retain accessible names and X icons in every button-display mode
+PASS busy and execution-locked solutions disable all inline removals
+PASS compare, run history and publish reuse legacy host icon names
+PASS comparison and run-row actions use consistent icons without changing button-display modes
+PASS legacy designs roundtrip unchanged and do not manage omitted column metadata
+PASS built-in overrides accept only explicit Title display-name and description properties
+PASS new resources configure built-in metadata after list creation without creating a Title column
+PASS built-in metadata previews exact differences and is idempotent on populated lists
+PASS partial overrides leave other metadata alone and removing overrides never deletes or resets Title
+PASS missing, replaced, hidden and read-only Title fields block built-in metadata updates
+PASS custom descriptions are validated, XML escaped, explicitly cleared and ignored when omitted
+PASS inventory and designer metadata reads preserve actual labels, descriptions and canonical Title protection
+PASS only configured, marked storage with the expected template excludes counts from infrastructure review shapes
+PASS Title defaults are read from the target site without writes or hard-coded localized labels
+PASS built-in execution writes only explicit list-scoped metadata after ownership and identity checks
+PASS custom column updates omit legacy descriptions but send explicit descriptions including empty strings
+PASS capture includes allowed built-in metadata and custom descriptions without owning Title as a custom field
+PASS builtin metadata applies through the journal and post-apply verification detects ignored writes
+PASS built-in designer is a native initially collapsed disclosure for each selected resource
+PASS built-in designer shows protected rows without removal controls or automatic overrides
+PASS Title overrides and custom descriptions update only the draft and preserve stable identities
+PASS selecting a bound resource reads actual metadata without mutating its saved design
+PASS metadata read failures remain visible and keep bound Title controls disabled for retry
+PASS explicit site-default reset is a draft-only override and a failed read preserves the previous design
+PASS history differences and restored resource drafts retain builtin overrides and column descriptions
+PASS resource import and selected export are normal commands on the same toolbar
+PASS resource import command opens its native picker and selection invokes the existing automatic import
+PASS resource picker cancellation preserves the draft and clears its input for another selection
+PASS resource import respects busy and lock guards while selected export retains its review requirement
+PASS resource import and export use the shared accessible button modes
+PASS new column suggestions remove whitespace and normalize camelCase and acronyms
+PASS new column display-name edits continuously update generated internal names without changing logical IDs
+PASS custom column internal names survive later display-name edits and can explicitly resume suggestions
+PASS legacy initial defaults follow the first rename while stale NewField placeholders are repaired explicitly
+PASS saving and reloading an unprovisioned draft keeps generated names following their display names
+PASS new columns in an existing owned list still generate names until that specific column is bound
+PASS bound column display-name edits preserve the immutable internal name and produce only metadata updates
+PASS existing explicitly named imported columns are not silently converted to camelCase
+PASS draft internal-name changes update view selections and lookup display references by resource identity
+PASS generated names avoid collisions without stealing another column view or lookup references
+PASS referenced columns cannot be renamed onto an existing internal name or partially retarget references
+PASS unsupported draft CAML blocks internal-name changes visibly without partially updating the design
+PASS suggested internal names sanitize punctuation, numeric-leading names, reserved names and exact lengths
+PASS busy and execution-locked designers cannot change names or request suggested-name repairs
+PASS unique-value definitions support exactly the compatible single-value types and require indexing
+PASS uniqueness survives solution and resource transport, history diffs, and field XML
+PASS legacy definitions preserve existing uniqueness and block implicit index removal
+PASS uniqueness differences are planned, verified, fingerprinted and blocked when metadata is missing
+PASS enabling uniqueness on populated resources requires migration, but existing unique columns remain editable
+PASS unique-value UI automatically indexes, prevents unindexing, and preserves the index when uniqueness is disabled
+PASS unsupported types clear uniqueness and incompatible indexes while legacy and busy UI states remain explicit
+PASS REST updates create the index before enabling uniqueness and disable uniqueness before removing the index
+PASS REST updates preserve omitted uniqueness and do not send unnecessary prerequisite writes
+PASS field creation sends uniqueness in XML and records its field binding only on success
+PASS live metadata mapping and capture retain explicit uniqueness or warn when it is unavailable
+PASS uniqueness verification detects ignored writes and REST failures remain journaled without release success
+PASS lookup display dropdown lists target design columns by display name with stable internal-name values
+PASS lookup selection stores the internal name through save, transport and SharePoint field XML
+PASS lookup display selection is disabled until a target is selected without rewriting the draft on render
+PASS changing lookup targets preserves compatible selections and resets unavailable selections to ID
+PASS missing, unsupported and ambiguous imported lookup selections stay visible until explicitly replaced
+PASS lookup options follow target label and internal-name edits without rewriting the wrong resource
+PASS busy and execution locks disable lookup selectors and guard their change handlers
+PASS legacy definitions without documents remain valid and empty packages roundtrip
+PASS document model accepts every approved extension but rejects active and legacy files
+PASS document limits enforce exact size, count and aggregate thresholds
+PASS document metadata rejects duplicate names, IDs, extra properties and invalid revision/hash/date
+PASS complete package roundtrip preserves friendly names, metadata and exact bytes
+PASS packages reject missing, duplicate, mismatched and corrupted content before exporting
+PASS archive import rejects compression, traversal, extra entries and missing manifest content
+PASS archive import checks CRC and independently verifies manifest SHA256
+PASS archive import rejects truncated directories, mismatched local names and invalid size fields
+PASS new document uploads and replacements preserve stable IDs and retain immutable revisions
+PASS unlink saves associations only and preserves old release references
+PASS documents require dedicated storage and generate same-origin URL paths
+PASS document download checks ownership and revision before reading any bytes
+PASS document download rejects HTTP errors, changed lengths and changed bytes explicitly
+PASS existing immutable document files are reused only after verification and never overwritten
+PASS new document files upload without overwrite then stamp and verify ownership
+PASS real document REST transport uses reported property names for upload, download and immutable reuse
+PASS invalid document storage fails before binary uploads or save locks and identifies the field
+PASS read-only document metadata remains readable but cannot be stamped by an upload
+PASS document schema HTTP failures surface before upload rather than guessing REST properties
+PASS failed document upload surfaces SharePoint response and request ID
+PASS save acquires the destination lock before document writes and preserves failed locks
+PASS successful document save orders immutable uploads before the draft and keeps ownership bindings
+PASS changing package source requires a fresh sensitive-content export acknowledgement
+PASS publish rejects unavailable pinned documents before acquiring a publication lock
+PASS package export reads exact historical content IDs and fails instead of substituting latest
+PASS package import clears release identity, passes verified content and preserves destination bindings
+PASS documents tab links never replace the manager page and locked actions stay disabled
+PASS new-document category dropdown contains exactly the approved choices
+PASS document uploads use the chosen category while new revisions keep legacy category metadata
+PASS custom and removed document categories remain visible and survive JSON and complete-package transfers
+PASS package review requires separate acknowledgement and exact name, then imports without provisioning
+PASS package import accepts outer whitespace but still requires matching internal spacing and explicit review
+PASS cancelling package review leaves the destination and current draft unchanged
+PASS packages containing documents cannot be confirmed until manager Documents storage exists
+PASS published release readers reject foreign identities and malformed release IDs
+PASS ZIP selection stages review without server writes and detects locked destinations
+PASS existing managers connect without Documents storage and detect unrelated document libraries
+PASS all supported type-specific options validate and roundtrip through portable JSON
+PASS complete ZIP export and reviewed-import data retain every type-specific field setting
+PASS type-specific settings reject invalid values and properties on incompatible column types
+PASS field XML creates both date formats, both principal modes and all three note formats
+PASS omitted type-specific options preserve legacy live settings and creation behavior
+PASS comparison detects and labels type-option changes, then converges when live settings match
+PASS comparison blocks unreadable explicit settings rather than treating missing metadata as a default
+PASS populated content blocks note-format migrations and narrowing group selection but allows widening
+PASS inventory reads derived REST date/person modes and schema-only fallbacks without defaulting unknown values
+PASS inventory distinguishes plain, compatible and full HTML note schemas and rejects unsupported modes
+PASS SharePoint field schemas accept CDATA display content without treating literal markup as dependency references
+PASS schema inspection fails closed with field and list identities instead of exposing XML or skipping malformed entries
+PASS view inspection accepts CDATA values and reports the exact list and view on malformed XML
+PASS comparison normalizes escaped and CDATA text identically while still rejecting XML declarations
+PASS capture retains supported type settings and reports missing settings without inventing defaults
+PASS date and person REST updates send exact native enum values and derived field metadata
+PASS note updates preserve unrelated schema, defaults and append settings before applying normal metadata
+PASS note updates fail explicitly without writes when the live schema is absent, invalid or contains declarations
+PASS type-specific changes survive history restore and remain draft-only
+PASS designer exposes only relevant controls, uses descriptive type labels and clears stale options on type changes
+PASS legacy field options show unmanaged until selected and disabled controls cannot change drafts
+PASS post-apply verification rejects ignored type-specific writes and never marks the release applied
+PASS generated column names remove unsafe characters and preserve display labels across punctuation-heavy inputs
+PASS generated names remain valid and unique at the 32-character limit and multi-digit suffix boundary
+PASS new field placeholders and repeated sanitized display names receive unique internal names
+PASS sanitized generated renames update CAML and lookup references without touching another column
+PASS manual internal-name errors are visible immediately and suggested repairs clear them
+PASS sanitizing display-name suggestions never rewrites explicit or bound internal names
+PASS generated reserved-name avoidance uses the same restrictions as save validation
+PASS selected resource editor has one scoped visual surface without changing the draft when switching resources
+PASS selected column has a scoped connected editor and switching columns preserves the draft
+PASS adoption appears once directly after resource settings and before all column and view disclosures
+PASS column and view disclosures toggle independently without changing selections, draft or plan
+PASS relocated adoption preserves saved, clean, unlocked and exact-name authorization guards
+PASS navigation and designer labels use Title Case while instructional prose remains sentence case
+PASS view column catalog uses display names, built-ins and library-only display options
+PASS visual queries round-trip supported typed conditions, AND/OR, sorting and grouping
+PASS visual query operator matrix is type appropriate and blocks invalid values
+PASS visual reader retains native defaults and refuses every unrepresented query feature
+PASS visual sort and group validation enforces supported columns, uniqueness and two-column limits
+PASS view dialog saves local edits without modifying the source and Cancel never saves
+PASS existing advanced queries remain byte-for-byte unchanged when columns or settings are edited
+PASS representable queries preserve their original formatting until a visual query setting actually changes
+PASS advanced edits disable visual editing until lossless conversion succeeds
+PASS view dialog validates exact field, title, paging and query bounds before saving
+PASS invalid visual conditions and newly locked dialogs surface errors without saving
+PASS Add View and Configure View open a dialog; Cancel and opening alone never dirty the draft
+PASS dialog Save adds or updates only the draft view and invalidates prior review without SharePoint writes
+PASS view dialog exposes named modal, tabs and panels and retains existing command button modes
+PASS generated view configuration survives JSON and complete-package transfers without schema extensions
+PASS page reads explicitly include hidden identity and recover an already-modern page without rewriting it
+PASS explicit layout selection verifies authoring and deployment when wildcard item reads omit PageLayoutType
+PASS new authored and deployed pages initialize both modern identity fields using the verified library content type
+PASS authoring, deployment and missing-owned-page retries create a ClientSidePage file, not a classic template with modern metadata
+PASS modern identity capability and content-type failures block authoring before any write
+PASS built-in read-only ContentTypeId and mixed Site Page, Repost, Folder and HTML types select the verified Site Page without schema changes
+PASS a deleted owned page can be recreated using its unchanged matching reservation without deleting or rewriting the claim
+PASS missing-page retries never reuse a foreign or unverifiable reservation
+PASS a changed reservation or a reappearing page invalidates a missing-page retry before writes
+PASS missing-page retries recheck reservation ownership under lock and file absence immediately before template creation
+PASS missing owned reservation review enables only explicit creation and keeps recapture unavailable in every button mode
+PASS Article metadata and an empty canvas are not accepted as proof of a modern page
+PASS modern setup preserves native Article layout and tolerates only equivalent null/empty content normalization
+PASS explicit modern setup preserves the owned blank page file and content then saves a verified modern minor draft
+PASS modern setup refuses classic content, customized templates, foreign state and unverifiable prerequisites without writes
+PASS modern setup rejects stale reviews and rechecks page content after checkout with an uncertain journal on races
+PASS ignored modern identity writes never reach check-in or successful capture for creation or setup
+PASS modern setup UI requires page-specific approval and wires the explicit action in every button mode
+PASS planned pages roundtrip through ZIP and reject unsafe folders, filenames and duplicate URLs
+PASS blank page authoring reviews and creates without a published release then saves captured minor drafts
+PASS blank page authoring accepts null empty content and preserves a description SharePoint leaves empty
+PASS blank page warnings never waive changed title, canvas, layout, promotion or nonempty description
+PASS published page content still requires an exact Description write even when SharePoint leaves it empty
+PASS null canvases require a registered solution-authored page and a verified modern layout
+PASS page creation rejects unowned folders, conflicting files, missing permissions and required custom fields before writes
+PASS interrupted creation enables read-only owned-page recovery and preserves remaining planned definitions
+PASS planned recovery never adopts missing, reserved-only, foreign or mismatched ownership targets
+PASS planned recovery requires an inspected checked-in minor draft without changing checkout or content
+PASS bulk recovery skips truly uncreated pages and all recovery controls retain stale-review, editor and lock gates
+PASS creation requires the reviewed target, solution and fresh review and never replaces an existing authored page
+PASS optional page descriptions survive creation and recapture when the SharePoint field cannot be written
+PASS writable Text and Note page descriptions are applied and captured without a warning
+PASS page creation rejects stale Description capabilities and unsupported required custom Description fields
+PASS new page creation shows description warnings and needs no typed-name confirmation in any button mode
+PASS imported managed pages claim their destination folder during published deployment without adopting unrelated folders
+PASS a page appearing after the creation lock is acquired is never overwritten
+PASS partial blank page failures persist earlier captures and retain the lock and uncertain operation
+PASS created folders cannot be renamed or unlocked through save and planned pages cannot be published
+PASS restoring an older design retains the physical solution folder without moving existing registrations
+PASS first save keeps the Pages workspace selected and publishing is disabled for uncreated definitions
+PASS new page definitions use the solution folder without writes and compact rows retain details and button modes
+PASS planned pages can be edited in place before creation while preserving identity and invalidating reviews
+PASS cancelled planned-page edits leave the design unchanged and New Page does not reuse edited values
+PASS invalid planned-page edits retain the editor and do not mutate the definition
+PASS created pages cannot use the planned-page editor and removing an edited definition closes it
+PASS bulk recapture skips foreign and uncreated pages while preserving local IDs and managed intent
+PASS bulk recapture failure preserves snapshots and uploads and identifies the failing URL
+PASS recapture and validate uses the exact fresh captures and uploads even with deferred React state
+PASS ordinary definition validation never recaptures or replaces page snapshots
+PASS portable page metadata and assets roundtrip without weakening legacy registrations
+PASS portable page snapshots reject unknown shapes and missing pinned assets
+PASS page controls include canvas and JSON title-layout instances without rendering snapshots
+PASS page remapping changes logical lists, views, web IDs, asset URLs and registered page links
+PASS slash-escaped control JSON and serialized configuration references are remapped or explicitly blocked
+PASS unmapped IDs and unregistered source page links explicitly block page remapping
+PASS destination dependency reports show installed manifests and missing controls without writes
+PASS unverifiable descriptors, unsafe markup, minor-version settings and metadata fail closed
+PASS page capture archives all metadata but only reapplies supported writable fields
+PASS page capture pins local assets as immutable documents included in ZIP transfer
+PASS asset preflight accepts verified import bytes before storage exists and reports missing history otherwise
+PASS reviewing pages requires completed published infrastructure
+PASS page deployment creates folders and a modern template then conditionally writes and checks in a minor draft
+PASS existing pages cannot be overwritten without separate approval and an exact solution confirmation
+PASS page deployment UI and execution accept a saved trailing-space name without requiring the space
+PASS changed page etags and missing controls invalidate previously approved page deployments before writes
+PASS page failures retain an uncertain journal, solution lock and checkout instead of reporting success
+PASS page publishing policies cannot turn a published result into a success-shaped draft result
+PASS new modern templates with automatic checkout are written only when the checkout belongs to the current user
+PASS page assets deploy with pinned checksums and can be repaired without rewriting unchanged page content
+PASS Validate Definition displays page blockers instead of a generic validation success
+PASS definition checks are scoped to their dialog and ignore late results after navigation or solution changes
+PASS page review UI gates updates and calls neither deployment nor provisioning during review
+PASS ZIP import shows missing-control validation while still allowing an explicitly reviewed draft import
+PASS recapturing pages replaces staged unshared assets atomically and save persists their exact bytes
+PASS page ownership collisions and existing checkouts block destination writes
+PASS dependency changes between pages stop later pages and preserve the partial execution journal
+PASS imported dates accept common calendar formats without requiring ISO input
+PASS ambiguous imported dates require a visible date-order choice rather than a locale guess
+PASS imported dates support 12/24-hour times, fractional seconds and explicit offsets without changing instants
+PASS invalid imported dates, times and UTC offsets never roll over into another valid date
+PASS offsetless imports use the browser local timezone by default, including clock-change safeguards
+PASS mapping review accepts unknown headers, auto-matches unambiguous columns and permits explicit renaming
+PASS mapped static values reuse typed CSV conversions and apply to every imported row
+PASS mapped import preserves typed sparse JSON values and safely ignores prototype-like headers
+PASS mapped imports preserve merge values and identities, while replace changes only the draft dataset
+PASS key omission, duplicate keys, invalid mappings and invalid static types remain blocking
+PASS static lookup business keys, choices and required-value clearing retain portable-data validation
+PASS choice review lists distinct exact unavailable values with column IDs and all affected imported rows
+PASS reviewing map, add and ignore decisions returns an isolated schema-and-data draft with a precise additions preview
+PASS unknown choices are never silently trimmed, case-folded or added and invalid additions retain normal schema constraints
+PASS optional Choice ignores omit cells, preserving merge values and identities but not fabricating values for new or replacement rows
+PASS MultiChoice resolution retains valid selections, combines converging mappings and preserves explicit empty/null JSON semantics
+PASS required and matching-key choice values cannot be ignored and mapped key collisions remain invalid in merge and replace
+PASS choice resolution rejects stale/forged/duplicate decisions and unavailable targets instead of bypassing validation
+PASS JSON choice review preserves native types and static choice resolutions apply to every imported row
+PASS dialog choice additions and ignored values preview and commit atomically to the draft with no store writes
+PASS cancel, stale drafts and changed column/static mappings never apply or retain unreviewed choice additions
+PASS choice-resolution controls never offer Ignore for required or matching-key fields
+PASS CSV, JSON and static mapped date values are normalized while portable dataset storage stays strict
+PASS mapped date errors identify the imported row and destination column, and ignored dates remain untouched
+PASS date conversion preserves omitted CSV dates, explicit JSON nulls and existing offset-bearing ISO values
+PASS date-order and timezone selections are used identically by the dialog preview and actual draft import
+PASS mapping dialog exposes automatic selections, Ignore/static choices, unused headers and mapped preview
+PASS manual column mapping resolves mismatched headers, while invalid keys and types disable import
+PASS mapping cancellation never changes draft rows or writes to SharePoint; replacement stays explicit
+PASS mapping commit rejects a changed draft or active execution state without partial staging
+PASS malformed or oversized file imports do not open mapping, and empty data cannot clear a dataset
+PASS portable datasets remain optional and survive JSON, immutable release and ZIP transfer
+PASS dataset audiences filter only destination execution and order logical lookup dependencies first
+PASS dataset matching requires unique business columns, not copied SharePoint item IDs
+PASS dataset validation rejects duplicate keys, overlapping audiences and inconsistent list keys
+PASS dataset validation rejects unsupported types, malformed typed values and unsafe URLs
+PASS lookup data requires packaged matching keys, audience coverage and an acyclic dataset graph
+PASS dataset limits reject oversized arrays and invalid audiences before storage
+PASS CSV import handles quotes, newlines, booleans, blanks and typed multichoice values
+PASS row import reports bad quoting, duplicate/unknown columns, ambiguous labels and nonliteral booleans
+PASS JSON import/export preserves typed values and explicit optional clears without source item identities
+PASS row merge is idempotent, preserves unmentioned fields and never removes absent rows
+PASS data review blocks new imported choices until the destination column exposes them, without attempting data writes
+PASS data preflight plans creates, deploys and verifies once, then skips unchanged rows
+PASS data updates use exact ETags, preserve omitted values and never delete unrelated destination rows
+PASS data lookup deployment resolves newly created parent keys to destination IDs in dependency order
+PASS data preflight blocks unset environment, pending infrastructure, missing unique indexes and duplicate matches
+PASS data preflight and execution reject stale values, environment, confirmation and changed schema
+PASS data deployment UI and execution accept a saved trailing-space name without requiring the space
+PASS Production excludes Dev/Test samples and requires separate approval for deliberately included samples
+PASS data failures retain locks and uncertain journals; recovery and re-review can safely retry
+PASS data concurrency changes immediately before execution fail without overwriting the changed item
+PASS data required-field conflicts block before writes and optional JSON null clears roundtrip
+PASS record capture is explicit and bounded, converts lookup IDs to portable keys and drops audit metadata
+PASS environment registration is immutable, checks shared storage and permits old unset instances without data writes
+PASS environment property changes recreate the Manager and property-pane guards cover environment setup
+PASS Data UI reviews asynchronous file mapping before staging and preserves selected-record capture
+PASS Data designer defaults sample data to Dev/Test and renders accessible buttons in all display modes
+PASS Data review UI gates Production sample writes and invalidates reviews after any draft change
+PASS page inventory reports actual per-instance binding evidence instead of every captured candidate resource
+PASS page inventory leaves undiscoverable controls honest and never treats unused bindings as usage
+PASS malformed inventory markup surfaces a local error instead of crashing the registered-pages UI
+PASS nonfinite JSON numbers are rejected before row merging can coerce them into clears
+PASS data normalization makes empty SharePoint text/multichoice values idempotent without conflating false and zero
+PASS data deployment stops schema drift between dependent writes and retains the partial journal
+PASS optional multichoice clears use SharePoint collection payloads and verify without repeated updates
+PASS data-row export requires the sensitive-content acknowledgement and import review lists all dataset audiences
+PASS page inventory and portable markup exclude the SharePoint Title Area in layout and canvas
+PASS Banner inside CanvasContent1 is excluded by component identity with its wrapper and references
+PASS real content controls named Banner remain and marked application customizers do not
+PASS recapturing removes canvas and layout title regions from saved and exported page snapshots
+PASS calendar display modes are not list dependencies and unregistered list names remain visible
+PASS plain list names match current solution targets with explicitly unverified name status
+PASS external and nested web scopes do not falsely match same-named solution lists
+PASS malformed or conflicting configured webs surface inspection issues and prevent name-only matches
+PASS multiple name and GUID hints for one solution list collapse into one row with preserved technical evidence
+PASS deleted solution resources are not reported as current solution targets from stale captured bindings
+PASS inventory groups each control collapsed by default with clear solution membership labels and nested technical details
+PASS individual export shows only definition review and cannot enable solution-wide export
+PASS resource review follows exact definition content and resets on selection and save
+PASS resource download enforces its own review and exact payload rather than the shared acknowledgement
+PASS selected definition exports before saving or provisioning despite unrelated incomplete resources and tabs
+PASS resource export filenames exclude solution markers without changing internal identities
+PASS resource export filenames remove unsafe path characters and bound length while preserving readable Unicode
+PASS selected library export uses its human-readable title and preserves the original resource JSON
+PASS individual export strips URL markers for lists/libraries without changing source schemas or unrelated text
+PASS portable URL formatting keeps custom stems, real base-name acronyms and valid protected/numeric URL forms
+PASS individual imports rebase list/library URLs and titles to the receiving prefix or suffix solution
+PASS legacy individual exports rebase source URLs and update unprovisioned resources instead of retaining old markers
+PASS bound individual import preserves destination URL and bindings and refuses list/library type changes
+PASS individual import rejects destination collisions, unsupported generated URLs and missing lookups without changing the draft
+PASS resource review accepts only the normalized portable payload and rejects source-decorated payloads
+PASS copy names avoid case-insensitive name/URL collisions, number copies and stay within display limits
+PASS copying regenerates every schema identity, remaps self lookups and preserves external lookups/internal names/CAML
+PASS Duplicate Selected opens a draft-only copy dialog, supports cancel, edits names/URLs and avoids copying bindings or data
+PASS same-ID import stages explicit choices without changing the draft and cancel preserves selections
+PASS conflicting imports can explicitly update or create a copy without silently overwriting the original
+PASS different-ID name collisions offer copy/rename only and never update an existing resource by name
+PASS copy dialog keeps errors local and preserves the draft on invalid names, paths, collisions and resource limits
+PASS copy/update confirmation rejects stale drafts, busy state, package reviews and execution locks
+PASS copy/import modal has accessible naming and command modes and background is disabled
+PASS initialization and repeat repairs reuse encoded storage fields without creating replacement columns
+PASS Manager storage initialization and repair explicitly exclude all four containers from Quick Launch
+PASS access preview is read-only, scoped to Manager ownership and retains the actual administrator
+PASS storage ACL application uses Edit, keeps verified administrator Full Control, resets unique descendants and leaves other lists alone
+PASS optional page access grants Read only to the verified page item and never changes the Site Pages library ACL
+PASS access review rejects foreign targets, unresolved/stale principals, modified plans and stale ACLs without permission writes
+PASS access preview fails closed for insufficient root or descendant permissions and unverifiable hosting pages
+PASS access application reports partial failure and cannot silently succeed or reopen storage
+PASS storage access never removes existing grants before verifying applying-administrator Full Control
+PASS Manager access permission adapter requires real Manage Permissions masks on the exact scope without administrator bypass
+PASS initialization access review validates before creation and safely resolves newly created owned containers
+PASS principal discovery uses SharePoint site and people search, resolves accounts canonically and rejects substituted identities
+PASS property pane persists access selection without replacing the active manager and restricts page opt-in to verified hosting context
+PASS setup access actions are serialized, reject dirty/modal/locked states and propagate failures to property pane and Manager
+PASS access pane requires explicit confirmation, exposes failed writes and renders accessible command modes
+PASS access pane refuses a confirmed plan after permission selections or hosting-page opt-in change
+PASS access picker separates results from selected accounts and keeps Add/Remove short with full accessible identities
+PASS access review shows proposed storage Edit and page Read grants before collapsed current access without mixing in existing principals
+PASS selecting the applying account shows its proposed Full Control explicitly rather than hiding or downgrading it
+PASS import choices and copy actions share one wrapping toolbar without nested toolbar margins in every button mode
+PASS publishing uses snapshot wording without changing saved-design publication guards
+PASS column validation names the tab, resource kind, display name and internal name without duplicate breadcrumbs
+PASS lookup, built-in column and view validation identify their own resource and designer section
+PASS document, page and solution-setting errors name the correct tab rather than lists
+PASS dataset cell errors identify list, dataset, one-based row and both column names
+PASS portable page metadata validation identifies the registered page and metadata column
+PASS Save Draft shows contextual errors before any REST write and preserves draft and selection
+PASS header renders one environment badge beside its heading and preserves every environment warning
+PASS every infrastructure blocker has a unique, object-addressed issue and never conflates column registration with list adoption
+PASS compare table contains Resolution dropdowns on blocked rows, including issues without operations and legacy/global blockers
+PASS keeping site metadata stages only a validated clone and rewrites canonical view references without dropping data
+PASS column conversion preserves falsy values, rejects lossy/ambiguous conversions and validates explicit mappings
+PASS reviewing replacement values and dependencies makes no writes and exposes precise conversion failures
+PASS copying a reviewed replacement uses a reserved GUID, conditional item writes, journals and an unpublished saved draft
+PASS copying an empty column preserves the original and validates uniqueness/required constraints only after verified backfill
+PASS conversion review blocks unique collisions, stale mappings, changed source data and wrong authorization before writes
+PASS an interrupted item copy retains original values, journals skipped work and resumes the same saved replacement after explicit recovery
+PASS a lost create response is recovered only through the exact saved GUID/run reservation, never by adopting a same-name column
+PASS conflicting pending destination values require separate explicit overwrite approval and a fresh conditional review
+PASS pending replacements block normal save/publication/portable export and remain visible as actionable compare rows
+PASS single-column registration repair reuses the parent ownership claim and never calls broad list adoption
+PASS resolution dialog requires a current review, explicit acknowledgement and trimmed exact-name authorization
+PASS replacement draft retains the source identity and rewires views, lookup displays and packaged dataset keys atomically
+PASS post-review item ETag changes stop a column copy even when the source value is unchanged
+PASS lost item responses remain uncertain and a fresh resumed review verifies already copied values without overwriting them
+PASS journal failures stop before data writes and keep the original column, pending reservation and recovery lock
+PASS unregistered, foreign and same-name replacement destinations are never silently taken over
+PASS missing registration repair changes only the chosen absent object and requires exact-name/fresh-plan approval
+PASS solution-owned resources show registration guidance instead of offering misleading list adoption
+PASS reviewed Boolean, Choice and MultiChoice copies preserve source values and exact destination types
+PASS both manual identity shortcuts gain always-icon accessible browse controls without automatic mutations
+PASS picker selection explicitly stages an actual unbound URL and requires Save before adoption
+PASS picker rejects stale drafts, foreign ownership and bound URL changes without changing saved state
+PASS picker filtering, type restriction, reviewed selection and 20-row paging do not depend on pasted URLs
+PASS browse API excludes manager/built-in/unsupported/out-of-web targets and exposes registered ownership without writes
+PASS import mapping has one body scroll, expanded mappings and collapsed preview without bypassing validation
+PASS native design history sorts numeric version identities newest-first rather than lexical labels
+PASS solution and resource history show exactly 20 entries per page and reset on refresh/scope/solution changes
+PASS run history sorts by native recorded time then ID, with bounded metadata and full reports kept separate
+PASS unavailable legacy run versions and report-read failures are explicit without hiding other rows
+PASS snapshot publication records the precise source design version before publishing Current Release
+PASS missing native version prevents publication without writes; audit-write failure retains the acquired lock
+PASS load validates snapshot audit identities and preserves honest unknown versions for legacy snapshots
+PASS new infrastructure and data journals record snapshot version and executing component version
+PASS new page deployment, draft-page and column-replacement journals identify the actual source version
+PASS top-level Import and Export are adjacent and the advanced editor no longer duplicates transfer commands
+PASS export format and source changes invalidate dialog approval; unreviewed downloads never fire
+PASS reviewed exports retain exact selected draft/current/historical sources and supporting content for ZIP
+PASS unified import preserves advanced JSON staging with no save or provisioning and cancel leaves the draft unchanged
+PASS late JSON import cannot overwrite a now-dirty draft or bypass a retained run lock
+PASS run report reads reject mismatched, malformed and invalid-version journals but retain legacy reports
+PASS run history preserves native status and explicitly surfaces a conflicting journal status
+PASS empty history and run pagers render safely under React 15 without visible navigation or invented pages
+PASS empty column recreation preserves name/logical ID and changes only physical binding in undefined
+PASS empty column recreation preserves name/logical ID and changes only physical binding in Dev
+PASS empty column recreation preserves name/logical ID and changes only physical binding in Test
+PASS empty column recreation preserves name/logical ID and changes only physical binding in Production
+PASS populated recreation requires confirmed Dev/Test plus explicit discard approval in undefined
+PASS populated recreation requires confirmed Dev/Test plus explicit discard approval in Dev
+PASS populated recreation requires confirmed Dev/Test plus explicit discard approval in Test
+PASS populated recreation requires confirmed Dev/Test plus explicit discard approval in Production
+PASS recreation refuses changed items/ETags, exact-name mismatch and unpaused writers before deletion
+PASS late items block an empty-container recreation before any deletion even with an unchanged item count claim
+PASS recreation blocks protected fields, formula dependencies, content-type links and unmanaged views
+PASS data-loss approval cannot bypass populated required or unique target constraints
+PASS recreation safely resumes exact durable identities after loseDeleteResponse
+PASS recreation safely resumes exact durable identities after loseCreateResponse
+PASS pending recreation cannot adopt a foreign same-name column or a mismatched run journal
+PASS pending recreation metadata strictly validates GUIDs, view identities and mutual exclusion
+PASS owned views are restored and interrupted restoration resumes without a second delete/create
+PASS pending recreation centrally blocks other run acquisitions, portable JSON transfer and snapshot execution
+PASS recreation dialog requires fresh review, paused writers, exact solution name and explicit acknowledgement
+PASS recreation resolves type changes alongside preserving replacement and pending toolbars disable other writes
+PASS incoming lookup dependencies block destructive recreation even in an empty container
+PASS recreation restores the ordinary default content-type link with existing items=false
+PASS recreation restores the ordinary default content-type link with existing items=true
+PASS default content-type drift or independent link constraints block deletion
+PASS physical-GUID CAML references are explicit recreation blockers
+PASS reporter mode constructs no private Manager surface or RPC
+PASS tracker access assigns per-list reporter roles and operator Full Control without touching private scopes
+PASS issue imports resume lost issue and comment responses without duplicate writes or copied user IDs
+PASS issue import refuses stale replacements, duplicate identities and altered resumed data
+PASS reporter edits are own-item/ETag guarded and cannot assign portable provenance
+PASS native tracker reads explicitly select expanded people fields for list, reload, edit and comment flows
+PASS tracker roles reject elevated, missing and comment-edit permissions
+PASS tracker setup accepts native Read and derived reporter roles without admitting elevated list rights
+PASS repeated reviewed issue replacements preserve existing immutable comments across new run fingerprints
+PASS issue editor uses issue-specific command labels and escapes descriptions
+PASS Manager issues initialize after the parent operation releases its disabled mount
+PASS resuming a disabled issues panel preserves initialization errors and ready editors
+PASS portable issue validation rejects foreign solutions, IDs, duplicates and malformed timestamps
+PASS operations ZIP round-trips optional metadata without changing legacy solution content
+PASS release labels and notes remain distinct from design notes and validate their exact limits
+PASS drift normalizes physical field/list/view IDs but detects changed choices and missing resources
+PASS tracker absence is explicit and never requests private Manager lists or items
+PASS supporting filenames accept approved extensions and reject unsafe or active-content names
+PASS evidence validates exact 20 MB, 20-file and 100 MB boundaries plus hashes
+PASS native attachment reads verify scoped paths, byte lengths and stable file ETags
+PASS reporter own-item uploads, operator uploads and reader-only downloads preserve native authorization
+PASS lost attachment responses resume identical bytes without overwrite or duplicate files
+PASS native supporting file removal requires current issue and file ETags and verifies absence
+PASS native attachment quotas reject writes before transport calls
+PASS reviewed evidence exports disclose files and reject drift before producing manifests
+PASS strict ZIP roundtrips evidence association and rejects omitted, extra or altered bytes
+PASS evidence import choices require verified payloads, explicit collisions and distinct safe names
+PASS issue replacement preserves existing evidence and supports explicit renamed incoming files
+PASS issue evidence imports reject occupied target names before issue or binary writes
+PASS private import preflight rejects missing binaries before acquiring locks or creating journals
+PASS reporter editor partial upload retry retains saved item and never submits a duplicate issue
+PASS unknown issue creation disables resubmission and cancellation discards staged evidence without writes
+PASS export defaults include evidence but requires a displayed fresh file manifest review
+PASS operations import makes missing evidence explicit and preserves exact resume choices
+PASS operations resume reloads the original ZIP and rejects mismatched metadata without losing choices
+PASS combined binary budget accepts 100 MB before integrity checks and rejects any excess
+PASS packages reject 501 supporting files despite valid per-issue metadata
+PASS evidence selection preflights bounds and stages real bytes without issue writes
+PASS native upload rejects stale item identities and issue quotas before any binary write
+PASS issue save verification retains known IDs instead of accepting mismatched saved values
+PASS portable security rejects membership, owner and destination IDs at every nested level
+PASS portable security rejects invalid references, duplicate grants and unregistered pages
+PASS undefined security remains backward compatible and performs no native reads or writes
+PASS security review is read-only and expands default onto resources and registered individual pages
+PASS name collisions require explicit destination-local group mapping; exact markers reuse without member changes
+PASS missing groups are only created in Apply and creation never supplies memberships or owners
+PASS review blocks operators lacking native ManagePermissions on any selected scope
+PASS creating a missing native group additionally requires web ManagePermissions
+PASS stale ACL and inheritance reviews block all writes before Apply
+PASS review fingerprint and approved definition tampering are rejected
+PASS lockdown produces exact reviewed grants plus retained applying administrator and preserves unique children
+PASS additive mode preserves current grants and explicitly warns it cannot guarantee lockdown
+PASS per-scope profile overrides leave defaults on other registered scopes
+PASS runtime role safety rejects elevated Read/Contribute and customized Full Control before writes
+PASS ContributeNoDelete is derived exactly from reviewed Contribute excluding item/version deletion
+PASS role drift after successful preflight blocks security execution
+PASS reviewed missing resources may be provisioned after locked preflight without invalidating expected new state
+PASS unexpected unique ACL on newly provisioned resource blocks security without writes
+PASS ACL drift while parent infrastructure is running is not overwritten
+PASS ACL drift during progress callback is detected before subsequent native write
+PASS lost write responses reconcile exact ACL verification without repeat writes or false failures
+PASS unconfirmed native writes fail explicitly with serializable partial operation details
+PASS security refuses shared Pages library or arbitrary URL targets even with a registered page ID
+PASS security UI stages draft edits, displays destination matrix/membership links and has no direct Apply action
+PASS security setup explains disabled grants, hides logical IDs and separates profile controls
+PASS execution requires successful locked preflight on the same service instance
+PASS mapped native group removal or marker drift after review blocks all writes
+PASS managed ContributeNoDelete role name collisions never overwrite destination role definitions
+PASS lost native group/role creation responses are reconciled without duplicate creation
+PASS permission revocation or native role elevation during progress cannot authorize subsequent ACL writes
+PASS group creation name collisions appearing during progress remain untouched
+PASS combined Apply permits column-only Compare changes while preserving reviewed security identity
+PASS combined Apply still rejects changed resource identity/settings or registered page definitions
+PASS native Manager journal item-count growth does not invalidate combined recreate reviews
+PASS native Manager journal item-count growth does not invalidate combined replace reviews
+PASS real solution item-count drift during journal creation still retains the lock without deleting a column
+PASS staging recreation, Keep and cancellation leaves native fields, items, registrations and draft unchanged
+PASS missing registration exposes the actual-versus-published type and stages link-plus-recreation without writes
+PASS registration-only and missing-registration choices expose subsequent constraint blockers before any metadata write
+PASS staged choices display Pending Apply with Change/Clear and only valid choices resolve all issues on their column
+PASS two recreated columns execute under exactly one Apply lock with separate durable child journals
+PASS two data-preserving replacements use fresh item ETags without invalidating the second approved mapping
+PASS changed recreation counts and changed replacement source values are rejected before acquiring a lock
+PASS lost child delete response keeps the parent lock and links a recoverable child reservation
+PASS unrelated native drift after a column step withholds remaining infrastructure writes
+PASS staged proof tampering and duplicate column choices cannot authorize writes
+PASS an already-started column operation permits explicit resume but never immediate unrelated row repairs
+PASS security preflight failures withhold every write and legacy Apply cannot bypass the reviewed coordinator
+PASS reviewed security executes after successful infrastructure under the same retained Apply lock and is journaled
+PASS failed infrastructure withholds security and a failed security write retains its verification journal and lock
+PASS automatic group preview is readonly and initialization creates two groups and seeds only the initializing user
+PASS unrelated name collisions require explicit mapping with visible members and distinct manager/reporter groups
+PASS stale memberships, tampered reviews and missing permissions block bootstrap writes
+PASS lost create and member responses reconcile exact identities without duplicate groups or users
+PASS property-pane group members use native add/remove with explicit removal confirmation and no permission-level writes
+PASS reviewed Manager initialization includes the verified automatic group without approving scope drift
+PASS native recapture is read-only, retains logical resource/field/view IDs and previews outside changes
+PASS native recreation outside Manager keeps logical field identity and explicitly previews its new native GUID
+PASS capture rejects changed native schema, changed drafts and mutated review payloads before accepting anything
+PASS record count changes do not invalidate schema-only capture acceptance
+PASS related existing lists capture together with lookup targets and original names/URLs without copying native data
+PASS system-column capture details are separate from actionable warnings and capture remains read-only
+PASS unsupported columns/views remain visible omissions and cannot silently erase existing managed definitions
+PASS recapture reports dataset and registered page-view dependency blockers rather than dropping references
+PASS foreign claims and bindings, manager containers and unsupported templates cannot be captured
+PASS captured identities persist separately and execute as journaled metadata-only registration under Apply
+PASS live drift between capture staging and Apply still prevents registration writes
+PASS reverse-built unowned lists register in place without creating resources, renaming them or changing items
+PASS native capture state loads with scoped identity and rejects stale native file ETags
+PASS forged recapture proposals cannot swap native containers or borrow fields from another list
+PASS preserved titles validate and export while explicit copies use a new solution-named destination
+PASS capture review requires acknowledgment, shows omissions/differences and blocks unresolved dependencies
+PASS capture technical details start collapsed while real omissions stay expanded
+PASS pending capture guards native names/URLs and keeps registration changes dirty until saved
+PASS operation progress names current reads and child operations without inventing percentages
+PASS no-change comparison prominently reports sync without empty tables, destructive warnings or authorization inputs
+PASS pending resolutions, blockers and unreviewed security never claim there is nothing to apply
+PASS history preview displays an inventory and explicit no-difference state without restoring
+PASS history restore requires review and cancellation does not write
+PASS confirmed solution and resource restoration saves only the reviewed draft scope
+PASS history restoration refuses changed drafts, execution locks and changed historical content
+PASS help filters by role and requires explicit capability flags, including in search
+PASS help search announces results, provides an empty state and clears back to accessible navigation
+PASS section and recovery navigation focus headings and clear a restrictive search
+PASS all button modes retain accessible names and controlled close delegates to ManagerDialog
+PASS controlled close restores focus and reopening or changing roles clears stale search and selection
+PASS localized content stays text-only and workflow images are labeled as illustrations
+PASS reporter documents use readable private-library items without Definitions access, initialization or ACL writes
+PASS sharing changes only the exact existing document item ACL and preserves manager/developer and private file access
+PASS snapshot category stays frozen until explicit re-share and withdrawal revokes item access without deleting source bytes
+PASS legacy copies require explicit warning/review and are never migrated, deleted or modified
+PASS stale reviews, library readers, schema errors, permission denials and content mismatch fail explicitly before sharing
+PASS partial grant failures recover inherited private access and never report a successful publication
+PASS reporter publication rejects concurrent private-item edits using the reviewed source ETags
+PASS reporter sharing verifies every native file-history version before granting any reporter access
+PASS reporter sharing fails closed when native history metadata or historical content cannot be verified
+PASS reporter sharing rejects history that changes during inspection or after pending metadata but before any reporter grant
+PASS native history drift blocks reporter reads and Manager reviews without preventing explicitly reviewed withdrawal
+PASS reporter panel exposes only verified revisions without private editing or raw file URLs
+PASS Manager storage access reconciles validated shared document scopes rather than resetting them
+PASS editing category and description persists with draft concurrency checks without reuploading or rewriting shared metadata
+PASS reporter publication requires explicit review and uses the Manager operation wrapper
+PASS changed published document revisions cannot be shared using an earlier confirmation
+PASS reporter publication category and context changes invalidate the specific reviewed snapshot
+PASS document properties editor saves metadata through the Manager wrapper without calling upload or sharing implicitly
+PASS current-state migration ZIP round-trips actual rows and file bytes separately from definition datasets
+PASS complete migration rejects missing rows, files, scope coverage, omissions and unresolved dependencies
+PASS migration rejects unsafe paths, unknown associations and unresolved destination identities before archive import writes
+PASS migration source captures all live list items, attachments, library files, ACLs and group-membership observations
+PASS migration source blocks source drift, permission failures, unique-child security and out-of-scope continuations
+PASS complete capture refuses unverified prerequisites, missing controls and changed native schema rather than exporting a misleading backup
+PASS migration measures UTF-8 metadata and blocks oversized source collections before retaining a complete capture
+PASS reviewed restoration remaps native row/user IDs and lookup dependencies using verified created identities
+PASS durable interrupted migration rehydrates exact reviewed identities and verifies uncertain creates without duplicate writes
+PASS missing/changed uncertain migration writes, collisions and cyclic lookups block without blind retries
+PASS restore serializes clearing, multichoice, explicit users and portable library URLs without copying native identities
+PASS migration import persists exact archive bytes and recoverable central staging before saving the draft, without native destination writes
+PASS offline foreign-host archives stage, review and restore through native REST adapters with durable mappings/journals and exact file hashes
+PASS migration UI invalidates cached ZIPs and approvals on stored-context changes and uses explicit read-only gating
+PASS a migration capture completing after a draft/target change cannot repopulate the download cache
+PASS shared catalog requires explicit reviewed confirmation, strips solution state by construction and preserves native uniqueness
+PASS shared catalog rejects concurrent changes, denied permissions, identity drift and incompatible records without writes
+PASS shared catalog read checks native storage and stable ETags and never writes an absent catalog
+PASS explicit registered-target import reviews only public identity and shared enable retains existing solution review safety
+PASS shared catalog checks existing destination coordination and legacy environment without reclassification or mutation
+PASS global settings is independent of selected solutions and contains catalog controls only
+PASS catalog confirmation clears the form and review and cannot accidentally submit twice
+PASS failed catalog confirmation preserves the entered form for correction or retry
+PASS solution target assignment reuses the catalog and keeps typed confirmation and writer acknowledgement
+PASS target contexts identify native site collections and webs, reject cross-origin URLs and cannot be mutated
+PASS native and central transports route identical API paths explicitly and scope continuation URLs separately
+PASS private document bytes remain central while migration file bytes use the immutable native destination and exact ETags
+PASS bindings, staged captures, page paths and execution drafts persist centrally without rewriting another destination
+PASS page execution resolves explicit destination-local mappings and never rewrites captured source provenance
+PASS native identity changes, environment disagreement and lost unique-key protection block target operations before writes
+PASS another target cannot release or reuse an interrupted central solution lock or its Apply lease
+PASS a durable target lease recovers an interrupted lock-state checkpoint only for its immutable owning destination
+PASS recovering one target lock does not authorize another target to overwrite its pending column recovery state
+PASS infrastructure, data and security reviews cannot be reused under another registry or native identity
+PASS legacy registration review fingerprints preserve pending definitions, physical bindings and interrupted tokens
+PASS reviewed legacy upgrade copies destination state without clearing locks, rewriting drafts or dropping incomplete reservations
+PASS target switching remounts an immutable service and clears every deployment review without releasing locks
+PASS malformed migration packages fail validation before staging or saving a definition-only draft
+PASS multi-target Compare and Apply touch only explicit selections and require destination confirmations
+PASS multi-target Apply stops on its first failed target and preserves later not-applied results
+PASS multi-target Apply refuses target state drift and selection changes invalidate every review
+PASS journal failure preserves an atomic pending source event and retries without another submission
+PASS every event carries a validated issue type snapshot for dispatch without another source read
+PASS comment partial success and lost responses retain one receipt without resubmitting comments
+PASS unique EventId collisions and changed native journal identity never acknowledge source pending data
+PASS concurrent source changes survive ETag acknowledgement, while stale saves are rejected
+PASS acknowledgement conflicts retain confirmed payloads for idempotent retry and queues are bounded
+PASS real service permissions guard Task and assignment mutations but permit preserving existing restricted values
+PASS normal assignment, reassignment, unassignment and status changes produce distinct transition events
+PASS legacy tracker reads remain available with an actionable reviewed upgrade instead of silent event loss
+PASS journal writes require the native unique index and unrelated journal storage cannot be adopted
+PASS Request roundtrips distinctly and reviewed setup appends choices without dropping legacy values
+PASS Request issue and historical comment imports retain their type without replaying journal events
+PASS reporter tester mode never offers Task or assignment controls and modal avoids duplicate headings and help
+PASS comment UI clears a saved submission on partial success and journal retry cannot post it again
+785 tests; 0 failures
+PASS explicit management and conforming live verification are independent; analysis is pure
+PASS missing and stale observations do not change managed intent, including native or design/mapping changes
+PASS all active targets must pass; no configured active target is not a vacuous pass
+PASS registration alone cannot establish conformity and foreign ownership is an explicit blocker
+PASS captured title overrides do not bypass naming; pages outside the solution folder fail
+PASS inherited permissions, direct end-user grants and unique descendant uncertainty are explicit
+PASS desired groups and roles must actually exist, and ACL evidence must match the bound native scope
+PASS unsupported references, inspection failures and missing completeness remain not verified
+PASS known captured unsupported settings cannot be hidden by otherwise passing dependency observations
+PASS single/all reports preserve full identities and associations, operation-kind outcomes and explicit partial failures
+PASS saved-only inventory and target errors do not become empty successful inspections
+PASS empty explicitly authored definitions are managed without targets or evidence; legacy definitions stay unclassified
+PASS live naming drift and missing native assets retain managed classification and their original blockers
+PASS captured assets remain unmanaged until explicit adoption; unknown participants are conservative
+PASS optional management metadata retains format-one compatibility and strict solution/resource/page validation
+PASS new authored resource copies are managed without adopting their unmanaged or legacy source
+PASS saved report after live ignores observations but retains management in analysis, rows and CSV
+PASS CSV escapes formula/quote/newline input, redacts URL credentials and omits binary/canvas/issue bodies
+PASS InventoryPanel ignores in-flight results after selection/context invalidation
+PASS InventoryPanel makes explicit selected/all read requests and reports adapter failure
+PASS InventoryPanel labels, columns and its own errors resolve through proposed locale keys
+PASS InventoryPanel defaults to all-registry reports when no solution is selected
+PASS InventoryPanel uses dialogs for real progress and dense reports with in-dialog Print and CSV
+PASS selected saved and Analyze report tables omit repeated identity while all-solution tables and CSV retain it
+PASS failed selected reports retain requested identity and the saved report command uses the baseline list glyph
+PASS registry report entry retains the saved selection for switching to a selected-solution report
+PASS current-web reader provides live naming/folder checks without invented identity, ownership, security or controls
+PASS current-web reader uses one inventory per all-registry request and preserves per-solution load failures
+PASS saved-definition reader makes no live inventory, page, issue or security calls
+PASS partial/inaccessible live results remain explicit unknown while successfully browsed page folders still analyze
+PASS reader issue counts are permission-filtered metadata only; missing operation kinds remain not recorded
+PASS reader consumes explicit native evidence only for live requests, making conformity reachable without hardcoded passes
+PASS explicit evidence with native drift or mismatched saved revisions cannot certify the adapter report
+PASS native read-only inspection verifies real current identities, claims, page item paths, ACL principal kinds and administrators
+PASS native inspection detects drift and foreign registrations and does not excuse non-admin direct grants
+PASS native inspection retains explicit unknown for unique child exceptions and custom control code
+36 focused inventory/analysis tests passed.

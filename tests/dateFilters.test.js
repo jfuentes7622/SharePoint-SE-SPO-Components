@@ -32,6 +32,8 @@ let failed = 0;
     vm.runInNewContext(output, {
       exports: exports, window: window, document: document, console: console,
       require: function(module) {
+        if (module.endsWith('/control-operation-events')) { return require('../scripts/control-operation-events'); }
+        if (module.endsWith('/generated-values')) { return require('../scripts/generated-values'); }
         if (module === './LibraryBrowser') { return require('./loadLibraryBrowser')(root, window); }
         if (module === 'react') { return React; }
         if (module === '@microsoft/sp-http') { return { SPHttpClient: { configurations: { v1: {} } } }; }

@@ -22,7 +22,12 @@ validator change; never work around an ID check by generating replacement IDs.
 
 Checks include dependency/lockfile SPFx baseline, duplicate IDs within each namespace,
 solution/feature/component versions, source manifest references, serve port, and CDN
-configuration shape. Existing generated CDN placeholders are valid source configuration.
+configuration shape. Localized-resource mappings must use `{locale}` and project-owned
+`lib/` mappings must have a corresponding `src/` `en-us.js` file. SPFx 1.5.1 discovers
+a fixed `en-us.js` mapping as the singleton locale `default`, which Karma cannot
+resolve as `en-us`. Dependency locale files are verified by component builds, not
+by dependency-free static validation.
+Existing generated CDN placeholders are valid source configuration.
 Legacy SPFx transitive modules can have older versions; direct SPFx dependencies must
 resolve to 1.5.1. Static checks do not resolve every TypeScript import: the build does.
 

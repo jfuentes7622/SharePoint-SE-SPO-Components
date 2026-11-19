@@ -35,6 +35,8 @@ async function run(project) {
   }).outputText, { exports, document, window, Date: Clock,
     console: { log() {}, error(...args) { errors.push(args); } },
     require(name) {
+      if (name.endsWith('/generated-values')) { return require('../scripts/generated-values'); }
+      if (name.endsWith('/control-operation-events')) { return require('../scripts/control-operation-events'); }
       if (name === 'react') { return React; }
       if (name === './LibraryBrowser') { return library; }
       if (name === project + 'WebPartStrings') { return strings; }
@@ -369,6 +371,9 @@ async function run(project) {
     assert.strictEqual(cleanup.length, 1, 'Existing document metadata failure never deletes the file');
     instance._libraryRefreshPending = false;
   }
+  if (project === 'GridControl') {
+    await checkGridUploads(Control, ReactDomServer, instance.props, instance.setState, rootPath, strings);
+  }
   instance.componentWillUnmount();
   assert(cleared > 0);
   const fresh = new Control({ ...instance.props, matchingDocumentFolders: false, filterJson: '' });
@@ -445,6 +450,189 @@ async function run(project) {
   await abandoned;
   assert.strictEqual(started, timersBefore, 'Late discovery cannot start a timer after unmount');
   console.log(project + ': runtime library filtering, navigation, refresh, selection and action checks passed');
+}
+
+async function checkGridUploads(Control, server, props, setState, root, strings) {
+  function fixture() {
+    const uploads = [], writes = [], removed = [];
+    const c = new Control({ ...props, showAdd: true, gridSchemaJson: '', context: { ...props.context, instanceId: 'upload-fixture',
+      spHttpClient: { post: async (url, config, options) => {
+        uploads.push({ url: decodeURIComponent(url), file: options.body });
+        return { ok: true, json: async () => ({ d: { ServerRelativeUrl: root + '/A/' + options.body.name, ListItemAllFields: { Id: 91 } } }) };
+      } } } });
+    c.setState = setState;
+    const metadata = (name, type, extra = {}) => ({ internalName: name, title: name, typeAsString: type, required: true,
+      readOnly: false, hidden: false, description: '', choices: [], displayFormat: 0, lookupList: '', lookupField: '',
+      allowMultiple: false, richText: false, defaultValue: '', ...extra });
+    Object.assign(c.state, { accessLoading: false, hasReadAccess: true, hasEditAccess: true, loading: false,
+      isDocumentLibrary: true, libraryRoot: root, libraryFolder: root + '/A', selectedViewId: '',
+      fields: [{ Name: 'Title' }], fieldMetadataByName: { title: metadata('Title', 'Text'),
+        category: metadata('Category', 'Choice', { choices: ['Red', 'Blue'] }) } });
+    c.loadRows = async () => {};
+    c.loadListItemEntityTypeName = async () => 'SP.Data.DocumentsItem';
+    c.postJsonWithFallback = async (url, payload) => { writes.push({ url, payload }); return { ok: true }; };
+    c.deleteUploadedDocument = async url => removed.push(url);
+    return { c, uploads, writes, removed, metadata };
+  }
+  const file = name => ({ name, size: 3, type: 'text/plain' });
+  const drop = files => ({ preventDefault() {}, stopPropagation() {}, dataTransfer: { files, types: ['Files'], items: [] } });
+  const fill = c => { c.updateEditingValue('Title', 'Document title'); c.updateEditingValue('Category', 'Red'); };
+  {
+    const { c, uploads, writes } = fixture();
+    c.state.selectedItemId = 74;
+    c.handleDocumentDrop(drop([file('One.txt'), file('Two.txt')]));
+    assert.strictEqual(c.state.pendingDocumentFile.name, 'One.txt');
+    assert.strictEqual(c.state.documentQueue.length, 1);
+    assert.strictEqual(uploads.length, 0, 'Dropping stages files; it never uploads immediately or attaches to selected item');
+    const html = server.renderToStaticMarkup(c.renderDocumentMetadataReview());
+    assert(html.includes('Category') && html.includes('aria-required="true"'), 'Required non-grid columns have accessible editors');
+    assert(html.includes(root + '/A') && html.includes('1 more files waiting'));
+    await c.saveEditingRow();
+    assert.strictEqual(uploads.length, 0, 'Missing required off-view metadata prevents any binary upload');
+    assert(c.state.editingErrors.Category);
+    fill(c);
+    c.state.libraryFolder = root + '/Different';
+    await c.saveEditingRow();
+    assert.strictEqual(uploads.length, 1);
+    assert(uploads[0].url.includes(root + '/A'), 'Destination is captured, not inferred from selected item or changed navigation');
+    assert(uploads[0].url.includes('overwrite=false'));
+    assert.strictEqual(writes[0].payload.Category, 'Red');
+    assert(writes[0].url.endsWith('/items(91)'), 'Metadata belongs to newly uploaded document');
+    assert.strictEqual(c.state.pendingDocumentFile.name, 'Two.txt');
+    assert.strictEqual(c.state.editingValues.Category, '', 'Next file gets its own metadata, not previous values');
+    fill(c);
+    await c.saveEditingRow();
+    assert.strictEqual(uploads.length, 2);
+    assert.strictEqual(c.state.editingItemId, -1);
+    assert.strictEqual(c.state.documentQueue.length, 0);
+    assert.strictEqual(c.state.documentTarget, undefined);
+  }
+  {
+    const { c, uploads } = fixture();
+    c.handleDocumentInputChange({ currentTarget: { files: [file('Keyboard.txt'), file('Next.txt')] } });
+    assert.strictEqual(c.state.pendingDocumentFile.name, 'Keyboard.txt', 'Picker shares drop review');
+    assert.strictEqual(c.state.documentQueue.length, 1);
+    c.handleDocumentDrop(drop([file('Replace draft.txt')]));
+    assert.strictEqual(c.state.pendingDocumentFile.name, 'Keyboard.txt', 'A second drop cannot discard active draft');
+    c.cancelRowEdit();
+    assert.strictEqual(c.state.pendingDocumentFile, undefined);
+    assert.strictEqual(c.state.documentQueue.length, 0);
+    assert.strictEqual(uploads.length, 0, 'Cancel does not upload selected files');
+  }
+  for (const blocked of ['list', 'readonly', 'hiddenAdd', 'saving', 'loading']) {
+    const { c, uploads } = fixture();
+    if (blocked === 'list') { c.state.isDocumentLibrary = false; }
+    if (blocked === 'readonly') { c.state.hasEditAccess = false; }
+    if (blocked === 'hiddenAdd') { c.props.showAdd = false; }
+    if (blocked === 'saving') { c.state.saving = true; }
+    if (blocked === 'loading') { c.state.loading = true; }
+    c.handleDocumentDrop(drop([file('Blocked.txt')]));
+    assert.strictEqual(c.state.editingItemId, -1, blocked);
+    assert.strictEqual(uploads.length, 0, blocked);
+  }
+  {
+    const { c } = fixture();
+    const event = drop([file('Folder')]);
+    event.dataTransfer.items = [{ webkitGetAsEntry: () => ({ isDirectory: true }) }];
+    c.handleDocumentDrop(event);
+    assert.strictEqual(c.state.editingItemId, -1);
+    assert.strictEqual(c.state.documentUploadMessage, strings.RuntimeDocumentFilesOnly);
+    c.handleDocumentDrop(drop([]));
+    assert.strictEqual(c.state.editingItemId, -1);
+  }
+  for (const changed of ['listName', 'gridSchemaJson']) {
+    const { c, uploads } = fixture();
+    c.handleDocumentDrop(drop([file('Wrong target.txt')]));
+    fill(c);
+    c.props[changed] = 'Changed';
+    await c.saveEditingRow();
+    assert.strictEqual(uploads.length, 0, changed);
+    assert.strictEqual(c.state.editingErrors.__form, strings.RuntimeDocumentTargetChanged);
+  }
+  for (const blockedField of ['hidden', 'readOnly', 'unsupported']) {
+    const { c, uploads } = fixture();
+    if (blockedField === 'hidden') { c.state.fieldMetadataByName.category.hidden = true; }
+    if (blockedField === 'readOnly') {
+      c.props.gridSchemaJson = JSON.stringify({ steps: [{ fields: [{ fieldName: 'Category', type: 'dropdown', readOnly: true }] }] });
+    }
+    if (blockedField === 'unsupported') { c.state.fieldMetadataByName.category.typeAsString = 'TaxonomyFieldType'; }
+    c.stageDocumentFiles([file('Required.txt')]);
+    c.updateEditingValue('Title', 'Document title');
+    await c.saveEditingRow();
+    assert.strictEqual(uploads.length, 0, blockedField);
+    assert(c.state.editingErrors.Category.includes('cannot be completed'), blockedField);
+  }
+  {
+    const { c, writes } = fixture();
+    c.props.gridSchemaJson = JSON.stringify({ steps: [{ fields: [
+      { fieldName: 'Title', type: 'text', visible: false, readOnly: true, generatedValue: { formula: "[Category] + ' document'" } },
+      { fieldName: 'Category', type: 'dropdown', visible: false, defaultValue: 'Red' }
+    ] }] });
+    c.stageDocumentFiles([file('Generated.txt'), file('Next generated.txt')]);
+    assert.strictEqual(c.getEffectiveEditingValues().Title, 'Red document');
+    assert.strictEqual(c.buildEditingPayload().Category, 'Red');
+    await c.saveEditingRow();
+    assert.strictEqual(writes[0].payload.Title, 'Red document');
+    assert.strictEqual(c.state.pendingDocumentFile.name, 'Next generated.txt');
+    assert.strictEqual(c.getEffectiveEditingValues().Title, 'Red document', 'Defaults/formulas apply independently to the next file');
+  }
+  {
+    const { c, uploads, removed } = fixture();
+    c.handleDocumentDrop(drop([file('Retry.txt'), file('Waiting.txt')]));
+    fill(c);
+    c.postJsonWithFallback = async () => ({ ok: false, text: async () => 'Metadata denied' });
+    await c.saveEditingRow();
+    assert.strictEqual(uploads.length, 1);
+    assert.strictEqual(removed.length, 1);
+    assert.strictEqual(c.state.error, 'Metadata denied');
+    assert.strictEqual(c.state.pendingDocumentFile.name, 'Retry.txt');
+    assert.strictEqual(c.state.documentQueue.length, 1, 'Failed file and remainder remain staged');
+    assert.strictEqual(c.state.saving, false);
+    assert(server.renderToStaticMarkup(c.render()).includes('gc-row-editing'), 'A failed upload keeps the editable draft and retry commands visible');
+  }
+  {
+    const { c, metadata, uploads } = fixture();
+    c.state.fieldMetadataByName.flag = metadata('Flag', 'Boolean', { defaultValue: '0' });
+    c.state.fieldMetadataByName.count = metadata('Count', 'Number', { defaultValue: '0' });
+    c.state.fieldMetadataByName.enabled = metadata('Enabled', 'Boolean', { defaultValue: '1' });
+    c.state.fieldMetadataByName.tags = metadata('Tags', 'MultiChoice', { defaultValue: ';#Red;#Blue;#', choices: ['Red', 'Blue'] });
+    c.state.fieldMetadataByName.fileleafref = metadata('FileLeafRef', 'Text');
+    c.state.fieldMetadataByName.created = metadata('Created', 'DateTime', { readOnly: true });
+    c.stageDocumentFiles([file('Defaults.txt')]);
+    fill(c);
+    assert.deepStrictEqual(Object.keys(c.validateEditingValues()), []);
+    assert.strictEqual(c.buildEditingPayload().Flag, false);
+    assert.strictEqual(c.buildEditingPayload().Count, 0);
+    assert.strictEqual(c.buildEditingPayload().Enabled, true);
+    assert.strictEqual(c.buildEditingPayload().Tags.join(','), 'Red,Blue');
+    assert(!Object.keys(c.buildEditingPayload()).includes('FileLeafRef'));
+    c.state.fieldMetadataByName.tax = metadata('Tax', 'TaxonomyFieldType');
+    c.state.editingValues.Tax = '';
+    await c.saveEditingRow();
+    assert.strictEqual(uploads.length, 0, 'Unsupported required editor blocks before upload');
+    assert(c.state.editingErrors.Tax.includes('cannot be completed'));
+    c.state.editingValues.Category = '   ';
+    assert(c.validateEditingValues().Category, 'Whitespace cannot bypass required metadata');
+  }
+  {
+    const { c } = fixture();
+    const incomplete = { ID: 12, Title: 'Old file', Category: '', FileLeafRef: 'Old.txt', FSObjType: 0 };
+    assert.strictEqual(c.getMissingDocumentMetadata(incomplete).join(','), 'Category');
+    const html = server.renderToStaticMarkup(c.renderDataRow(incomplete, '12', false, false, c.getDisplayFields(), {}, []));
+    assert(html.includes('Required metadata missing'));
+    assert(!server.renderToStaticMarkup(c.renderDataRow({ ...incomplete, Category: 'Blue' }, '13', false, false,
+      c.getDisplayFields(), {}, [])).includes('Required metadata missing'));
+    c.getJsonWithFallback = async url => {
+      assert(url.includes('/items(12)?$select=*'));
+      return { ok: true, json: async () => ({ d: incomplete }) };
+    };
+    await c.beginRowEdit(incomplete);
+    assert(c.validateEditingValues().Category, 'Existing document save must complete missing off-view metadata');
+    c.updateEditingValue('Category', 'Blue');
+    assert.strictEqual(c.buildEditingPayload().Category, 'Blue');
+    assert.deepStrictEqual(Object.keys(c.validateEditingValues()), []);
+  }
+  console.log('GridControl: library-only file drops, per-file metadata, captured targets, queue failures and required metadata checks passed');
 }
 
 (async () => { for (const project of ['ListControl', 'GridControl']) { await run(project); } })().catch(error => {

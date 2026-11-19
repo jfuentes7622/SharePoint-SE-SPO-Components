@@ -6,6 +6,8 @@ import {
   PrimaryButton,
 } from 'office-ui-fabric-react';
 import { SPHttpClient } from '@microsoft/sp-http';
+import { publishOperation } from '../../../../../scripts/control-operation-events';
+import { compile, evaluate, rulesFromFields, IGeneratedColumn } from '../../../../../scripts/generated-values';
 import { SPPermission } from '@microsoft/sp-page-context';
 import styles from './SharePointDynamicForm.module.scss';
 import { FormDesigner } from './FormDesigner';
@@ -2763,6 +2765,7 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
   }
 
   private async loadFieldDescriptions(schema: FormSchema): Promise<void> {
+    this._generatedColumns = [];
     if (!schema || !schema.listName) {
       this._listFieldNameLookup = {};
       this._listFieldInternalNameLookup = {};
@@ -2835,6 +2838,10 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
       this._listFieldNameLookup = fieldNameLookup;
   this._listFieldInternalNameLookup = fieldInternalNameLookup;
   this._listFieldTypeLookup = fieldTypeLookup;
+      this._generatedColumns = fields.map(function(field: any) {
+        return { fieldName: field.InternalName, type: field.TypeAsString, readOnly: field.ReadOnlyField === true,
+          hidden: field.Hidden === true, required: field.Required === true, maxLength: field.MaxLength, defaultValue: field.DefaultValue };
+      });
 
       // Update schema fields with descriptions and note-field rich text metadata.
       schema.steps.forEach((step) => {
@@ -3041,7 +3048,52 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
     return '';
   }
 
-  private validateAdvancedRules(schema: FormSchema, errors: IFieldErrorMap): string[] {
+  private _generatedColumns: IGeneratedColumn[] = [];
+
+  private getGeneratedValues(schema: FormSchema): { [fieldName: string]: string } {
+    var fields = getAllFields(schema);
+    var plan = compile(this._generatedColumns, rulesFromFields(fields));
+    var values: { [fieldName: string]: any } = {};
+    if (this.getEffectiveMode() !== 'new') {
+      plan.sources.forEach((name: string) => {
+        if (!this.state.loadedItem || !Object.prototype.hasOwnProperty.call(this.state.loadedItem, name)
+          || this.state.loadedItem[name] === undefined) {
+          throw new Error('Generated Value: Source [' + name + '] was not loaded.');
+        }
+        values[name] = this.state.loadedItem[name];
+      });
+    } else {
+      plan.sources.forEach((name: string) => {
+        var metadata = this._generatedColumns.filter(function(column: IGeneratedColumn) { return column.fieldName === name; })[0];
+        var bound = fields.filter(function(field: FormField) { return field.fieldName.toLowerCase() === name.toLowerCase(); })[0];
+        if (bound && this.state.values[bound.id] !== undefined) { values[name] = this.state.values[bound.id]; return; }
+        var defaultValue = metadata.defaultValue;
+        if (defaultValue && /^\[.*\]$/.test(defaultValue)) {
+          throw new Error('Generated Value: The dynamic default for ' + name + ' cannot be resolved. Add an explicit source value.');
+        }
+        values[name] = defaultValue === undefined || defaultValue === null ? '' : defaultValue;
+      });
+    }
+    fields.forEach((field: FormField) => {
+      if (field.fieldName && this.state.values[field.id] !== undefined) {
+        var metadata = this._generatedColumns.filter(function(column: IGeneratedColumn) { return column.fieldName.toLowerCase() === field.fieldName.toLowerCase(); })[0];
+        values[metadata ? metadata.fieldName : field.fieldName] = this.state.values[field.id];
+      }
+    });
+    return evaluate(plan, values);
+  }
+
+  private getEffectiveFormValues(schema: FormSchema): IValueMap {
+    var values: IValueMap = Object.assign({}, this.state.values);
+    var generated = this.getGeneratedValues(schema);
+    getAllFields(schema).forEach(function(field: FormField) {
+      var name = Object.keys(generated).filter(function(key: string) { return key.toLowerCase() === field.fieldName.toLowerCase(); })[0];
+      if (name) { values[field.id] = generated[name]; }
+    });
+    return values;
+  }
+
+  private validateAdvancedRules(schema: FormSchema, errors: IFieldErrorMap, values: IValueMap): string[] {
     var formErrors: string[] = [];
     var config = schema.advancedValidation;
     if (!config || config.enabled !== true || !config.rules || config.rules.length === 0) {
@@ -3056,7 +3108,7 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
       }
 
       try {
-        var valid = !!evaluateAdvancedExpression(rule.expression, fields, this.state.values);
+        var valid = !!evaluateAdvancedExpression(rule.expression, fields, values);
         if (valid) {
           continue;
         }
@@ -3080,12 +3132,19 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
   private validateForm(schema: FormSchema): { fieldErrors: IFieldErrorMap; formErrors: string[] } {
     var fields = getAllFields(schema);
     var errors: IFieldErrorMap = {};
+    var values: IValueMap;
+    try {
+      values = this.getEffectiveFormValues(schema);
+    } catch (error) {
+      console.error('[SharePointDynamicForm] Generated Value validation failed:', error);
+      return { fieldErrors: errors, formErrors: [error.message] };
+    }
     for (var i = 0; i < fields.length; i += 1) {
       var field = fields[i];
       if (field.required !== true || !this.isFieldVisible(field, schema) || field.disabled === true || this.isFieldConditionallyDisabled(field)) {
         continue;
       }
-      var value = this.state.values[field.id];
+      var value = values[field.id];
       var isEmpty = value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0);
       if (field.type === 'attachment') {
         var existingAttachments = this._existingAttachments[field.id] || [];
@@ -3098,17 +3157,18 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
       }
     }
 
-    var formErrors = this.validateAdvancedRules(schema, errors);
+    var formErrors = this.validateAdvancedRules(schema, errors, values);
     return { fieldErrors: errors, formErrors: formErrors };
   }
 
   private buildSubmitPayload(schema: FormSchema): any {
     var payload: any = {};
     var fields = getAllFields(schema);
+    var values = this.getEffectiveFormValues(schema);
     var hasListFieldLookup = Object.keys(this._listFieldNameLookup).length > 0;
     for (var i = 0; i < fields.length; i += 1) {
       var field = fields[i];
-      var value = this.state.values[field.id];
+      var value = values[field.id];
 
       // Display-only and unsupported field types are not persisted to SharePoint items.
       if (
@@ -3196,7 +3256,7 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
       }
       console.log('[SharePointDynamicForm] Applied dynamic parent lookup payload: ' + linkedTargetInternalName + 'Id=' + linkedLookupId);
     }
-    return payload;
+    return Object.assign(payload, this.getGeneratedValues(schema));
   }
 
   private async createItem(listName: string, payload: any): Promise<number> {
@@ -3313,6 +3373,15 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
       nextValues = this.mapItemToValues(schema, savedItem, nextValues);
 
       this.notifyListControlRefresh(listName, wasCreate ? 'add' : 'edit');
+      var automationResult = await publishOperation(window, document, {
+        operation: wasCreate ? 'add' : 'update',
+        itemId: itemId,
+        siteUrl: this.getWebUrl(),
+        listName: listName,
+        sourceControl: 'DynamicForms',
+        sourceInstanceId: this.props.context.instanceId,
+        values: savedItem
+      });
       console.log('[SharePointDynamicForm] handleSubmit SUCCESS - ' + (wasCreate ? 'Created' : 'Updated') + ' item ID: ' + itemId);
 
       this.setState({
@@ -3322,7 +3391,8 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
         isPostCreateEditing: wasCreate && itemId > 0 ? true : this.state.isPostCreateEditing,
         isSubmitting: false,
         isViewEditing: this.props.mode === 'view' ? false : this.state.isViewEditing,
-        submitError: null,
+        submitError: automationResult.errors.length > 0
+          ? strings.FormAutomationFailed.replace('{0}', automationResult.errors.join(' ')) : null,
         submitSuccess: this.props.onSubmitMessage || (effectiveMode === 'edit' ? strings.FormSubmitSuccessEdit : strings.FormSubmitSuccessNew),
         isDirty: false,
       });
@@ -3335,7 +3405,7 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
       if (submitRedirectTarget && this.props.includeItemIdOnSubmit === true) {
         submitRedirectTarget = this.appendItemIdToRedirectUrl(submitRedirectTarget, itemId);
       }
-      if (submitRedirectTarget && typeof window !== 'undefined') {
+      if (submitRedirectTarget && automationResult.errors.length === 0 && typeof window !== 'undefined') {
         window.setTimeout(() => {
           if (!this.tryRedirect(submitRedirectTarget)) {
             this.setSafeState({
@@ -3411,6 +3481,13 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
       return;
     }
 
+    try {
+      compile(this._generatedColumns, rulesFromFields(getAllFields(this.state.schema)));
+    } catch (error) {
+      console.error('[SharePointDynamicForm] Generated Value configuration failed:', error);
+      this.setState({ submitError: error.message });
+      return;
+    }
     console.log('[SharePointDynamicForm] handleDesignerSave: Saving schema for list "' + (this.state.schema.listName || this.props.listName) + '"');
     this.props.onSaveSchema(this.state.schema);
     this.props.onToggleDesignerMode();
@@ -3528,6 +3605,15 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
   private renderField(field: FormField): JSX.Element | null {
     var value = this.state.values[field.id];
     var effectiveMode = this.getEffectiveMode();
+    var generatedError = '';
+    if (field.generatedValue && effectiveMode !== 'view' && this.state.schema) {
+      try {
+        value = this.getEffectiveFormValues(this.state.schema)[field.id];
+      } catch (error) {
+        value = '';
+        generatedError = error.message;
+      }
+    }
     
     // Check if this field is the linked field target (should always be readonly)
     var linkedFieldTarget = (this.props.linkedFieldTarget || '').trim().toLowerCase();
@@ -3537,7 +3623,7 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
     );
     
     var disabled = effectiveMode === 'view' || field.readOnly === true || field.disabled === true || isLinkedField || this.isFieldConditionallyDisabled(field);
-    var errorMessage = this.state.fieldErrors[field.id];
+    var errorMessage = generatedError || this.state.fieldErrors[field.id];
     var placeholder = field.config && field.config.placeholder ? field.config.placeholder : undefined;
     var description = this.props.showFieldDescription ? (field.description || (field.config && field.config.helpText) || '') : '';
 
@@ -3618,6 +3704,18 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
       return null;
     }
 
+    if (field.generatedValue) {
+      return (
+        <div style={fieldWrapperStyle}>
+          <label style={labelWrapperStyle}>
+            <div style={labelBlockStyle}>{field.label}{this.renderDescriptionIcon(description)}</div>
+            <input type="text" readOnly={true} aria-label={field.label} title={strings.GeneratedValueReadOnly}
+              value={value === undefined || value === null ? '' : String(value)} style={inputStyle} />
+          </label>
+          {this.renderFieldHelpAndError(description, errorMessage, labelPosition)}
+        </div>
+      );
+    }
     switch (field.type) {
       case 'gridcontrol':
         var gridConfig = field.config || {};
@@ -4275,6 +4373,7 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
 
           {this.state.loading && <div className={styles.loading}>{strings.CommonLoading}</div>}
           {!this.state.loading && this.state.error && <MessageBar messageBarType={MessageBarType.error}>{this.state.error}</MessageBar>}
+          {this.state.submitError && <MessageBar messageBarType={MessageBarType.error}>{this.state.submitError}</MessageBar>}
           {!this.state.loading && !this.state.error && this.state.schema && (
             <FormDesigner
               schema={this.state.schema}

@@ -120,6 +120,8 @@ export interface IGridFieldMetadata {
     lookupField: string;
     allowMultiple: boolean;
     richText: boolean;
+    maxLength?: number;
+    defaultValue?: string;
 }
 export interface IGridLookupOption {
     id: number;
@@ -219,6 +221,15 @@ export interface IGridControlState {
     attachmentUploadError: string;
     pendingNewAttachments: File[];
     pendingDocumentFile?: File;
+    documentQueue: File[];
+    documentTarget?: IGridDocumentTarget;
+    documentUploadMessage: string;
+}
+export interface IGridDocumentTarget {
+    webUrl: string;
+    listName: string;
+    folder: string;
+    schema: string;
 }
 export interface IAttachmentInfo {
     fileName: string;
@@ -358,10 +369,17 @@ export declare class GridControl extends React.Component<IGridControlProps, IGri
     private toggleVisibleItemsChecked(rows);
     private getGridFieldMetadata(field);
     private isEditableGridField(field);
+    private getRequiredDocumentFields(metadataByName?);
+    private getEditingFields();
+    private isRequiredValueMissing(value);
+    private getMissingDocumentMetadata(row);
     private getLookupIds(value);
     private normalizeEditingValue(value, metadata);
+    private _generatedEditRequest;
+    private getGeneratedPlan();
+    private getEffectiveEditingValues();
     private beginRowEdit(row);
-    private beginNewRow(documentFile?);
+    private beginNewRow(documentFile?, remainingFiles?, target?);
     private cancelRowEdit();
     private updateEditingValue(fieldName, value);
     private validateEditingValues();
@@ -390,6 +408,12 @@ export declare class GridControl extends React.Component<IGridControlProps, IGri
     private setDocumentInputRef;
     private openDocumentPicker();
     private handleDocumentInputChange(event);
+    private documentTargetError();
+    private stageDocumentFiles(files);
+    private isFileDrag(event);
+    private handleDocumentDrop(event);
+    private renderRequiredMarker(field);
+    private renderDocumentMetadataReview();
     private openAttachmentPicker(row);
     private handleAttachmentInputChange(event);
     private uploadAttachmentFiles(itemId, files);

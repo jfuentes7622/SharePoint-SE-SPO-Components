@@ -2,6 +2,53 @@
 
 SPFx 1.5.1 list control web part for SharePoint Server Subscription Edition.
 
+## Immediate Default-Filter Preview
+
+Solution/feature `1.0.0.133` (npm `1.0.133`) reloads records when default
+filters are added, updated, removed or reset. Newly needed hidden filter fields
+are fetched without publishing the page; paging resets to the first page and
+superseded responses cannot overwrite the latest result. The edit-mode
+five-record preview limit and published-page paging behavior remain unchanged.
+Saving/publishing the page is still required to persist/share configuration.
+
+Regression checks: `node tests/controlMetadata.test.js`,
+`node tests/dateFilters.test.js` and `node tests/libraryRuntime.test.js` from the
+repository root. Local checks do not certify SharePoint SE deployment.
+
+## Published-Page Navigation Targets
+
+Solution/feature `1.0.0.132` (npm `1.0.132`) recognizes published SharePoint
+canvas wrappers that expose only `data-automation-id="CanvasControl"` and their
+page-instance GUID as the HTML ID. **Go to details** discovers these targets at
+click time, including targets rendered after List Control, without a startup
+delay or event connection. Existing target IDs, registered-control aliases,
+nested controls, source exclusion and hidden-target errors are preserved.
+Ordinary GUID-bearing HTML elements and shared component IDs are not targets.
+
+Regression checks from the repository root: `node tests/rowNavigation.test.js`,
+`node tests/instanceNames.test.js` and `node tests/controlMetadata.test.js`.
+After upgrading the package, reload the published page and verify navigation to
+the configured target. Local checks do not certify SharePoint SE deployment.
+
+## Nested Focus Targets and Hidden Default-Filter Fields
+
+Solution/feature `1.0.0.131` (npm `1.0.131`) keeps independently registered Tabs
+and other nested content controls separate from their parent/source canvas during
+navigation discovery. Existing wrapper aliases and custom titles are preserved;
+refresh page controls after upgrading. Hidden targets still produce an explicit
+error, and focusing Tabs does not change the active tab.
+
+Default filters now request/hydrate their supporting list columns even when those
+columns are absent from the displayed view. This fixes silently skipped
+`Created > now(-24h)` conditions on lists and retains the hidden fields across
+paging without exposing extra columns. Precise timestamp boundaries, existing
+library filtering and selected-view behavior remain unchanged.
+
+Regression checks from the repository root: `node tests/rowNavigation.test.js`,
+`node tests/controlMetadata.test.js`, `node tests/dateFilters.test.js` and
+`node tests/libraryRuntime.test.js`. Verify the deployed package on the target
+farm with hidden Created, multiple pages and the actual nested Tab layout.
+
 ## Designer grouped-view fix
 
 Solution/feature `1.0.0.130` (npm `1.0.130`) fixes blank records after importing

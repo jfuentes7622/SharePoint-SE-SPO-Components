@@ -14,6 +14,7 @@ describe('Event Registration display modes', function(): void {
   beforeEach(function(): void {
     var props: IEventRegistrationProps = {
       title: 'Events', description: '', webUrl: 'https://example.test', spHttpClient: undefined,
+      instanceId: 'test-event-registration',
       listPrefix: 'Test Events', organizerGroupId: 0, buttonDisplayMode: 'text', enableDiagnostics: false,
       initialEventId: 0, initialSessionId: 0, sourceUrl: '', onRegistrationSelected: function(): void { return; }
     };

@@ -2,6 +2,124 @@
 
 SPFx 1.5.1 editable SharePoint grid for SharePoint Server Subscription Edition.
 
+## Immediate Default-Filter Preview
+
+Solution/feature **1.0.0.134** (npm **1.0.134**) reloads records when default
+filters are added, updated, removed or reset, including newly needed hidden
+filter fields. Publishing is no longer needed to refresh the preview. Paging
+resets to the first page and stale responses cannot replace newer results.
+The edit-mode five-record limit, published-page paging and existing library
+draft deferral remain unchanged; an active library edit is not discarded.
+Saving/publishing the page is still required to persist/share configuration.
+
+Run `node tests/controlMetadata.test.js`, `node tests/dateFilters.test.js` and
+`node tests/libraryRuntime.test.js` from the repository root. Local checks do
+not certify SharePoint SE deployment.
+
+## Hidden Default-Filter Fields and Nested Focus Targets
+
+Solution/feature **1.0.0.133** (npm **1.0.133**) includes default-filter fields in
+list support-column loading/hydration, including subsequent pages, without
+displaying those columns. `Created > now(-24h)` therefore remains effective when
+Created is not in the visible view. Timestamp boundaries and existing library
+filtering remain unchanged.
+
+The matching navigation helper also preserves independently registered nested
+controls rather than merging them with the source canvas. Existing saved target
+aliases/custom titles and hidden-target errors remain; focusing Tabs does not
+switch tabs.
+
+Run `node tests/controlMetadata.test.js`, `node tests/rowNavigation.test.js`,
+`node tests/dateFilters.test.js` and `node tests/libraryRuntime.test.js` from the
+repository root. Verify actual list paging and nested controls on the target farm.
+
+## Library file drops and required metadata
+
+Solution/feature **1.0.0.132** (npm **1.0.132**) adds a labeled file drop area
+only for verified, editable document libraries with **Add document** enabled.
+Files dropped on a row are never attached to that item or used to replace it.
+Standard lists do not accept file drops; existing list attachments are unchanged.
+Folder drops and links are rejected. **Add document** remains the keyboard
+alternative and supports selecting multiple files.
+
+Each selected file opens its own inline metadata review before any bytes are
+uploaded. The destination folder is captured when files are selected and displayed
+throughout review; a selected document does not determine the destination.
+Save uploads only the reviewed file, then opens the next file with independent
+defaults/metadata. Cancel discards the current selection and remaining queue,
+not documents already saved. Existing filenames are never overwritten.
+Changing the source or design blocks pending uploads rather than redirecting them.
+Metadata failures retain the current review and queue for correction/retry, using
+the existing cleanup of only the just-created file.
+
+Required columns have a visible asterisk and accessible Required text. Required
+library columns excluded from the displayed grid appear in the metadata review,
+including when excluded by the saved design. Validation and payloads include
+them, preserving supported static defaults and Generated Values. Unresolvable
+dynamic defaults remain blank for explicit entry; unsupported/hidden/read-only
+editors cannot silently bypass a missing required value. SharePoint-managed file
+identity fields and server-managed read-only fields are not user prompts.
+Existing documents missing required metadata show **Required metadata missing**,
+with field names in the tooltip, and must supply it on their next metadata save.
+There is no bulk rewrite of existing documents or automatic change to column rules.
+The requirement is derived from the library's column metadata and saved grid
+rules; this does not add a content-type selection/designer feature.
+
+Run `node tests/libraryRuntime.test.js` and
+`node --test scripts/tests/generated-values.test.js tests/generatedValues.test.js`.
+Target-farm acceptance must verify actual drag/drop, restricted folders,
+newly required columns, defaults/Generated Values, partial batch failures,
+checkout/approval policies and users without upload permission.
+
+## Generated Values
+
+Solution/feature **1.0.0.131** (npm **1.0.131**) adds **Generated Value** in
+Grid Designer's column settings for writable Single Line of Text columns,
+including Title. Enable it, enter a formula, and use **Insert Field** to select
+Text or single-choice source columns by their friendly names. The formula stores
+internal names, for example:
+
+```text
+JoinNonEmpty(' ', [FirstName], [LastName], [PositionTitle])
+[LastName] + ', ' + [FirstName] + ' ' + [PositionTitle]
+```
+
+`+` concatenates text without numeric coercion and preserves literal whitespace.
+`JoinNonEmpty(separator, values...)` skips blank/whitespace-only values.
+`Trim(value)`, `Upper(value)` and `Lower(value)` are also supported, including
+nested calls. Quote literal text with single or double quotes; double the matching
+quote or escape it with a backslash. This is a bounded text language, not JavaScript
+or SharePoint calculated-column syntax. References use `[InternalName]`.
+
+**Test Preview** accepts sample values without modifying records. At runtime,
+visible generated destinations show a copyable read-only preview. Hidden
+destinations are also recalculated, validated and included in the normal
+create/update payload. Required Title does not need a manually entered placeholder.
+There is no manual override and no second update just to populate generated text.
+
+Editing loads raw source values, even for columns outside the visible grid.
+New rows use configured source defaults or static SharePoint defaults; hidden
+writable dependencies are included in the create payload. Unresolvable dynamic
+defaults, missing metadata/values, invalid formulas, unsupported source types,
+circular references, empty required results and length overflow block saving.
+There is no silent truncation. Generated columns may reference other generated
+text columns; dependency order is resolved automatically.
+
+Existing records are not rewritten when a formula is configured or a row is
+displayed. The next save through this configured Grid regenerates the value.
+Native SharePoint forms, imports and other applications do not execute the
+formula; read-only here is presentation, not SharePoint column-level security.
+Dates, numbers, people, lookups, multi-choice and calculated columns are not
+supported sources in this first version. SharePoint read-only/system columns
+cannot be destinations.
+
+Run `node --test scripts/tests/generated-values.test.js tests/generatedValues.test.js`
+from the repository root. Tests exercise both designers and actual save/payload
+methods with mocked SharePoint responses, not an authenticated farm deployment.
+Farm acceptance must cover new/edit records, hidden required Title, source changes,
+choice values, formula errors, document metadata saves, and existing configurations
+without Generated Value.
+
 ## Designer grouped-view fix
 
 Solution/feature `1.0.0.130` (npm `1.0.130`) fixes blank records after importing
@@ -87,7 +205,7 @@ It is not SharePoint SE deployment verification.
 
 ## Matching document folders
 
-Current release: npm `1.0.130`, solution/feature `1.0.0.130`.
+Current release: npm `1.0.132`, solution/feature `1.0.0.132`.
 
 **Web part name** defaults to `GridControl1`, `GridControl2`, etc. on the page.
 It is the first editable setting, in **Web part** directly below the version banner.
@@ -379,7 +497,7 @@ verification.
 
 ### Document libraries
 
-GridControl identifies document libraries using SharePoint's authoritative list `BaseType`. Only a document-library `BaseType` changes the Add command to a file upload; standard lists continue to show **Add row** even when they expose hidden file-related fields. In a document library, the Add command opens a file picker instead of creating an item directly through the list-items endpoint. The selected file is uploaded to the library root folder first, and the inline values are then saved to the uploaded document's list item. If the metadata update fails, GridControl attempts to remove the uploaded file so that a blank or partially-created row is not left behind.
+GridControl identifies document libraries using SharePoint's authoritative list `BaseType`. Only a document-library `BaseType` changes the Add command to a file upload; standard lists continue to show **Add row** even when they expose hidden file-related fields. In a document library, Add document opens a file picker instead of creating an item directly through the list-items endpoint. After metadata review and validation, the selected file is uploaded to the captured browsed folder (root when at root), and the reviewed values are saved to the uploaded document's list item. If the metadata update fails, GridControl attempts to remove only that newly uploaded file so that a blank or partially-created row is not left behind.
 
 The selected file name is shown in the draft row and can be changed before saving. Existing documents continue to use normal inline metadata editing. Standard SharePoint lists retain the existing **Add row** behavior.
 

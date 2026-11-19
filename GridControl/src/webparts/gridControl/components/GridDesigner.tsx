@@ -1,6 +1,8 @@
 import * as React from 'react';
 import { SPHttpClient } from '@microsoft/sp-http';
 import { evaluateGridValidationExpression, IGridAdvancedValidationRule, IGridValidationField } from './GridValidation';
+import { compile, evaluate, rulesFromFields, insertField, IGeneratedValue } from '../../../../../scripts/generated-values';
+import * as strings from 'GridControlWebPartStrings';
 import './GridDesigner.css';
 
 export interface IGridDesignerProps {
@@ -28,6 +30,7 @@ export interface ISharePointField {
 export interface IGridDesignerField {
   id: string;
   fieldName: string;
+  generatedValue?: IGeneratedValue;
   sharePointType?: string;
   sharePointRequired?: boolean;
   sharePointDescription?: string;
@@ -53,6 +56,7 @@ export interface IGridGroupingConfig {
 }
 
 export interface IGridDesignerState {
+  generatedPreviewValues: { [fieldName: string]: string };
   fields: IGridDesignerField[];
   sharePointFields: ISharePointField[];
   selectedFieldId: string;
@@ -282,6 +286,7 @@ export class GridDesigner extends React.Component<IGridDesignerProps, IGridDesig
     var initialFields = parseSchemaFields(props.schemaJson);
     var initialAdvancedValidation = parseAdvancedValidation(props.schemaJson);
     this.state = {
+      generatedPreviewValues: {},
       fields: initialFields,
       sharePointFields: [],
       selectedFieldId: initialFields.length > 0 ? initialFields[0].id : '',
@@ -764,6 +769,12 @@ export class GridDesigner extends React.Component<IGridDesignerProps, IGridDesig
       return;
     }
     var fieldsToSave = copyFields(this.state.fields);
+    try {
+      compile(this.getGeneratedColumns(), rulesFromFields(fieldsToSave));
+    } catch (error) {
+      this.setState({ validationDesignerMessage: error.message });
+      return;
+    }
     for (var fieldIndex = 0; fieldIndex < fieldsToSave.length; fieldIndex += 1) {
       for (var sourceIndex = 0; sourceIndex < this.state.sharePointFields.length; sourceIndex += 1) {
         if (this.state.sharePointFields[sourceIndex].internalName.toLowerCase() === String(fieldsToSave[fieldIndex].fieldName || '').toLowerCase()
@@ -939,6 +950,68 @@ export class GridDesigner extends React.Component<IGridDesignerProps, IGridDesig
     );
   }
 
+  private _generatedFormulaInput: HTMLTextAreaElement;
+
+  private getGeneratedColumns(): Array<{ fieldName: string; type: string; readOnly: boolean; required: boolean; maxLength?: number }> {
+    return this.state.sharePointFields.map(function(source: ISharePointField) {
+      return { fieldName: source.internalName, type: source.type, readOnly: source.readOnly, required: source.required, maxLength: source.maxLength };
+    });
+  }
+
+  private renderGeneratedValue(field: IGridDesignerField): JSX.Element | undefined {
+    var source = this.state.sharePointFields.filter(function(column: ISharePointField) { return column.internalName === field.fieldName; })[0];
+    if (!(source && source.type === 'Text' && !source.readOnly) && !field.generatedValue) { return undefined; }
+    var sources: string[] = [];
+    var preview = '';
+    var errorMessage = '';
+    if (field.generatedValue) {
+      try {
+        var plan = compile(this.getGeneratedColumns(), rulesFromFields(this.state.fields));
+        sources = plan.sources;
+        var values: { [name: string]: string } = {};
+        sources.forEach((name: string) => { values[name] = this.state.generatedPreviewValues[name] || ''; });
+        preview = evaluate(plan, values)[field.fieldName];
+      } catch (error) { errorMessage = error.message; }
+    }
+    var formula = field.generatedValue ? field.generatedValue.formula : '';
+    return (
+      <fieldset style={{ minWidth: 0, margin: 0, maxWidth: '100%', wordBreak: 'break-word' }}>
+        <legend>{strings.GeneratedValueTitle}</legend>
+        <label className="gd-check"><input type="checkbox" aria-label={strings.GeneratedValueEnable}
+          checked={!!field.generatedValue} onChange={(event) => {
+            var enabled = event.currentTarget.checked;
+            this.updateSelectedField(function(next) { next.generatedValue = enabled ? { formula: '' } : undefined; if (enabled) { next.type = 'text'; } });
+          }} />{strings.GeneratedValueEnable}</label>
+        {field.generatedValue && <div>
+          <label>{strings.GeneratedValueFormula}<textarea aria-label={strings.GeneratedValueFormula} value={formula}
+            ref={(element) => { this._generatedFormulaInput = element; }} maxLength={4096}
+            onChange={(event) => { var value = event.currentTarget.value; this.updateSelectedField(function(next) { next.generatedValue = { formula: value }; }); }} /></label>
+          <label>{strings.GeneratedValueInsert}<select aria-label={strings.GeneratedValueInsert} value="" onChange={(event) => {
+            var input = this._generatedFormulaInput;
+            var value = insertField(formula, event.currentTarget.value, input ? input.selectionStart : undefined, input ? input.selectionEnd : undefined);
+            this.updateSelectedField(function(next) { next.generatedValue = { formula: value }; });
+          }}>
+            <option value="">{strings.GeneratedValueSelect}</option>
+            {this.state.sharePointFields.filter(function(column: ISharePointField) {
+              return (column.type === 'Text' || column.type === 'Choice') && column.internalName !== field.fieldName;
+            }).map(function(column: ISharePointField) { return <option key={column.internalName} value={column.internalName}>{column.title} ({column.internalName})</option>; })}
+          </select></label>
+          <p className="gd-hint">{strings.GeneratedValueHelp}</p>
+          <details><summary>{strings.GeneratedValuePreview}</summary>
+            {sources.map((name: string) => <label key={name}>{this.getFieldLabel(name)}<input type="text" aria-label={strings.GeneratedValueSample + ' ' + name}
+              value={this.state.generatedPreviewValues[name] || ''} onChange={(event) => {
+                var values = Object.assign({}, this.state.generatedPreviewValues);
+                values[name] = event.currentTarget.value;
+                this.setState({ generatedPreviewValues: values });
+              }} /></label>)}
+            <output aria-label={strings.GeneratedValuePreview}>{preview}</output>
+          </details>
+          {errorMessage && <div className="gd-error" role="alert">{errorMessage}</div>}
+        </div>}
+      </fieldset>
+    );
+  }
+
   private renderFieldEditor(): JSX.Element {
     var field = this.getSelectedField();
     if (!field) {
@@ -961,7 +1034,7 @@ export class GridDesigner extends React.Component<IGridDesignerProps, IGridDesig
         {field.sharePointDescription && <label>SharePoint description<div className="gd-readonly-value">{field.sharePointDescription}</div></label>}
         <label>{field.sharePointDescription ? 'Designer description (SharePoint description takes precedence)' : 'Description'}<textarea value={field.description || ''} onChange={(ev) => this.updateSelectedField(function(next) { next.description = ev.currentTarget.value; })} /></label>
         <label>SharePoint field type<div className="gd-readonly-value">{field.sharePointType || 'Unknown'}</div></label>
-        <label>Cell control<select value={field.type} onChange={(ev) => this.changeSelectedControlType(ev.currentTarget.value)}>
+        <label>Cell control<select value={field.type} disabled={!!field.generatedValue} onChange={(ev) => this.changeSelectedControlType(ev.currentTarget.value)}>
           {compatibleControlTypes.map(function(controlType) {
             return <option key={controlType} value={controlType}>{getTypeLabel(controlType)}</option>;
           })}
@@ -970,7 +1043,8 @@ export class GridDesigner extends React.Component<IGridDesignerProps, IGridDesig
         <label>Column width<input type="text" value={field.gridWidth || ''} placeholder="180px or 20%" onChange={(ev) => this.updateSelectedField(function(next) { next.gridWidth = ev.currentTarget.value; })} /></label>
         <label className="gd-check"><input type="checkbox" checked={field.visible !== false} onChange={(ev) => this.updateSelectedField(function(next) { next.visible = ev.currentTarget.checked; })} /> Visible</label>
         <label className="gd-check"><input type="checkbox" checked={field.required === true || field.sharePointRequired === true} disabled={field.sharePointRequired === true} onChange={(ev) => this.updateSelectedField(function(next) { next.required = ev.currentTarget.checked; })} /> {field.sharePointRequired === true ? 'Required by SharePoint' : 'Required'}</label>
-        <label className="gd-check"><input type="checkbox" checked={field.readOnly === true} onChange={(ev) => this.updateSelectedField(function(next) { next.readOnly = ev.currentTarget.checked; })} /> Read only</label>
+        <label className="gd-check"><input type="checkbox" checked={field.readOnly === true || !!field.generatedValue} disabled={!!field.generatedValue} onChange={(ev) => this.updateSelectedField(function(next) { next.readOnly = ev.currentTarget.checked; })} /> Read only</label>
+        {this.renderGeneratedValue(field)}
         {field.required === true && <label>Required message<input type="text" value={field.requiredMessage || ''} onChange={(ev) => this.updateSelectedField(function(next) { next.requiredMessage = ev.currentTarget.value; })} /></label>}
         <label>Placeholder<input type="text" value={config.placeholder || ''} onChange={(ev) => this.updateConfig('placeholder', ev.currentTarget.value)} /></label>
         <label>Default value<input type="text" value={field.defaultValue === undefined ? '' : String(field.defaultValue)} onChange={(ev) => this.updateSelectedField(function(next) { next.defaultValue = ev.currentTarget.value; })} /></label>

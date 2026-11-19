@@ -1,0 +1,52 @@
+.si-inventory { min-width: 0; max-width: 100%; }
+.si-inventory-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-bottom: 12px; }
+.si-inventory-actions > label { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
+.si-inventory-scroll { overflow: auto; width: 100%; max-width: 100%; min-width: 0; max-height: 60vh; position: relative; padding: 3px; box-sizing: border-box; scroll-padding: 6px; }
+.si-inventory-scroll:focus { outline: 2px solid #005a9e; outline-offset: -2px; }
+.si-inventory[tabindex]:focus { outline: 2px solid #005a9e; outline-offset: -2px; }
+.si-inventory-scroll thead { position: static; background: #fff; }
+.si-inventory table { border-collapse: separate; border-spacing: 0; width: 100%; table-layout: auto; min-width: 2400px; }
+.si-inventory-target { display: block; margin: 6px 0; overflow-wrap: break-word; }
+.si-inventory-alert-blocker { background: #fff0ef; color: #721c16; }
+.si-inventory-alert-blocker td:first-child { border-left: 5px solid #a4262c; font-weight: bold; }
+.si-inventory-alert-warning { background: #fff8df; color: #604500; }
+.si-inventory-alert-warning td:first-child { border-left: 5px dashed #986f00; font-weight: bold; }
+.si-inventory th, .si-inventory td { border: 1px solid #b8b8b8; padding: 6px; text-align: left; vertical-align: top; white-space: pre-wrap; overflow-wrap: break-word; min-width: 90px; }
+.si-inventory td:last-child { min-width: 280px; }
+.si-inventory-managed { font-weight: bold; color: #155e24; }
+.si-inventory-unmanaged { font-weight: bold; color: #843900; }
+.si-inventory-print-records { display: none; }
+.si-inventory-print-view .si-inventory-scroll { display: none; }
+.si-inventory-print-view .si-inventory-print-records { display: block; }
+.si-inventory-print-record { border-bottom: 1px solid #b8b8b8; padding: 8px 0; overflow-wrap: break-word; }
+.si-inventory-print-record dt { font-weight: bold; }
+.si-inventory-print-record dd { margin: 0 0 6px; white-space: pre-wrap; }
+.sim-manager .si-inventory-dialog { width: 96vw; max-width: 1800px; }
+.sim-manager .si-inventory-dialog table { table-layout: auto; min-width: 2400px; }
+.sim-manager .si-inventory-dialog th, .sim-manager .si-inventory-dialog td { overflow-wrap: normal; word-break: normal; min-width: 120px; }
+.sim-manager .si-inventory-dialog td:last-child { min-width: 360px; }
+.sim-manager .si-inventory-dialog > .sim-dialog-body { overflow-y: auto; overflow-x: hidden; flex: 1 1 auto; min-height: 0; scrollbar-gutter: stable; padding: 12px; }
+.sim-manager .si-inventory-dialog .si-inventory-scroll { overflow: auto; max-width: 100%; }
+.sim-manager .si-inventory-progress { width: 600px; }
+.sim-manager .si-inventory-progress .sim-busy-spinner { display: block; margin: 8px auto 20px; }
+.si-inventory-print-frame { position: fixed; width: 1px; height: 1px; left: -10000px; border: 0; }
+.si-inventory-actions .gc-command-button { display: inline-flex; align-items: center; justify-content: center; text-align: center; }
+.si-inventory-actions .gc-command-content { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.si-inventory-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.si-inventory-totals { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 0; list-style: none; }
+.si-inventory .si-inventory-comparison table,
+.sim-manager .si-inventory-dialog .si-inventory-comparison table { table-layout: fixed; min-width: 1100px; }
+.si-inventory .si-inventory-comparison th,
+.si-inventory .si-inventory-comparison td,
+.sim-manager .si-inventory-dialog .si-inventory-comparison th,
+.sim-manager .si-inventory-dialog .si-inventory-comparison td {
+  min-width: 0; white-space: normal; overflow-wrap: break-word; word-wrap: break-word; padding: 8px; line-height: 1.4;
+}
+.si-inventory .si-inventory-comparison th:last-child { width: 28%; }
+.si-inventory .si-inventory-comparison th:nth-last-child(2) { width: 12%; }
+.si-inventory-row-details { margin: 8px 0 0; }
+.si-inventory-row-details dt { font-weight: bold; }
+.si-inventory-row-details dd { margin: 0 0 6px; }
+.si-inventory-reason { max-height: 9em; overflow: auto; }
+.si-inventory-reason:focus { outline: 2px solid #005a9e; outline-offset: -2px; }
+.si-inventory-technical { margin-top: 16px; }

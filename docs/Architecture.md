@@ -20,6 +20,20 @@ Source component manifests can use `version: "*"`; compare explicit versions and
 package/solution/feature versions against the PR base rather than requiring them
 all to be equal.
 
+[FlowControl](FlowControl.md) consumes a shared completed-operation browser event
+from its integrated controls and executes ordered HTTP flows. Its shared ES5
+runtime/declarations live under `scripts/` and are bundled into each consumer;
+projects remain independent, not an npm workspace. Flow discovery APIs, Entra
+registration/auth assets and native Calendar success publishers are operator-supplied
+integration prerequisites, not automatically deployed infrastructure.
+
+GridControl and DynamicForms bundle the shared ES5 text formula evaluator and
+declarations in `scripts/generated-values.*`. Their optional `generatedValue`
+field setting stores a formula targeting a normal writable Text column.
+Both resolve generated values before save validation and include them in the
+existing item write, independently of field visibility/editability. This is
+client-control behavior, not a server-enforced SharePoint column rule.
+
 Agent responsibilities and authorization live in [Agent Workflow](Agent-Workflow.md).
 The deterministic validation scripts and required CI, not an agent's prose, enforce
 the machine-checkable deployment constraints.

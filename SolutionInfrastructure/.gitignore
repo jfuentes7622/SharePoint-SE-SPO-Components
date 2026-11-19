@@ -1,0 +1,8 @@
+node_modules/
+lib/
+dist/
+temp/
+coverage/
+*.log
+*.scss.ts
+sharepoint/solution/debug/

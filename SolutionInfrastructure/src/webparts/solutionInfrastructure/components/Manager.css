@@ -1,0 +1,353 @@
+.sim-manager { font-family: "Segoe UI", sans-serif; color: #242424; background: #fff; padding: 16px; }
+.sim-manager * { box-sizing: border-box; }
+.sim-manager .sim-table-wrap { overflow-x: auto; max-width: 100%; }
+.sim-manager .sim-deploy-guidance { min-height: 3em; }
+.sim-manager .sim-issue-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sim-manager .sim-issues { padding: 0; }
+body.sim-page-busy, body.sim-modal-open { overflow: hidden !important; }
+.sim-manager.sim-snapshot-host, .sim-manager.sim-modal-host { padding: 0; }
+.sim-manager .sim-data-import-dialog { width: 900px; overflow-wrap: anywhere; }
+.sim-manager .sim-dialog-body { overflow: auto; min-height: 0; padding: 8px; }
+.sim-manager .sim-asset-preview { width: 1100px; overflow-wrap: anywhere; }
+.sim-manager .sim-asset-preview > footer { flex-shrink: 0; }
+.sim-manager .sim-asset-preview-image { display: block; max-width: 100%; max-height: 65vh; width: auto; height: auto; margin: 0 auto; object-fit: contain; }
+.sim-manager .sim-asset-preview-source { white-space: pre-wrap; overflow-wrap: anywhere; font-family: Consolas, monospace; background: #f3f2f1; padding: 12px; margin: 0; }
+.sim-manager .sim-asset-preview-link { border: 0; background: transparent; padding: 2px; min-height: 32px; color: #005a9e; text-decoration: underline; overflow-wrap: anywhere; }
+.sim-manager .sim-dialog-body > details { margin: 12px 0; border: 1px solid #c8c6c4; padding: 8px; }
+.sim-manager .sim-dialog-body summary { cursor: pointer; font-weight: 600; padding: 4px; }
+.sim-manager .sim-data-import-dialog > footer, .sim-manager .sim-resource-picker > footer, .sim-manager .sim-solution-export > footer { flex-shrink: 0; }
+.sim-manager .sim-resource-picker { width: 1000px; overflow-wrap: anywhere; }
+.sim-manager .sim-solution-export { width: 650px; overflow-wrap: anywhere; }
+.sim-manager .sim-history-restore { width: 650px; overflow: auto; overflow-wrap: anywhere; }
+.sim-manager .sim-history-table tr[aria-current="true"] { background: #edf4fa; box-shadow: inset 4px 0 #005a9e; }
+.sim-manager .sim-picker-input { display: flex; align-items: flex-end; gap: 8px; }
+.sim-manager .sim-picker-input > label { flex: 1; }
+.sim-manager .sim-picker-input > button { flex-shrink: 0; }
+.sim-manager .sim-history-table td, .sim-manager .sim-responsive-table td { vertical-align: top; overflow-wrap: anywhere; }
+.sim-manager .sim-history-table .gc-command-button:not(.gc-command-button-icon-only) { min-width: 110px; }
+.sim-manager .sim-pager { align-items: center; }
+.sim-manager .sim-data-import-dialog td { vertical-align: top; min-width: 180px; }
+.sim-manager .sim-data-import-dialog select { max-width: 100%; }
+.sim-manager .sim-choice-resolution { border: 1px solid #c8c6c4; padding: 8px; margin: 8px 0; min-width: 0; }
+.sim-manager .sim-import-scroll { overflow-x: auto; margin: 12px 0; }
+.sim-manager .sim-resolution-dialog { width: 1100px; overflow-wrap: anywhere; }
+.sim-manager .sim-resolution-body { overflow: auto; min-height: 0; padding: 0 4px; }
+.sim-manager .sim-resolution-dialog > footer { flex-shrink: 0; }
+.sim-manager .sim-resolution-dialog input, .sim-manager .sim-resolution-dialog select { max-width: 100%; }
+.sim-manager .sim-row-issues { margin: 8px 0 0; padding-left: 18px; color: #a4262c; }
+.sim-manager .sim-compare-table th:first-child { width: 30%; }
+.sim-manager .sim-compare-table th:nth-child(2) { width: 40%; }
+@media (max-width: 700px) {
+  .sim-manager .sim-responsive-table, .sim-manager .sim-responsive-table tbody, .sim-manager .sim-responsive-table tr, .sim-manager .sim-responsive-table td { display: block; width: auto; }
+  .sim-manager .sim-responsive-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .sim-manager .sim-responsive-table tr { margin: 12px 0; border: 1px solid #d1d1d1; }
+  .sim-manager .sim-responsive-table td::before { content: attr(data-label) ': '; font-weight: 600; display: block; margin-bottom: 4px; }
+  .sim-manager .sim-compare-table, .sim-manager .sim-compare-table tbody, .sim-manager .sim-compare-table tr, .sim-manager .sim-compare-table td { display: block; width: auto; }
+  .sim-manager .sim-compare-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .sim-manager .sim-compare-table tr { margin: 12px 0; }
+  .sim-manager .sim-compare-table td::before { content: attr(data-label) ': '; font-weight: 600; display: block; margin-bottom: 4px; }
+}
+.sim-manager .sim-view-dialog.sim-snapshot-dialog { width: 600px; overflow: auto; overflow-wrap: anywhere; }
+.sim-busy-overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 2147483647; display: flex; flex-direction: column; align-items: center; padding: 20px; box-sizing: border-box; background: rgba(0, 0, 0, .5); overflow: auto; font-family: "Segoe UI", sans-serif; color: #242424; }
+.sim-busy-card { flex-shrink: 0; width: 460px; max-width: 100%; margin: auto 0; padding: 24px; box-sizing: border-box; border: 1px solid #8a8886; border-radius: 4px; background: #fff; box-shadow: 0 8px 32px rgba(0, 0, 0, .25); text-align: center; overflow-wrap: anywhere; }
+.sim-busy-card h2 { margin: 12px 0; font-size: 20px; }
+.sim-busy-card p { margin: 12px 0 0; }
+.sim-busy-spinner { display: inline-block; width: 36px; height: 36px; box-sizing: border-box; border: 4px solid #d1d1d1; border-top-color: #005a9e; border-radius: 50%; animation: sim-busy-spin 1s linear infinite; }
+@keyframes sim-busy-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sim-busy-spinner { animation: none; } }
+.sim-manager h1 { font-size: 24px; }
+.sim-manager h2 { font-size: 20px; }
+.sim-manager h3 { font-size: 16px; }
+.sim-manager section { margin: 20px 0; border-top: 1px solid #d1d1d1; padding-top: 12px; }
+.sim-manager .sim-target, .sim-manager code, .sim-manager dd { overflow-wrap: anywhere; }
+.sim-manager .sim-page-validation, .sim-manager .sim-registered-pages { min-width: 0; overflow-wrap: anywhere; }
+.sim-manager .sim-page-new, .sim-manager .sim-page-creation { padding: 12px; border: 1px solid #005a9e; background: #edf4fa; margin: 12px 0; }
+.sim-manager .sim-pages-table { width: 100%; table-layout: fixed; }
+.sim-manager .sim-pages-table > thead > tr > th:first-child { width: 30%; }
+.sim-manager .sim-pages-table > thead > tr > th:last-child { width: 25%; }
+.sim-manager .sim-pages-table .sim-toolbar { margin: 0; align-items: center; gap: 6px; }
+.sim-manager .sim-pages-table > tbody > tr > td { vertical-align: top; min-width: 0; }
+.sim-manager .sim-pages-table > tbody { border-top: 2px solid #d1d1d1; }
+.sim-manager .sim-page-description, .sim-manager .sim-page-path { display: block; margin-top: 4px; font-size: 13px; }
+.sim-manager .sim-page-description { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sim-manager .sim-page-path { color: #605e5c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sim-manager .sim-page-detail-row > td { padding-top: 0; }
+.sim-manager .sim-page-detail-row > td > details { margin: 4px 0; }
+.sim-manager .sim-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.sim-manager .sim-heading { flex: 1 1 260px; min-width: 0; }
+.sim-manager .sim-heading h1 { margin: 0 0 12px; }
+.sim-manager .sim-heading .sim-target { margin: 0; }
+.sim-manager .sim-environment { flex: 0 1 auto; max-width: 100%; margin: 0 0 0 auto; padding: 8px; background: #edf4fa; border: 1px solid #005a9e; overflow-wrap: anywhere; }
+.sim-manager .sim-data, .sim-manager .sim-data-designer, .sim-manager .sim-data-row { min-width: 0; overflow-wrap: anywhere; }
+.sim-manager .sim-data-designer { padding: 12px; background: #edf4fa; }
+.sim-manager .sim-data-row { padding: 12px; background: #e4eaf3; }
+.sim-manager .sim-data fieldset { min-width: 0; margin: 12px 0; }
+.sim-manager .sim-data legend { overflow-wrap: anywhere; max-width: 100%; }
+.sim-manager .sim-security .sim-data-row { margin-bottom: 12px; }
+.sim-manager .sim-security .sim-data-row > label, .sim-manager .sim-security-default { display: block; margin-bottom: 12px; }
+.sim-manager .sim-control-inventory { border: 1px solid #d1d1d1; padding: 10px; margin: 12px 0; }
+.sim-manager .sim-control-inventory > summary { padding: 4px 0; }
+.sim-manager .sim-inventory-summary { margin-left: 12px; font-size: 13px; font-weight: normal; }
+.sim-manager .sim-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin: 12px 0; }
+.sim-manager .sim-toolbar-help { margin-left: auto; }
+.sim-manager .sim-journal-actions { align-items: center; gap: 12px; }
+.sim-manager .sim-journal-actions > a { display: inline-block; padding: 6px 0; overflow-wrap: anywhere; }
+.sim-manager .sim-pairings { list-style: none; padding: 0; margin: 12px 0; }
+.sim-manager .sim-pairings > li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 8px 0; padding: 8px; border: 1px solid #d1d1d1; min-width: 0; }
+.sim-manager .sim-pairing-text { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.sim-manager .sim-toolbar.sim-pairing-actions { flex: 0 1 auto; margin: 0; align-items: center; }
+.sim-manager .sim-pairing-actions > button { max-width: 100%; }
+.sim-manager .sim-view-dialog.sim-asset-review { width: 1000px; overflow-wrap: anywhere; }
+.sim-manager .sim-asset-review .sim-dialog-body > section { margin-top: 0; padding-top: 0; border-top: 0; }
+.sim-manager .sim-view-dialog.sim-operations-progress { width: 500px; overflow-wrap: anywhere; }
+.sim-manager .sim-operations-progress > [role=status] { text-align: center; }
+.sim-manager .sim-toolbar > .sim-input { flex: 1 1 230px; }
+.sim-manager .sim-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding-bottom: 4px; border-bottom: 1px solid #d1d1d1; margin: 16px 0; }
+.sim-manager .sim-tabs .sim-tab { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; line-height: 1.25; border: 0; border-bottom: 3px solid transparent; border-radius: 0; }
+.sim-manager .sim-tabs .sim-tab[aria-selected=true] { border-bottom-color: #005a9e; background: #edf4fa; font-weight: 600; }
+.sim-manager .sim-solution-title { margin-bottom: 8px; }
+.sim-manager button { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; font: inherit; line-height: 1.25; text-align: center; min-height: 32px; cursor: pointer; border: 1px solid #605e5c; border-radius: 2px; padding: 6px 10px; background: #f3f2f1; color: #242424; }
+.sim-manager button:hover:not(:disabled) { background: #edf4fa; }
+.sim-manager button:focus, .sim-manager input:focus, .sim-manager textarea:focus, .sim-manager select:focus { outline: 2px solid #005a9e; outline-offset: 2px; }
+.sim-manager button:disabled { opacity: 1; cursor: not-allowed; color: #605e5c; border-color: #c8c6c4; background: #f3f2f1; }
+.sim-manager .sim-toolbar.sim-pager { align-items: center; gap: 12px; }
+.sim-manager .sim-pager > [role=status] { display: inline-flex; align-items: center; min-height: 32px; }
+.sim-manager fieldset:not(.sim-resource-background) { min-width: 0; padding: 12px; margin: 12px 0; }
+.sim-manager legend { padding: 0 6px; max-width: 100%; overflow-wrap: anywhere; }
+.sim-manager fieldset > label, .sim-manager .sim-dialog-body > label { display: block; margin: 8px 0; }
+.sim-manager fieldset > .sim-input, .sim-manager .sim-dialog-body > .sim-input { display: flex; }
+.sim-manager fieldset > .sim-check { display: flex; }
+.sim-manager fieldset > button, .sim-manager .sim-dialog-body > button { margin-top: 8px; margin-bottom: 8px; }
+.sim-manager fieldset > button + button { margin-left: 8px; }
+.sim-manager .sim-input { display: flex; flex-direction: column; gap: 0; font-size: 14px; min-width: 0; }
+.sim-manager .si-inventory-actions > label { gap: 0; }
+.sim-manager label > input:not([type=checkbox]):not([type=radio]), .sim-manager label > select, .sim-manager label > textarea { display: block; margin-top: 6px; }
+.sim-manager .sim-required-name { display: block; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sim-manager .sim-confirmation-help { display: block; color: #424242; font-size: 13px; white-space: normal; }
+.sim-manager input:not([type=checkbox]), .sim-manager select, .sim-manager textarea { width: 100%; padding: 7px; border: 1px solid #8a8886; font: inherit; }
+.sim-manager textarea { min-height: 80px; resize: vertical; }
+.sim-manager .sim-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; align-items: start; }
+.sim-manager button + .sim-grid, .sim-manager button + .sim-form-grid, .sim-manager button + .sim-input,
+.sim-manager .sim-grid + button, .sim-manager .sim-form-grid + button, .sim-manager .sim-input + button { margin-top: 12px; }
+.sim-manager .sim-check { display: flex; align-items: flex-start; gap: 8px; padding: 8px 0; }
+.sim-manager .sim-split { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); gap: 16px; margin-top: 12px; }
+.sim-manager .sim-resource-list { padding: 0; list-style: none; margin: 0; }
+.sim-manager .sim-resource-list li { margin-bottom: 6px; }
+.sim-manager .sim-resource-list button { width: 100%; text-align: center; justify-content: center; }
+.sim-manager .sim-resource-list .sim-item-row { display: flex; align-items: center; gap: 4px; }
+.sim-manager .sim-resource-list .sim-item-row > button:first-child { flex: 1; min-width: 0; width: auto; overflow-wrap: anywhere; }
+.sim-manager .sim-resource-list .sim-remove { flex: 0 0 28px; width: 28px; text-align: center; }
+.sim-manager .sim-resource-list [aria-current=true] > button:first-child { border-left: 4px solid #005a9e; }
+.sim-manager .sim-resource-list [aria-current=true] > button:first-child,
+.sim-manager .sim-resource-editor,
+.sim-manager .sim-resource-workspace > .sim-resource-list > [aria-current=true],
+.sim-manager .sim-resource-workspace > .sim-resource-list > [aria-current=true]::after { background: #edf4fa; }
+.sim-manager .sim-resource-editor { min-width: 0; padding: 12px; border-radius: 4px; }
+.sim-manager .sim-resource-workspace > .sim-resource-list > [aria-current=true] { position: relative; }
+.sim-manager .sim-resource-workspace > .sim-resource-list > [aria-current=true]::after { content: ''; position: absolute; left: 100%; top: 0; width: 16px; height: 100%; pointer-events: none; }
+.sim-manager .sim-column-editor,
+.sim-manager .sim-column-workspace > .sim-resource-list > [aria-current=true],
+.sim-manager .sim-column-workspace > .sim-resource-list > [aria-current=true] > button:first-child,
+.sim-manager .sim-column-workspace > .sim-resource-list > [aria-current=true]::after { background: #e4eaf3; }
+.sim-manager .sim-column-editor { min-width: 0; padding: 12px; border-radius: 4px; grid-template-columns: minmax(0, 1fr); }
+.sim-manager .sim-column-workspace > .sim-resource-list > [aria-current=true] { position: relative; }
+.sim-manager .sim-column-workspace > .sim-resource-list > [aria-current=true]::after { content: ''; position: absolute; left: 100%; top: 0; width: 16px; height: 100%; pointer-events: none; }
+.sim-manager .sim-warning { padding: 12px; background: #fff4ce; border-left: 4px solid #8a6100; }
+.sim-manager .sim-error { color: #a4262c; padding: 12px; background: #fde7e9; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sim-manager .sim-note { color: #424242; }
+.sim-manager .sim-sync-status { border-left: 4px solid #107c10; padding: 12px 16px; background: #f3faf3; }
+.sim-manager .sim-sync-status h3 { margin: 0 0 8px; color: #107c10; }
+.sim-manager .sim-resource-background { border: 0; margin: 0; padding: 0; min-width: 0; }
+.sim-manager .sim-view-dialog.sim-resource-transfer { display: block; width: 640px; overflow: auto; overflow-wrap: anywhere; }
+.sim-manager.sim-access-pane { padding: 0; min-width: 0; overflow-wrap: anywhere; }
+.sim-access-pane fieldset { min-width: 0; margin: 0; padding: 8px; }
+.sim-manager.sim-access-pane .sim-access-picker-group { margin: 12px 0; padding: 8px; border: 1px solid #c8c6c4; border-radius: 3px; background: #f8f8f8; min-width: 0; }
+.sim-manager.sim-access-pane .sim-access-chosen { border-left: 4px solid #005a9e; background: #edf4fa; }
+.sim-access-pane h4, .sim-access-pane h5 { margin: 0 0 8px; font-size: 14px; }
+.sim-access-pane .sim-access-results, .sim-access-pane .sim-access-selected { list-style: none; padding: 0; margin: 0; max-height: 240px; overflow: auto; }
+.sim-access-pane .sim-access-results > li, .sim-access-pane .sim-access-selected > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 8px 0; border-top: 1px solid #d1d1d1; }
+.sim-access-pane .sim-access-identity { min-width: 0; }
+.sim-access-pane .sim-access-name { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sim-access-pane .sim-access-kind { display: block; color: #605e5c; font-size: 12px; }
+.sim-manager.sim-access-pane .sim-access-identity-details { margin: 4px 0 0; }
+.sim-access-pane .sim-access-identity-details summary { padding: 0; font-size: 12px; }
+.sim-access-pane .sim-access-identity-details p { margin: 4px 0; overflow-wrap: anywhere; }
+.sim-access-pane .sim-access-review { border: 2px solid #005a9e; padding: 8px; margin-top: 12px; }
+.sim-access-pane .sim-access-proposed { padding: 10px; background: #edf4fa; border-left: 4px solid #005a9e; }
+.sim-access-pane .sim-access-targets { margin: 8px 0; padding-left: 18px; }
+.sim-access-pane .sim-access-grants { list-style: none; margin: 8px 0; padding: 0; }
+.sim-access-pane .sim-access-grants li { padding: 8px 0; border-top: 1px solid #c8c6c4; }
+.sim-access-pane .sim-access-grants li > span, .sim-access-pane .sim-access-grants li > strong, .sim-access-pane .sim-access-grants li > small { display: block; overflow-wrap: anywhere; }
+.sim-access-pane .sim-access-self-note { font-weight: 600; }
+.sim-access-pane .sim-access-page-proposal { margin-top: 12px; }
+.sim-manager.sim-access-pane .sim-access-current, .sim-manager.sim-access-pane .sim-access-change-details { padding-top: 8px; border-top: 1px solid #c8c6c4; }
+.sim-manager.sim-access-pane .sim-access-current-scope { margin: 8px 0; padding: 0 8px; border-left: 2px solid #c8c6c4; }
+.sim-manager table { width: 100%; border-collapse: collapse; margin: 12px 0; table-layout: fixed; }
+.sim-manager th, .sim-manager td { border: 1px solid #d1d1d1; padding: 8px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.sim-manager pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
+.sim-manager .sim-meta { display: grid; grid-template-columns: minmax(150px, 250px) minmax(0, 1fr); gap: 6px; font-size: 13px; }
+.sim-manager dd { margin: 0; }
+.sim-manager details { margin: 16px 0; }
+.sim-manager summary { cursor: pointer; padding: 8px 0; }
+.sim-manager .sim-json { min-height: 300px; font-family: Consolas, monospace; }
+.sim-manager .sim-resource-capture pre.sim-json { min-height: 0; max-height: 220px; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: break-word; }
+.sim-manager .sim-upload { border: 1px solid #8a8886; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+.sim-manager .sim-upload input { border: 0; padding: 0; }
+.sim-manager .sim-page-browser { border: 1px solid #d1d1d1; padding: 12px; margin: 12px 0; }
+.sim-manager .sim-page-list { list-style: none; padding: 0; }
+.sim-manager .sim-page-list li { border-bottom: 1px solid #d1d1d1; padding: 8px 0; }
+.sim-manager .sim-page-filename { display: block; font-size: 13px; color: #424242; overflow-wrap: anywhere; }
+.sim-manager .gc-command-content { display: inline-flex; align-items: center; justify-content: center; gap: 0; min-width: 0; max-width: 100%; line-height: 1.25; text-align: center; }
+.sim-manager .gc-command-content .ms-Icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: auto; min-width: 0; height: 16px; margin: 0; padding: 0; font-size: 16px; line-height: 1; }
+/* Missing Fabric glyph rules must not leave an empty icon slot beside the label. */
+.sim-manager .gc-command-button:not(.gc-command-button-icon-only):not(.gc-compact-icon-button) .gc-command-content > .ms-Icon::before,
+.sim-manager .gc-command-button:not(.gc-command-button-icon-only):not(.gc-compact-icon-button) .gc-command-content > svg { margin-right: 6px; }
+.sim-manager .gc-command-button-icon-only { box-sizing: border-box; width: 36px; min-width: 36px !important; height: 36px; padding: 0 !important; }
+.sim-manager .gc-visually-hidden { border: 0; clip: rect(0, 0, 0, 0); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; width: 1px; white-space: nowrap; }
+.sim-manager .gc-compact-icon-button { box-sizing: border-box; min-width: 28px !important; min-height: 28px; width: 28px; height: 28px; padding: 0 !important; }
+@media (max-width: 700px) {
+  .sim-manager .sim-split { grid-template-columns: 1fr; }
+  .sim-manager .sim-resource-workspace > .sim-resource-list > [aria-current=true]::after { display: none; }
+  .sim-manager .sim-registered-pages .sim-grid { grid-template-columns: minmax(0, 1fr); }
+  .sim-manager .sim-pages-table, .sim-manager .sim-pages-table > tbody, .sim-manager .sim-pages-table > tbody > tr, .sim-manager .sim-pages-table > tbody > tr > td { display: block; width: 100%; }
+  .sim-manager .sim-pages-table > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .sim-manager .sim-pages-table > tbody { margin-top: 12px; padding: 8px; background: #f8f8f8; }
+  .sim-manager .sim-pages-table .sim-page-summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .sim-manager .sim-page-summary td:first-child, .sim-manager .sim-page-summary td:last-child { grid-column: 1 / -1; }
+  .sim-manager .sim-page-summary td[data-label]::before { content: attr(data-label) ': '; font-weight: 600; }
+  .sim-manager .sim-page-summary td:first-child::before { content: none; }
+}
+@media (max-width: 1000px) {
+  .sim-manager .sim-column-workspace { grid-template-columns: 1fr; }
+  .sim-manager .sim-column-workspace > .sim-resource-list > [aria-current=true]::after { display: none; }
+}
+.sim-manager .sim-built-in-badge { display: inline-block; margin-left: 6px; padding: 2px 6px; border: 1px solid #d1d1d1; border-radius: 2px; background: #f3f2f1; font-size: 12px; font-weight: normal; }
+.sim-manager .sim-package-review { border: 2px solid #005a9e; padding: 12px; overflow-wrap: anywhere; }
+.sim-manager .sim-view-summary { min-width: 0; overflow-wrap: anywhere; }
+.sim-manager .sim-view-summary dt { font-weight: 600; margin-top: 8px; }
+.sim-manager .sim-view-backdrop { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10000; background: rgba(0, 0, 0, .4); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.sim-manager .sim-view-dialog { display: flex; flex-direction: column; width: 1100px; max-width: 100%; max-height: 92vh; background: #fff; padding: 20px; border: 1px solid #8a8886; border-radius: 4px; box-shadow: 0 8px 32px rgba(0, 0, 0, .25); min-width: 0; color: #242424; }
+.sim-manager .sim-view-dialog header, .sim-manager .sim-view-dialog footer, .sim-manager .sim-view-dialog > .sim-tabs { flex-shrink: 0; }
+.sim-manager .sim-view-dialog header h2 { margin: 0 0 8px; overflow-wrap: anywhere; }
+.sim-manager .sim-view-dialog .sim-dialog-header { position: sticky; top: 0; z-index: 1; display: flex; align-items: flex-start; gap: 12px; background: #fff; flex-shrink: 0; }
+.sim-manager .sim-dialog-header h2 { flex: 1; min-width: 0; }
+.sim-manager .sim-dialog-close { flex: 0 0 40px; width: 40px; height: 40px; border: 0; background: transparent; }
+.sim-manager .sim-dialog-close .sim-close-icon { display: block; width: 24px; height: 24px; flex: 0 0 24px; }
+.sim-manager .sim-dialog-close:hover:not(:disabled) { background: transparent; }
+.sim-manager .sim-document-actions { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+.sim-manager .sim-document-actions button:not(.gc-command-button-icon-only) { width: 100%; min-height: 32px; overflow-wrap: normal; }
+.sim-manager .sim-document-table th:last-child { width: 260px; }
+.sim-manager .sim-primary-toolbar > button:not(.gc-command-button-icon-only) { flex: 0 1 auto; min-height: 32px; }
+.sim-manager.sim-workspace { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 0; overflow: visible; }
+.sim-manager.sim-workspace > .sim-resource-background { display: flex; flex-direction: column; flex: 1; min-height: 0; width: 100%; }
+.sim-manager .sim-command-bar { flex: 0 0 auto; padding: 10px 12px; background: #005a9e; color: #fff; }
+.sim-manager .sim-command-context { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.sim-manager .sim-command-context h1 { margin: 0 auto 0 0; font-size: 20px; }
+.sim-manager .sim-command-context .sim-environment { margin: 0 0 0 auto; padding: 0; border: 0; background: transparent; color: inherit; font-size: 13px; }
+.sim-manager .sim-command-destination { display: block; text-align: right; }
+.sim-manager .sim-solution-context { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+.sim-manager .sim-solution-context > label { flex: 1 1 200px; max-width: 400px; }
+.sim-manager .sim-command-bar input, .sim-manager .sim-command-bar select { min-height: 32px; padding: 4px 6px; background: #fff; color: #242424; }
+.sim-manager .sim-command-bar .sim-primary-toolbar { margin: 8px 0 0; align-items: center; gap: 4px; }
+.sim-manager .sim-command-bar button { border-color: transparent; background: transparent; color: #fff; }
+.sim-manager .sim-command-bar button:hover:not(:disabled) { background: rgba(255, 255, 255, .18); }
+.sim-manager .sim-command-bar button:focus, .sim-manager .sim-command-bar input:focus, .sim-manager .sim-command-bar select:focus { outline-color: #fff; }
+.sim-manager .sim-content-scroll { flex: 1 1 auto; min-height: 0; min-width: 0; overflow-x: auto; padding: 0 12px 12px; }
+.sim-manager .sim-content-scroll:focus { outline: 2px solid #005a9e; outline-offset: -2px; }
+.sim-manager .sim-resource-command-bar { align-items: center; gap: 4px; padding: 4px; border-bottom: 1px solid #d1d1d1; }
+.sim-manager .sim-resource-command-bar > button { padding: 4px 8px; }
+.sim-manager .sim-resource-schema { width: 1000px; }
+.sim-manager .sim-copy-structure { width: 750px; }
+.sim-manager .sim-resource-schema textarea { height: 50vh; min-height: 120px; resize: none; }
+.sim-manager .sim-operation-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; background: #fff4ce; color: #242424; }
+.sim-manager .sim-busy-card .sim-dialog-header { display: flex; align-items: flex-start; gap: 8px; text-align: left; }
+.sim-manager .sim-busy-card .sim-dialog-header h2 { margin-top: 0; }
+.sim-manager .sim-global-settings { width: 1100px; }
+.sim-manager .sim-tabs .sim-tab[aria-pressed=true] { border-bottom-color: #005a9e; background: #edf4fa; font-weight: 600; }
+.sim-manager .sim-issue-dialog, .sim-manager .sim-target-dialog { width: 1000px; }
+.sim-manager .sim-target-dialog > .sim-dialog-body > section { margin-top: 0; border-top: 0; }
+.sim-manager .sim-target-list { list-style: none; padding: 0; margin: 12px 0; }
+.sim-manager .sim-target-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 12px; margin: 12px 0; border: 1px solid #d1d1d1; }
+.sim-manager .sim-target-details { display: flex; flex-direction: column; gap: 6px; flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.sim-manager .sim-target-list button { flex: 0 1 auto; max-width: 100%; }
+.sim-manager .sim-target-batch { border: 1px solid #d1d1d1; padding: 12px; margin: 12px 0; }
+.sim-manager .sim-site-theme, .sim-manager.sim-site-theme { color: "[theme:bodyText, default:#242424]"; background-color: "[theme:bodyBackground, default:#ffffff]"; }
+.sim-manager.sim-site-theme .sim-view-dialog, .sim-manager.sim-site-theme .sim-dialog-header,
+.sim-manager.sim-site-theme input, .sim-manager.sim-site-theme textarea, .sim-manager.sim-site-theme select {
+  color: "[theme:bodyText, default:#242424]";
+  background-color: "[theme:bodyBackground, default:#ffffff]";
+  border-color: "[theme:bodyDivider, default:#d1d1d1]";
+}
+.sim-manager.sim-site-theme button {
+  color: "[theme:bodyText, default:#242424]";
+  background-color: "[theme:neutralLighter, default:#f3f2f1]";
+  border-color: "[theme:neutralSecondary, default:#605e5c]";
+}
+.sim-manager.sim-site-theme button:disabled {
+  color: "[theme:disabledText, default:#605e5c]";
+  background-color: "[theme:disabledBackground, default:#f3f2f1]";
+  border-color: "[theme:neutralTertiaryAlt, default:#c8c6c4]";
+}
+.sim-manager.sim-site-theme a { color: "[theme:link, default:#005a9e]"; }
+.sim-manager.sim-site-theme .sim-tab[aria-selected=true],
+.sim-manager.sim-site-theme button:hover:not(:disabled), .sim-manager.sim-site-theme .sim-resource-editor,
+.sim-manager.sim-site-theme .sim-environment {
+  color: "[theme:bodyText, default:#242424]";
+  background-color: "[theme:bodyBackgroundChecked, default:#edf4fa]";
+}
+.sim-manager.sim-site-theme button:focus, .sim-manager.sim-site-theme input:focus,
+.sim-manager.sim-site-theme textarea:focus, .sim-manager.sim-site-theme select:focus {
+  outline-color: "[theme:focusBorder, default:#005a9e]";
+}
+.sim-manager.sim-site-theme .sim-dialog-close, .sim-manager.sim-site-theme .sim-dialog-close:hover:not(:disabled) { background: transparent; }
+.sim-manager.sim-site-theme .sim-note { color: "[theme:bodySubtext, default:#424242]"; }
+.sim-manager.sim-site-theme .sim-command-bar { background-color: "[theme:themePrimary, default:#005a9e]"; color: "[theme:white, default:#ffffff]"; }
+.sim-manager.sim-site-theme .sim-command-bar .sim-environment,
+.sim-manager.sim-site-theme .sim-command-bar button { background: transparent; color: "[theme:white, default:#ffffff]"; border-color: transparent; }
+.sim-manager.sim-site-theme .sim-command-bar button:hover:not(:disabled) { background: rgba(255, 255, 255, .18); }
+.sim-manager.sim-site-theme .sim-command-bar button:focus,
+.sim-manager.sim-site-theme .sim-command-bar input:focus,
+.sim-manager.sim-site-theme .sim-command-bar select:focus { outline-color: "[theme:white, default:#ffffff]"; }
+.sim-manager.sim-site-theme .sim-data-designer, .sim-manager.sim-site-theme .sim-data-row,
+.sim-manager.sim-site-theme .sim-resource-list [aria-current=true] > button:first-child,
+.sim-manager.sim-site-theme .sim-resource-workspace > .sim-resource-list > [aria-current=true],
+.sim-manager.sim-site-theme .sim-column-workspace > .sim-resource-list > [aria-current=true],
+.sim-manager.sim-site-theme .sim-resource-list [aria-current=true]::after,
+.sim-manager.sim-site-theme .sim-page-new, .sim-manager.sim-site-theme .sim-page-creation {
+  color: "[theme:bodyText, default:#242424]";
+  background-color: "[theme:bodyBackgroundChecked, default:#edf4fa]";
+}
+.sim-manager.sim-site-theme th, .sim-manager.sim-site-theme td { border-color: "[theme:bodyDivider, default:#d1d1d1]"; }
+.sim-busy-overlay.sim-site-theme .sim-busy-card {
+  color: "[theme:bodyText, default:#242424]";
+  background-color: "[theme:bodyBackground, default:#ffffff]";
+  border-color: "[theme:bodyDivider, default:#8a8886]";
+}
+.sim-busy-overlay.sim-site-theme .sim-busy-spinner { border-top-color: "[theme:themePrimary, default:#005a9e]"; }
+.sim-manager.sim-busy-overlay, .sim-manager.sim-busy-overlay.sim-site-theme { background: rgba(0, 0, 0, .5); }
+.sim-manager .sim-view-body { overflow: auto; min-height: 0; }
+.sim-manager .sim-view-panel { margin: 0; padding: 0 4px 8px; border: 0; min-width: 0; }
+.sim-manager .sim-view-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
+.sim-manager .sim-view-picker { margin: 12px 0; padding: 0; list-style: none; }
+.sim-manager .sim-view-picker li { padding: 8px; border-bottom: 1px solid #d1d1d1; overflow-wrap: anywhere; }
+.sim-manager .sim-view-selected > span { display: block; font-weight: 600; }
+.sim-manager .sim-view-selected .sim-toolbar { margin: 8px 0 0; }
+.sim-manager .sim-view-rule { margin: 16px 0; padding: 12px; border: 1px solid #d1d1d1; min-width: 0; }
+.sim-manager .sim-view-rule-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.sim-manager .sim-view-value { display: grid; gap: 8px; min-width: 0; }
+.sim-manager .sim-view-settings { max-width: 600px; display: grid; gap: 16px; }
+@media (max-width: 700px) {
+  .sim-manager .sim-view-backdrop { padding: 4px; }
+  .sim-manager .sim-view-dialog { max-height: 98vh; padding: 12px; }
+  .sim-manager .sim-view-columns, .sim-manager .sim-view-rule-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 700px) {
+  .sim-manager .sim-documents, .sim-manager .sim-documents tbody, .sim-manager .sim-documents tr, .sim-manager .sim-documents td { display: block; width: 100%; }
+  .sim-manager .sim-documents tr { margin-bottom: 12px; }
+  .sim-manager .sim-documents thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+}
+.sim-manager .sim-control-version-alert > td { background: #fde7e9; color: #842029; }
+.sim-manager .sim-control-version-warning > td { background: #fff4ce; color: #594800; }
+.sim-manager .sim-asset-alert > td { background: #fde7e9; color: #842029; }
+.sim-manager .sim-asset-warning > td { background: #fff4ce; color: #594800; }
+.sim-manager .sim-table-scroll { max-width: 100%; overflow-x: auto; }

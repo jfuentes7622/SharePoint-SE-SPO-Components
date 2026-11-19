@@ -48,6 +48,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 var React = require("react");
 var sp_http_1 = require("@microsoft/sp-http");
 var GridValidation_1 = require("./GridValidation");
+var generated_values_1 = require("../../../../../scripts/generated-values");
+var strings = require("GridControlWebPartStrings");
 require("./GridDesigner.css");
 var SYSTEM_FIELDS = {
     ID: true,
@@ -262,6 +264,7 @@ var GridDesigner = (function (_super) {
         var initialFields = parseSchemaFields(props.schemaJson);
         var initialAdvancedValidation = parseAdvancedValidation(props.schemaJson);
         _this.state = {
+            generatedPreviewValues: {},
             fields: initialFields,
             sharePointFields: [],
             selectedFieldId: initialFields.length > 0 ? initialFields[0].id : '',
@@ -831,6 +834,13 @@ var GridDesigner = (function (_super) {
             return;
         }
         var fieldsToSave = copyFields(this.state.fields);
+        try {
+            generated_values_1.compile(this.getGeneratedColumns(), generated_values_1.rulesFromFields(fieldsToSave));
+        }
+        catch (error) {
+            this.setState({ validationDesignerMessage: error.message });
+            return;
+        }
         for (var fieldIndex = 0; fieldIndex < fieldsToSave.length; fieldIndex += 1) {
             for (var sourceIndex = 0; sourceIndex < this.state.sharePointFields.length; sourceIndex += 1) {
                 if (this.state.sharePointFields[sourceIndex].internalName.toLowerCase() === String(fieldsToSave[fieldIndex].fieldName || '').toLowerCase()
@@ -991,6 +1001,75 @@ var GridDesigner = (function (_super) {
                     " columns")),
             columnsPreview));
     };
+    GridDesigner.prototype.getGeneratedColumns = function () {
+        return this.state.sharePointFields.map(function (source) {
+            return { fieldName: source.internalName, type: source.type, readOnly: source.readOnly, required: source.required, maxLength: source.maxLength };
+        });
+    };
+    GridDesigner.prototype.renderGeneratedValue = function (field) {
+        var _this = this;
+        var source = this.state.sharePointFields.filter(function (column) { return column.internalName === field.fieldName; })[0];
+        if (!(source && source.type === 'Text' && !source.readOnly) && !field.generatedValue) {
+            return undefined;
+        }
+        var sources = [];
+        var preview = '';
+        var errorMessage = '';
+        if (field.generatedValue) {
+            try {
+                var plan = generated_values_1.compile(this.getGeneratedColumns(), generated_values_1.rulesFromFields(this.state.fields));
+                sources = plan.sources;
+                var values = {};
+                sources.forEach(function (name) { values[name] = _this.state.generatedPreviewValues[name] || ''; });
+                preview = generated_values_1.evaluate(plan, values)[field.fieldName];
+            }
+            catch (error) {
+                errorMessage = error.message;
+            }
+        }
+        var formula = field.generatedValue ? field.generatedValue.formula : '';
+        return (React.createElement("fieldset", { style: { minWidth: 0, margin: 0, maxWidth: '100%', wordBreak: 'break-word' } },
+            React.createElement("legend", null, strings.GeneratedValueTitle),
+            React.createElement("label", { className: "gd-check" },
+                React.createElement("input", { type: "checkbox", "aria-label": strings.GeneratedValueEnable, checked: !!field.generatedValue, onChange: function (event) {
+                        var enabled = event.currentTarget.checked;
+                        _this.updateSelectedField(function (next) { next.generatedValue = enabled ? { formula: '' } : undefined; if (enabled) {
+                            next.type = 'text';
+                        } });
+                    } }),
+                strings.GeneratedValueEnable),
+            field.generatedValue && React.createElement("div", null,
+                React.createElement("label", null,
+                    strings.GeneratedValueFormula,
+                    React.createElement("textarea", { "aria-label": strings.GeneratedValueFormula, value: formula, ref: function (element) { _this._generatedFormulaInput = element; }, maxLength: 4096, onChange: function (event) { var value = event.currentTarget.value; _this.updateSelectedField(function (next) { next.generatedValue = { formula: value }; }); } })),
+                React.createElement("label", null,
+                    strings.GeneratedValueInsert,
+                    React.createElement("select", { "aria-label": strings.GeneratedValueInsert, value: "", onChange: function (event) {
+                            var input = _this._generatedFormulaInput;
+                            var value = generated_values_1.insertField(formula, event.currentTarget.value, input ? input.selectionStart : undefined, input ? input.selectionEnd : undefined);
+                            _this.updateSelectedField(function (next) { next.generatedValue = { formula: value }; });
+                        } },
+                        React.createElement("option", { value: "" }, strings.GeneratedValueSelect),
+                        this.state.sharePointFields.filter(function (column) {
+                            return (column.type === 'Text' || column.type === 'Choice') && column.internalName !== field.fieldName;
+                        }).map(function (column) { return React.createElement("option", { key: column.internalName, value: column.internalName },
+                            column.title,
+                            " (",
+                            column.internalName,
+                            ")"); }))),
+                React.createElement("p", { className: "gd-hint" }, strings.GeneratedValueHelp),
+                React.createElement("details", null,
+                    React.createElement("summary", null, strings.GeneratedValuePreview),
+                    sources.map(function (name) { return React.createElement("label", { key: name },
+                        _this.getFieldLabel(name),
+                        React.createElement("input", { type: "text", "aria-label": strings.GeneratedValueSample + ' ' + name, value: _this.state.generatedPreviewValues[name] || '', onChange: function (event) {
+                                var values = Object.assign({}, _this.state.generatedPreviewValues);
+                                values[name] = event.currentTarget.value;
+                                _this.setState({ generatedPreviewValues: values });
+                            } })); }),
+                    React.createElement("output", { "aria-label": strings.GeneratedValuePreview }, preview)),
+                errorMessage && React.createElement("div", { className: "gd-error", role: "alert" }, errorMessage))));
+    };
     GridDesigner.prototype.renderFieldEditor = function () {
         var _this = this;
         var field = this.getSelectedField();
@@ -1024,7 +1103,7 @@ var GridDesigner = (function (_super) {
                 React.createElement("div", { className: "gd-readonly-value" }, field.sharePointType || 'Unknown')),
             React.createElement("label", null,
                 "Cell control",
-                React.createElement("select", { value: field.type, onChange: function (ev) { return _this.changeSelectedControlType(ev.currentTarget.value); } }, compatibleControlTypes.map(function (controlType) {
+                React.createElement("select", { value: field.type, disabled: !!field.generatedValue, onChange: function (ev) { return _this.changeSelectedControlType(ev.currentTarget.value); } }, compatibleControlTypes.map(function (controlType) {
                     return React.createElement("option", { key: controlType, value: controlType }, getTypeLabel(controlType));
                 }))),
             React.createElement("div", { className: "gd-hint" }, "Only controls that can be safely saved to this SharePoint field are available."),
@@ -1039,8 +1118,9 @@ var GridDesigner = (function (_super) {
                 " ",
                 field.sharePointRequired === true ? 'Required by SharePoint' : 'Required'),
             React.createElement("label", { className: "gd-check" },
-                React.createElement("input", { type: "checkbox", checked: field.readOnly === true, onChange: function (ev) { return _this.updateSelectedField(function (next) { next.readOnly = ev.currentTarget.checked; }); } }),
+                React.createElement("input", { type: "checkbox", checked: field.readOnly === true || !!field.generatedValue, disabled: !!field.generatedValue, onChange: function (ev) { return _this.updateSelectedField(function (next) { next.readOnly = ev.currentTarget.checked; }); } }),
                 " Read only"),
+            this.renderGeneratedValue(field),
             field.required === true && React.createElement("label", null,
                 "Required message",
                 React.createElement("input", { type: "text", value: field.requiredMessage || '', onChange: function (ev) { return _this.updateSelectedField(function (next) { next.requiredMessage = ev.currentTarget.value; }); } })),

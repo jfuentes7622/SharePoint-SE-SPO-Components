@@ -7,6 +7,7 @@ export interface IEventRegistrationProps {
   displayMode?: string;
   registrationPageUrl?: string;
   webUrl: string;
+  instanceId: string;
   spHttpClient: SPHttpClient;
   listPrefix: string;
   organizerGroupId: number;

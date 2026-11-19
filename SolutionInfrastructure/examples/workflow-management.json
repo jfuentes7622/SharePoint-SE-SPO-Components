@@ -1,0 +1,83 @@
+{
+  "formatVersion": 1,
+  "id": "workflow-management",
+  "name": "Workflow Management",
+  "abbreviation": "WFM",
+  "naming": "prefix",
+  "description": "Example structure-only workflow solution.",
+  "owner": "Solution owners",
+  "lifecycle": "Draft",
+  "releaseId": "",
+  "notes": "Initial design",
+  "prerequisites": [
+    "Confirm the current user has Manage Lists permission on the target web.",
+    "Review naming, retention requirements and any existing URL collisions."
+  ],
+  "resources": [
+    {
+      "id": "requests",
+      "kind": "list",
+      "name": "Requests",
+      "url": "Lists/WFMRequests",
+      "description": "Workflow requests",
+      "versioning": true,
+      "fields": [
+        {
+          "id": "request-status",
+          "internalName": "RequestStatus",
+          "title": "Status",
+          "type": "Choice",
+          "required": false,
+          "indexed": true,
+          "choices": ["Draft", "Submitted", "Approved", "Rejected"],
+          "defaultValue": "Draft",
+          "lookupResourceId": "",
+          "lookupField": "ID"
+        }
+      ],
+      "views": [
+        {
+          "id": "request-view",
+          "title": "Solution requests",
+          "fields": ["ID", "Title", "RequestStatus"],
+          "rowLimit": 100,
+          "query": ""
+        }
+      ]
+    },
+    {
+      "id": "approvals",
+      "kind": "list",
+      "name": "Approvals",
+      "url": "Lists/WFMApprovals",
+      "description": "Approval records",
+      "versioning": true,
+      "fields": [
+        {
+          "id": "approval-request",
+          "internalName": "Request",
+          "title": "Request",
+          "type": "Lookup",
+          "required": false,
+          "indexed": false,
+          "choices": [],
+          "defaultValue": "",
+          "lookupResourceId": "requests",
+          "lookupField": "Title"
+        }
+      ],
+      "views": []
+    },
+    {
+      "id": "documents",
+      "kind": "library",
+      "name": "Documents",
+      "url": "WFMDocuments",
+      "description": "Supporting documents",
+      "versioning": true,
+      "fields": [],
+      "views": []
+    }
+  ],
+  "pages": []
+}

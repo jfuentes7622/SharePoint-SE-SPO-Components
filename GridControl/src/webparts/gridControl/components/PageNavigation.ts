@@ -70,7 +70,21 @@ function controlRoot(element: HTMLElement, ownerDocument: Document): HTMLElement
   var identityRoot: HTMLElement;
   var ancestor = element;
   while (ancestor && ancestor !== ownerDocument.body) {
-    if (ancestor.hasAttribute('data-sp-canvascontrol') || ancestor.hasAttribute('data-sp-controldata')) { return ancestor; }
+    if (ancestor.hasAttribute('data-spse-instance-id') || ancestor.hasAttribute('data-spse-form-instance-id')) { return ancestor; }
+    if (ancestor.hasAttribute('data-sp-canvascontrol') || ancestor.hasAttribute('data-sp-controldata')) {
+      // Tab layouts can nest independently registered controls inside another canvas control.
+      var registered = ancestor.querySelectorAll('[data-spse-instance-id],[data-spse-form-instance-id]');
+      var direct: HTMLElement[] = [];
+      for (var index = 0; index < registered.length; index += 1) {
+        var host = registered[index] as HTMLElement;
+        var parent = host.parentElement;
+        while (parent && parent !== ancestor && !parent.hasAttribute('data-spse-instance-id')
+          && !parent.hasAttribute('data-spse-form-instance-id') && !parent.hasAttribute('data-sp-canvascontrol')
+          && !parent.hasAttribute('data-sp-controldata')) { parent = parent.parentElement; }
+        if (parent === ancestor) { direct.push(host); }
+      }
+      return direct.length === 1 ? direct[0] : ancestor;
+    }
     if (!webPartRoot && ancestor.hasAttribute('data-sp-webpart')) { webPartRoot = ancestor; }
     if (!identityRoot && readIdentity(ancestor).instanceId) { identityRoot = ancestor; }
     ancestor = ancestor.parentElement;
@@ -133,6 +147,15 @@ export function getPageNavigationTargets(ownerDocument: Document, sourceInstance
       title = title || identity.title;
       isText = isText || identity.isText;
       if ((instanceId && title) || ancestor === root) { break; }
+      ancestor = ancestor.parentElement;
+    }
+    ancestor = root.parentElement;
+    while (!title && ancestor && ancestor !== ownerDocument.body) {
+      var parentIdentity = readIdentity(ancestor);
+      if ((ancestor.hasAttribute('data-spse-instance-id') || ancestor.hasAttribute('data-spse-form-instance-id'))
+        && parentIdentity.instanceId !== instanceId) { break; }
+      if (parentIdentity.instanceId === instanceId || controlRoot(ancestor, ownerDocument) === root) { title = parentIdentity.title; }
+      if (ancestor.hasAttribute('data-sp-canvascontrol') || ancestor.hasAttribute('data-sp-controldata')) { break; }
       ancestor = ancestor.parentElement;
     }
     if (!instanceId || instanceId === sourceId || targets.some(function(target) { return target.instanceId === instanceId; })) {
