@@ -330,6 +330,7 @@ declare interface IListControlWebPartStrings {
   RuntimeDeleteConfirm: string;
   RuntimeDeleteSuccess: string;
   RuntimeDeleteFailed: string;
+  RuntimeAutomationDeleteFailed: string;
   RuntimeSelectRowPrompt: string;
   RuntimeSelectedMode: string;
   RuntimeConditionalStyleMatches: string;

@@ -13,6 +13,6 @@
   },
   "externals": {},
   "localizedResources": {
-    "BrandingApplicationCustomizerStrings": "./lib/extensions/branding/loc/en-us.js"
+    "BrandingApplicationCustomizerStrings": "./lib/extensions/branding/loc/{locale}.js"
   }
 }

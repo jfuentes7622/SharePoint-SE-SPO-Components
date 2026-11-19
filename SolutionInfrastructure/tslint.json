@@ -1,0 +1,18 @@
+{
+  "extends": [
+    "./node_modules/@microsoft/gulp-core-build-typescript/lib/defaultTslint.json",
+    "./node_modules/@microsoft/sp-tslint-rules/lib/tslint.json"
+  ],
+  "rulesDirectory": ["./node_modules/tslint-microsoft-contrib", "./node_modules/@microsoft/sp-tslint-rules/lib/rules"],
+  "rules": {
+    "export-name": false,
+    "no-string-literal": false,
+    "typedef": false,
+    "variable-name": false,
+    "max-line-length": false,
+    "interface-name": false,
+    "member-ordering": false,
+    "no-bitwise": false,
+    "quotemark": [true, "single", "jsx-double", "avoid-escape"]
+  }
+}

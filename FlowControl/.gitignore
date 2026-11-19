@@ -1,0 +1,16 @@
+node_modules
+dist
+lib
+temp
+coverage
+*.log
+npm-debug.log*
+*.sppkg
+sharepoint/solution/*
+!sharepoint/solution/sps-flow-control.sppkg
+.DS_Store
+.vs
+bin
+obj
+*.resx.ts
+*.scss.ts

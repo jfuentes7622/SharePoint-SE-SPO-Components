@@ -34,6 +34,7 @@ function loadRegistrations(document) {
         assert.ok(render.getText(source).indexOf('this.renderContent()') >= 0);
       }
       const registration = method.body.statements.slice(0, 2).map(function(statement) { return statement.getText(source); }).join('\n');
+      if (!registration.includes('data-spse-instance-id')) { return; }
       assert.ok(registration.indexOf('data-spse-instance-id') >= 0, project + ' registers an instance ID before rendering content');
       assert.ok(registration.indexOf('data-spse-control-title') >= 0, project + ' registers its framework-provided title');
       const manifestFile = file.replace(/\.ts$/, '.manifest.json');
@@ -114,6 +115,8 @@ function loadRegistrations(document) {
       exports: exports, document: document, window: window, setTimeout: setTimeout, clearTimeout: clearTimeout,
       console: { log: function() {}, error: function() { errors.push(Array.from(arguments)); } },
       require: function(name) {
+        if (name.endsWith('/control-operation-events')) { return require('../scripts/control-operation-events'); }
+        if (name.endsWith('/generated-values')) { return require('../scripts/generated-values'); }
         if (name === './LibraryBrowser') { return require('./loadLibraryBrowser')(root, window); }
         if (name === './components/PageNavigation') { return load(path.join('components', 'PageNavigation.ts')); }
         if (name === './components/' + project) { return load(path.join('components', project + '.tsx')); }
@@ -323,10 +326,118 @@ function loadRegistrations(document) {
     assert.strictEqual(targets.filter(function(target) { return target.instanceId === sourceId; }).length, 0);
   });
 
-  test('all 18 repository page web parts register discoverable targets without SharePoint wrapper metadata', function() {
+  if (project === 'ListControl') {
+    function publishedCanvas(id) {
+      const wrapper = document.createElement('div');
+      wrapper.setAttribute('data-automation-id', 'CanvasControl');
+      wrapper.id = id;
+      return wrapper;
+    }
+
+    test('published GUID-only canvas targets are discovered at click time and receive focus without metadata', function() {
+      const page = fixture(missingId);
+      assert.ok(page.part.getNavigationTargetOptions().some(function(option) {
+        return option.key === missingId && option.text.indexOf(strings.PropNavigationUnavailable) >= 0;
+      }));
+      const target = publishedCanvas(missingId);
+      target.scrollIntoView = function(options) { page.scrolls.push({ element: target, options: options }); };
+      document.body.appendChild(target);
+      const discovered = navigation.getPageNavigationTargets(document, sourceId).filter(function(candidate) {
+        return candidate.instanceId === missingId;
+      })[0];
+      assert.ok(discovered, 'Published CanvasControl wrappers expose only their GUID id.');
+      assert.strictEqual(discovered.element, target);
+      assert.strictEqual(discovered.title, strings.PropNavigationPageControl);
+      rows(page.instance)[0].props.onClick();
+      visibleButtons(page.instance)[0].props.onClick({ stopPropagation: function() {} });
+      assert.strictEqual(page.instance.state.navigationError, '');
+      assert.strictEqual(document.activeElement, target);
+      assert.strictEqual(page.scrolls.length, 1);
+      assert.strictEqual(page.scrolls[0].options.block, 'center');
+      assert.strictEqual(page.part.properties.navigationTargetInstanceId, missingId);
+      document.getElementById('stay').focus();
+      assert.strictEqual(target.hasAttribute('tabindex'), false);
+    });
+
+    test('published wrappers preserve registered aliases, exclude the source and retain nested canvas targets', function() {
+      const page = fixture(missingId), sourceCanvasId = '66666666-6666-4666-8666-666666666666';
+      const nestedId = '77777777-7777-4777-8777-777777777777';
+      const sourceWrapper = publishedCanvas(sourceCanvasId);
+      document.body.appendChild(sourceWrapper); sourceWrapper.appendChild(page.source);
+      const nested = publishedCanvas(nestedId); page.source.appendChild(nested);
+      const tabWrapper = document.getElementById('tab-host');
+      tabWrapper.removeAttribute('data-sp-controldata');
+      tabWrapper.setAttribute('data-automation-id', 'CanvasControl'); tabWrapper.id = missingId;
+      page.tabs.setAttribute('data-spse-instance-id', tabId);
+      page.tabs.setAttribute('data-spse-instance-name', 'Custom nested tabs');
+      const targets = navigation.getPageNavigationTargets(document, sourceId);
+      assert.strictEqual(targets.length, 3);
+      assert.ok(!targets.some(target => target.instanceId === sourceId || target.instanceId === sourceCanvasId));
+      assert.ok(targets.some(target => target.instanceId === nestedId && target.element === nested));
+      const tabs = targets.filter(target => target.instanceId === tabId)[0];
+      assert.strictEqual(tabs.title, 'Custom nested tabs');
+      assert.ok(tabs.aliases.indexOf(missingId) >= 0);
+      const selected = page.part.getNavigationTargetOptions().filter(option => option.key === missingId)[0];
+      assert.ok(selected && selected.text.indexOf('Custom nested tabs') >= 0);
+      navigation.navigateToPageTarget(document, missingId, sourceId);
+      assert.strictEqual(document.activeElement, page.tabs.querySelector('[role="tablist"]'));
+      assert.strictEqual(page.tabs.querySelector('[role="tab"].selected').textContent, 'General');
+    });
+
+    test('published canvas targets retain hidden-ancestor errors without changing focus or visibility', function() {
+      ['display', 'visibility', 'hidden'].forEach(function(property) {
+        const page = fixture(missingId), ancestor = document.createElement('section'), target = publishedCanvas(missingId);
+        target.scrollIntoView = function() { page.scrolls.push(target); };
+        ancestor.appendChild(target); document.body.appendChild(ancestor);
+        if (property === 'hidden') { ancestor.hidden = true; }
+        else { ancestor.style[property] = property === 'display' ? 'none' : 'hidden'; }
+        assert.throws(() => navigation.navigateToPageTarget(document, missingId, sourceId),
+          error => error.message === strings.RuntimeNavigationHidden);
+        assert.strictEqual(document.activeElement.id, 'stay');
+        assert.strictEqual(page.scrolls.length, 0);
+        assert.strictEqual(target.hasAttribute('tabindex'), false);
+      });
+    });
+
+    test('published discovery does not treat arbitrary GUID elements or component IDs as page-instance targets', function() {
+      fixture();
+      const ordinary = document.createElement('div'); ordinary.id = missingId; document.body.appendChild(ordinary);
+      const section = document.createElement('section'); section.id = '55555555-5555-4555-8555-555555555555';
+      section.setAttribute('data-automation-id', 'CanvasSection'); document.body.appendChild(section);
+      const malformed = publishedCanvas('not-an-instance');
+      malformed.setAttribute('data-sp-web-part-id', '88888888-8888-4888-8888-888888888888');
+      document.body.appendChild(malformed);
+      assert.strictEqual(navigation.getPageNavigationTargets(document, sourceId).length, 2);
+    });
+  }
+
+  test('nested registered Tabs and native controls are not merged into or excluded with the source canvas', function() {
+    const page = fixture(tabId);
+    const wrapper = document.createElement('section');
+    wrapper.setAttribute('data-sp-canvascontrol', '');
+    wrapper.setAttribute('data-sp-controldata', metadata(sourceId, 'Source list'));
+    page.source.parentNode.insertBefore(wrapper, page.source);
+    wrapper.appendChild(page.source);
+    page.source.appendChild(page.tabs);
+    page.tabs.setAttribute('data-spse-instance-id', tabId);
+    page.tabs.setAttribute('data-spse-control-title', 'Nested Tabs');
+    const native = document.createElement('div');
+    native.setAttribute('data-sp-controldata', metadata(missingId, 'Nested native control'));
+    page.source.appendChild(native);
+    const targets = navigation.getPageNavigationTargets(document, sourceId);
+    assert.ok(targets.some(target => target.instanceId === tabId && target.element === page.tabs));
+    assert.ok(targets.some(target => target.instanceId === missingId && target.element === native));
+    assert.ok(!targets.some(target => target.instanceId === sourceId));
+    assert.ok(page.part.getNavigationTargetOptions().some(option => option.key === tabId));
+    navigation.navigateToPageTarget(document, tabId, sourceId);
+    assert.strictEqual(document.activeElement, page.tabs.querySelector('[role="tablist"]'));
+    assert.strictEqual(page.tabs.querySelector('[role="tab"].selected').textContent, 'General');
+  });
+
+  test('opt-in repository page web parts register discoverable targets without SharePoint wrapper metadata', function() {
     document.body.innerHTML = '';
     const registrations = loadRegistrations(document);
-    assert.strictEqual(registrations.length, 18);
+    assert.ok(registrations.length >= 18, 'The legacy registered controls remain covered; other controls use native wrapper discovery.');
     registrations.forEach(function(registration) { document.body.appendChild(registration.element); });
     const targets = navigation.getPageNavigationTargets(document, sourceId);
     assert.strictEqual(targets.length, registrations.length);

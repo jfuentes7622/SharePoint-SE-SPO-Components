@@ -1,8 +1,49 @@
 # SharePoint Dynamic Form
 
+## Generated Values
+
+Solution/feature **1.0.0.120** (npm **1.0.50**) adds **Generated Value** to
+Form Designer's field settings for writable Single Line of Text columns,
+including Title. Use **Insert Field** to choose Text or single-choice source
+columns by friendly name, and **Test Preview** to try sample values.
+
+```text
+JoinNonEmpty(' ', [FirstName], [LastName], [PositionTitle])
+[LastName] + ', ' + [FirstName] + ' ' + [PositionTitle]
+```
+
+The shared [text formula rules](../GridControl/README.md#generated-values) support
+text concatenation, quoted literals, `JoinNonEmpty`, `Trim`, `Upper` and `Lower`.
+References store column internal names. This is not arbitrary JavaScript or a
+SharePoint Calculated column. Date/number/lookup/person/multi-choice conversions
+are intentionally not supported.
+
+Visible generated fields have a live, copyable read-only preview in new/edit mode.
+Hidden or disabled generated fields are still computed before required/advanced
+validation and included in the normal item create/update payload. There is no
+manual override. View mode displays the saved value, without rewriting the item.
+The next save through the configured form always regenerates the text.
+
+Source controls may be hidden; unplaced source columns are read from the loaded
+item on edit. New-item unplaced sources use static SharePoint defaults or empty
+text. Dynamic defaults need an explicit source control/value. Invalid formulas,
+missing source data/metadata, unsupported column types, cycles, blank required
+results and maximum-length overflow block saving without truncation. Destination
+limits use the stricter of the SharePoint and configured field lengths.
+
+These are control-level rules. Native SharePoint forms, imports and other
+applications do not run them, and read-only presentation is not column security.
+Changing a formula does not backfill existing records.
+
+Run `node --test scripts/tests/generated-values.test.js tests/generatedValues.test.js`
+from the repository root. The tests use real designer/runtime methods and mocked
+SharePoint responses. Authenticated SE acceptance must verify new/edit records,
+hidden/disabled required Title, choice sources, document metadata saves, errors,
+and unchanged forms without Generated Value.
+
 ## Default form names
 
-Current release: npm `1.0.49`, solution/feature `1.0.0.119`.
+Current release: npm `1.0.50`, solution/feature `1.0.0.120`.
 **Web part name** (previously **Form name for linking**) defaults to
 `DynamicForm1`, `DynamicForm2`, etc. per page. It is the first editable setting,
 in **Web part** directly below the version banner.

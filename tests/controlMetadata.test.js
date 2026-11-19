@@ -71,6 +71,8 @@ async function runProject(project) {
       },
       console: console, setTimeout: setTimeout, clearTimeout: clearTimeout,
       require: function(name) {
+        if (name.endsWith('/control-operation-events')) { return require('../scripts/control-operation-events'); }
+        if (name.endsWith('/generated-values')) { return require('../scripts/generated-values'); }
         if (name === './LibraryBrowser') { return require('./loadLibraryBrowser')(root, window); }
         assert.ok(Object.prototype.hasOwnProperty.call(imports, name), 'Unexpected import: ' + name);
         return imports[name];
@@ -101,7 +103,9 @@ async function runProject(project) {
         { InternalName: 'Title', Title: 'Title', TypeAsString: 'Text' },
         { InternalName: 'Status', Title: 'Status', TypeAsString: options.multi ? 'MultiChoice' : 'Choice', Choices: server.choices },
         { InternalName: 'NewColumn', Title: 'New column', TypeAsString: 'Text' }
-      ];
+      ].concat(options.created ? [
+        { InternalName: 'Created', Title: 'Created', TypeAsString: 'DateTime', DisplayFormat: 1 }
+      ] : []);
     }
     function response(data, status) {
       return Promise.resolve({
@@ -129,7 +133,8 @@ async function runProject(project) {
           }
           if (url.indexOf('/items?') >= 0) {
             const itemId = decodeURIComponent(url).indexOf('ID eq 2') >= 0 ? 2 : 1;
-            return response({ value: [{ ID: itemId, Title: 'Row', Status: 'Current choice', NewColumn: 'New value' }] });
+            return response({ value: [{ ID: itemId, Title: 'Row', Status: 'Current choice', NewColumn: 'New value',
+              Created: new Date(Date.now() - (itemId === 1 ? 48 : 1) * 3600000).toISOString() }] });
           }
           throw new Error('Unexpected GET ' + url);
         },
@@ -147,7 +152,8 @@ async function runProject(project) {
           }).map(function(ref) { return ref.getAttribute('Name'); });
           if (!names.length) { names = ['Title', 'Status']; }
           const row = { ID: body.parameters.Paging ? 2 : 1 };
-          const values = { Title: 'Row', Status: 'Current choice', NewColumn: 'New value' };
+          const values = { Title: 'Row', Status: 'Current choice', NewColumn: 'New value',
+            Created: new Date(Date.now() - (row.ID === 1 ? 48 : 1) * 3600000).toISOString() };
           names.forEach(function(name) { row[name] = values[name]; });
           return response({
             ListSchema: { Field: names.map(function(name) { return { Name: name, DisplayName: name }; }) },
@@ -251,9 +257,121 @@ async function runProject(project) {
     requests.forEach(function(request) {
       assert.ok(JSON.parse(request.options.body).parameters.ViewXml.indexOf('Name="NewColumn"') >= 0);
     });
+
+    await test('default Created > now(-24h) loads hidden list filter fields and preserves filtering across pages', async function() {
+      const page = fixture({ paging: true, created: true });
+      page.control.loadAllRemainingRows = function() {};
+      page.props.filterJson = JSON.stringify([{ field: 'Created', operator: 'gt', valueType: 'expression', value: 'now(-24h)' }]);
+      await page.control.loadRows();
+      assert.strictEqual(page.control.state.error, null);
+      assert(!page.control.getDisplayFields().some(field => field.Name === 'Created'), 'Support column stays hidden.');
+      assert.deepStrictEqual(Array.from(page.control.getProcessedRows(), row => row.ID), [], 'Old first-page record is excluded.');
+      await page.control.loadNextBatch();
+      assert.strictEqual(page.control.state.error, null);
+      assert.deepStrictEqual(Array.from(page.control.getProcessedRows(), row => row.ID), [2],
+        'Recent record on the next page is retained: ' + JSON.stringify({ rows: page.control.state.rows, fields: page.control.state.fields,
+          referenceTime: page.control._filterReferenceTime }));
+      const posts = page.requests.filter(request => request.method === 'POST');
+      posts.forEach(request => assert(JSON.parse(request.options.body).parameters.ViewXml.includes('Name="Created"')));
+      const cutoff = page.control._filterReferenceTime - 86400000;
+      page.control.state.rows = [-1, 0, 1].map((delta, index) => ({ ID: index + 10, Created: new Date(cutoff + delta).toISOString() }));
+      assert.deepStrictEqual(Array.from(page.control.getProcessedRows(), row => row.ID), [12], 'Strict gt honors the exact timestamp boundary.');
+    });
     assert.strictEqual(page.control.state.rows.length, 2);
     assert.strictEqual(page.control.state.rows[1].NewColumn, 'New value');
   });
+
+  for (const isEditMode of [true, false]) {
+    await test('adding, changing and clearing default filters reloads hidden fields immediately (edit mode ' + isEditMode + ')', async function() {
+      const page = fixture({ created: true }), control = page.control;
+      control.props = Object.assign({}, page.props, { isEditMode: isEditMode });
+      await control.loadRows();
+      assert(!control.state.fields.some(field => field.Name === 'Created'));
+      const loadRows = control.loadRows.bind(control);
+      let pending;
+      control.loadRows = function() { pending = loadRows(); return pending; };
+      for (const operator of ['gt', 'lt', '']) {
+        const previous = control.props, previousState = Object.assign({}, control.state);
+        const before = page.requests.filter(request => request.method === 'POST').length;
+        control.state.currentPage = 3;
+        pending = undefined;
+        control.props = Object.assign({}, previous, { filterJson: operator
+          ? JSON.stringify([{ field: 'Created', operator: operator, valueType: 'expression', value: 'now(-24h)' }]) : '' });
+        control.componentDidUpdate(previous, previousState);
+        assert(pending, 'Default-filter edits must reload without publishing or changing edit mode.');
+        await pending;
+        assert.strictEqual(control.state.error, null);
+        assert.strictEqual(control.state.currentPage, 0);
+        assert.deepStrictEqual(Array.from(control.getProcessedRows(), row => row.ID), operator === 'gt' ? [] : [1]);
+        assert(!control.getDisplayFields().some(field => field.Name === 'Created'), 'Support fields never become displayed columns.');
+        const posts = page.requests.filter(request => request.method === 'POST');
+        assert.strictEqual(posts.length, before + 1, 'Each edit starts one reload.');
+        const xml = new window.DOMParser().parseFromString(JSON.parse(posts[posts.length - 1].options.body).parameters.ViewXml, 'text/xml');
+        assert.strictEqual(xml.getElementsByTagName('RowLimit')[0].textContent, isEditMode ? '5' : '500');
+      }
+    });
+  }
+
+  await test('a superseded default-filter response cannot replace the newer unfiltered preview', async function() {
+    const page = fixture({ created: true }), control = page.control;
+    control.props = Object.assign({}, page.props, { isEditMode: true });
+    await control.loadRows();
+    const loadRows = control.loadRows.bind(control), post = control.postJsonWithFallback.bind(control);
+    let pending, release, started;
+    const held = new Promise(resolve => { release = resolve; });
+    const requested = new Promise(resolve => { started = resolve; });
+    let holdNext = true;
+    control.loadRows = function() { pending = loadRows(); return pending; };
+    control.postJsonWithFallback = async function(url, body) {
+      const response = await post(url, body);
+      if (holdNext) { holdNext = false; started(); await held; }
+      return response;
+    };
+    const previous = control.props;
+    control.props = Object.assign({}, previous, {
+      filterJson: JSON.stringify([{ field: 'Created', operator: 'gt', valueType: 'expression', value: 'now(-24h)' }])
+    });
+    control.componentDidUpdate(previous, control.state);
+    assert(pending, 'Filter change must start a reload.');
+    const obsolete = pending;
+    await requested;
+    const filtered = control.props;
+    control.props = Object.assign({}, filtered, { filterJson: '' });
+    control.componentDidUpdate(filtered, control.state);
+    await pending;
+    const rows = control.state.rows, fields = control.state.fields;
+    release(); await obsolete;
+    assert.strictEqual(control.state.rows, rows);
+    assert.strictEqual(control.state.fields, fields);
+    assert(!fields.some(field => field.Name === 'Created'));
+    assert.deepStrictEqual(Array.from(control.getProcessedRows(), row => row.ID), [1]);
+  });
+
+  if (project === 'GridControl') {
+    await test('default-filter changes defer library reloads until the active Grid draft closes', async function() {
+      const page = fixture(), control = page.control;
+      control.isLibraryBrowsing = function() { return true; };
+      const draft = { Title: 'Keep my unsaved changes' };
+      control.state.editingItemId = 0; control.state.editingValues = draft; control.state.currentPage = 2;
+      let reloads = 0;
+      control.loadRows = function() { reloads++; return Promise.resolve(); };
+      const previous = control.props;
+      control.props = Object.assign({}, previous, {
+        filterJson: JSON.stringify([{ field: 'Created', operator: 'gt', valueType: 'expression', value: 'now(-24h)' }])
+      });
+      control.componentDidUpdate(previous, control.state);
+      assert.strictEqual(reloads, 0);
+      assert.strictEqual(control.state.editingValues, draft);
+      assert.strictEqual(control.state.editingItemId, 0);
+      assert.strictEqual(control._libraryRefreshPending, true);
+      const editingState = Object.assign({}, control.state);
+      control.state.editingItemId = -1;
+      control.componentDidUpdate(control.props, editingState);
+      assert.strictEqual(reloads, 1);
+      assert.strictEqual(control.state.currentPage, 0);
+      assert.strictEqual(control._libraryRefreshPending, false);
+    });
+  }
 
   await test('runtime GET fallbacks bypass the browser cache', async function() {
     const page = fixture();

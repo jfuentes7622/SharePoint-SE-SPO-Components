@@ -345,6 +345,8 @@ async function runProject(project) {
   imports['./LibraryBrowser'] = require('./loadLibraryBrowser')(root, document.defaultView);
   imports['./GridValidation'] = {};
   imports['./GridRichTextEditor'] = {};
+  imports['../../../../../scripts/generated-values'] = require('../scripts/generated-values');
+  imports['../../../../../scripts/control-operation-events'] = require('../scripts/control-operation-events');
   imports['./' + project + '.css'] = {};
   const runtimeExports = {};
   const runtimeSource = fs.readFileSync(path.join(base, 'components', project + '.tsx'), 'utf8');

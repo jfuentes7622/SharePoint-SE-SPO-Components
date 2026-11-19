@@ -48,6 +48,13 @@ it to see what features to replicate with SE-compatible APIs.
   `{ groupName: 'Version: ' + this.getWebPartVersion(), groupFields: [PropertyPaneLabel('propertyPaneVersionInfo', { text: ' ' })] }`.
 
 ## Icon/text command buttons (GridControl/ListControl pattern)
+
+- Use spaced Title Case for developer-authored UI captions; preserve acronyms,
+  user/native names and explanatory prose.
+- Solution Manager dialogs must always include the shared borderless top-right
+  X close icon with an accessible label and keyboard focus. Its inline SVG is an
+  intentional exception to icon-font reliance: the close action must remain
+  visible when SharePoint does not load the Fabric font.
 - Web part property `buttonDisplayMode?: string` (`'text' | 'iconText' | 'icon'`, default `'text'`),
   exposed via `PropertyPaneDropdown` in the Buttons property-pane group.
 - Component helpers:

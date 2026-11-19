@@ -36,7 +36,14 @@ sandbox; no automatic coding job is configured.
 
 ## Branches and permissions
 
-Preferred branches: `feature/<issue>-<slug>`, `bugfix/<issue>-<slug>`,
+User-directed local VS Code work stays on the current branch; creating or switching
+branches is not required unless explicitly requested. The GitHub issue/feature
+branching workflow below does not apply to that local work. Existing approved-design
+and maintainer-authorization requirements still apply, as do protected-branch push
+restrictions. This distinction does not change the GitHub issue lifecycle above.
+
+For GitHub issue/feature agent work, preferred branches are
+`feature/<issue>-<slug>`, `bugfix/<issue>-<slug>`,
 `refactor/<issue>-<slug>`. Cloud agents may require their own prefix (such as `copilot/`);
 keep that unprotected working branch and document the exception.
 

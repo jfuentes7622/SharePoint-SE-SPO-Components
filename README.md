@@ -4,6 +4,20 @@ A collection of SharePoint Framework (SPFx) components, built and tested to work
 
 All web-part property panes display the deployed solution version. Components with an **Enable diagnostics logging** setting write optional lifecycle and data-loading details to the browser console; genuine failures remain visible even when diagnostic logging is disabled.
 
+## Solution Manager
+
+[Solution Manager](docs/SolutionInfrastructure.md) is an independent
+SPFx 1.5.1 web part for designing, versioning, comparing and provisioning solution
+lists/libraries without runtime PowerShell. It includes portable reference/sample
+datasets with destination Dev/Test/Production filtering, JSON import/export,
+associated supporting documents with complete ZIP transfer,
+explicit ownership/adoption, opt-in cleanup and interrupted-run
+recovery. Modern page capture includes portable metadata and assets, destination
+control validation, per-instance list-reference inventory and separately approved
+draft-page deployment. Data/page REST adapters and component rendering still
+require target-farm acceptance. See the documentation for scope,
+safeguards and required SharePoint SE acceptance tests.
+
 ## Central solution packages
 
 Successful `gulp package-solution --ship` runs in any component automatically

@@ -116,6 +116,51 @@ test('deleted manifests and broken bundle references fail', t => {
   assert.ok(errors.some(error => /missing source manifest/.test(error)));
 });
 
+test('localized resources reject singleton paths for project and dependency strings', t => {
+  const f = fixture(t);
+  f.change('config/config.json', config => {
+    config.localizedResources = {
+      ExampleStrings: './lib/loc/en-us.js',
+      DependencyStrings: 'node_modules/example/loc/en-us.js'
+    };
+  });
+  const errors = validate(f.root).errors.filter(error => /must use \{locale\}/.test(error));
+  assert.equal(errors.length, 2);
+  assert.ok(errors.some(error => /ExampleStrings/.test(error)));
+  assert.ok(errors.some(error => /DependencyStrings/.test(error)));
+});
+
+test('localized resources require en-us source files, not just another locale', t => {
+  const f = fixture(t);
+  f.write('src/loc/fr-fr.js', 'define([], function () { return {}; });');
+  f.change('config/config.json', config => {
+    config.localizedResources = { ExampleStrings: 'lib/loc/{locale}.js' };
+  });
+  assert.ok(validate(f.root).errors.some(error => /missing its en-us source file: src\/loc\/en-us\.js/.test(error)));
+});
+
+test('locale patterns pass without generated files or installed dependencies', t => {
+  const f = fixture(t);
+  f.write('src/loc/en-us.js', 'define([], function () { return {}; });');
+  f.change('config/config.json', config => {
+    config.localizedResources = {
+      ExampleStrings: './lib/loc/{locale}.js',
+      DependencyStrings: 'node_modules/example/loc/{locale}.js'
+    };
+  });
+  assert.deepEqual(validate(f.root, f.base).errors, []);
+  f.change('config/config.json', config => { config.localizedResources = {}; });
+  assert.deepEqual(validate(f.root).errors, []);
+});
+
+test('invalid localized resource values report validation errors', t => {
+  const f = fixture(t);
+  f.change('config/config.json', config => {
+    config.localizedResources = { ExampleStrings: null };
+  });
+  assert.ok(validate(f.root).errors.some(error => /ExampleStrings must use \{locale\}/.test(error)));
+});
+
 test('known new Graph/modern imports and endpoints fail', t => {
   const f = fixture(t);
   f.write('src/example.ts', "import { graph } from '@pnp/graph'; fetch('https://graph.microsoft.com/v1.0/me');");

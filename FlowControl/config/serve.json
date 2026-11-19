@@ -1,0 +1,17 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx-build/spfx-serve.schema.json",
+  "port": 4321,
+  "https": true,
+  "serveConfigurations": {
+    "default": {
+      "pageUrl": "https://goldentroutfarms.sharepoint.com/_layouts/workbench.aspx"
+    },
+    "navinLab": {
+      "pageUrl": "https://sharepoint.lab.navintechnologies.com/_layouts/workbench.aspx"
+    }
+  },
+  "api": {
+    "port": 5432,
+    "entryPath": "node_modules/@microsoft/sp-webpart-workbench/lib/api/"
+  }
+}

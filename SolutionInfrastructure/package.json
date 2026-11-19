@@ -1,0 +1,39 @@
+{
+  "name": "sps-solution-infrastructure",
+  "version": "1.0.92",
+  "private": true,
+  "engines": {
+    "node": "10.24.1"
+  },
+  "scripts": {
+    "build": "gulp build",
+    "clean": "gulp clean",
+    "test": "node tests/run.js && node tests/solutionInventory.test.js && node tests/powerPlatform.test.js && node tests/powerPlatformRunner.test.js",
+    "lint": "tslint --project tsconfig.json --config tslint.json",
+    "package": "gulp bundle --ship && gulp package-solution --ship"
+  },
+  "dependencies": {
+    "@microsoft/sp-core-library": "1.5.1",
+    "@microsoft/sp-http": "1.5.1",
+    "@microsoft/sp-page-context": "1.5.1",
+    "@microsoft/sp-webpart-base": "1.5.1",
+    "js-sha256": "0.9.0",
+    "jszip": "3.10.1",
+    "react": "15.6.2",
+    "react-dom": "15.6.2"
+  },
+  "devDependencies": {
+    "@xmldom/xmldom": "0.8.15",
+    "@microsoft/sp-build-web": "1.5.1",
+    "@microsoft/sp-module-interfaces": "1.5.1",
+    "@microsoft/sp-tslint-rules": "1.5.1",
+    "@microsoft/sp-webpart-workbench": "1.5.1",
+    "@types/react": "15.0.38",
+    "@types/react-dom": "15.5.6",
+    "@types/webpack-env": "1.13.1",
+    "ajv": "~5.2.2",
+    "gulp": "~3.9.1",
+    "tslint": "5.9.1",
+    "typescript": "2.4.2"
+  }
+}

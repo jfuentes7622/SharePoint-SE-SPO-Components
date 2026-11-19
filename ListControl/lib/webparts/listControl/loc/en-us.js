@@ -331,6 +331,7 @@ define([], function() {
     "RuntimeDeleteConfirm": "Delete the selected item?",
     "RuntimeDeleteSuccess": "Item deleted.",
     "RuntimeDeleteFailed": "Delete failed.",
+    "RuntimeAutomationDeleteFailed": "SharePoint deletion succeeded, but automation failed: {0}",
     "RuntimeSelectRowPrompt": "Select a row to enable Edit, View, and Delete.",
     "RuntimeSelectedMode": "Selected mode: {0}",
     "RuntimeConditionalStyleMatches": "Matched style rules: {0}",

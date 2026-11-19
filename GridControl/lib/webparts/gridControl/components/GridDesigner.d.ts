@@ -1,6 +1,7 @@
 /// <reference types="react" />
 import * as React from 'react';
 import { IGridAdvancedValidationRule } from './GridValidation';
+import { IGeneratedValue } from '../../../../../scripts/generated-values';
 import './GridDesigner.css';
 export interface IGridDesignerProps {
     context: any;
@@ -25,6 +26,7 @@ export interface ISharePointField {
 export interface IGridDesignerField {
     id: string;
     fieldName: string;
+    generatedValue?: IGeneratedValue;
     sharePointType?: string;
     sharePointRequired?: boolean;
     sharePointDescription?: string;
@@ -48,6 +50,9 @@ export interface IGridGroupingConfig {
     showCount: boolean;
 }
 export interface IGridDesignerState {
+    generatedPreviewValues: {
+        [fieldName: string]: string;
+    };
     fields: IGridDesignerField[];
     sharePointFields: ISharePointField[];
     selectedFieldId: string;
@@ -97,6 +102,9 @@ export declare class GridDesigner extends React.Component<IGridDesignerProps, IG
     private renderGroupingSettings();
     private renderColumnsList();
     private renderCanvas();
+    private _generatedFormulaInput;
+    private getGeneratedColumns();
+    private renderGeneratedValue(field);
     private renderFieldEditor();
     render(): JSX.Element;
 }

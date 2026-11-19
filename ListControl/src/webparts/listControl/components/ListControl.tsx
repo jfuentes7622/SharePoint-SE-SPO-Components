@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { SPHttpClient } from '@microsoft/sp-http';
+import { publishOperation } from '../../../../../scripts/control-operation-events';
 import * as strings from 'ListControlWebPartStrings';
 import { DateTime24HourInput } from './DateTime24HourInput';
 import { ILibraryFolder, resolveNowExpression, documentUrl, loadLibraryDocuments, loadAncestorFolders, loadLibraryFolders, loadChildFolders, detectDocumentLibrary, folderLevel, folderDocuments, folderDocumentCount, nearestFolder, defaultLibraryViewId, validateLibraryFilterJson } from './LibraryBrowser';
@@ -815,7 +816,12 @@ export class ListControl extends React.Component<IListControlProps, IListControl
       return;
     }
 
-    if (prevProps.pageSize !== this.props.pageSize || prevProps.filterJson !== this.props.filterJson) {
+    if (prevProps.filterJson !== this.props.filterJson) {
+      this._loadRowsRequestId += 1;
+      this.setState({ currentPage: 0 }, () => this.loadRows());
+      return;
+    }
+    if (prevProps.pageSize !== this.props.pageSize) {
       this.setState({ currentPage: 0 });
     }
     if (prevProps.fetchBatchSize !== this.props.fetchBatchSize || prevProps.isEditMode !== this.props.isEditMode) {
@@ -2184,18 +2190,7 @@ export class ListControl extends React.Component<IListControlProps, IListControl
   }
 
   private getRuntimeFilterFieldNames(): string[] {
-    var conditions: any[] = [];
-    try {
-      var runtimeSources = [String(this.state.runtimeFilterJson || ''), String(this.props.externalFilterJson || '')];
-      for (var sourceIndex = 0; sourceIndex < runtimeSources.length; sourceIndex += 1) {
-        var parsed = JSON.parse(runtimeSources[sourceIndex] || '[]');
-        if (Array.isArray(parsed)) {
-          conditions = conditions.concat(parsed);
-        }
-      }
-    } catch (_parseError) {
-      conditions = [];
-    }
+    var conditions = this.parsePresetFilterConditions();
 
     var fieldNames: string[] = [];
     var seen: { [fieldName: string]: boolean } = {};
@@ -2822,6 +2817,7 @@ export class ListControl extends React.Component<IListControlProps, IListControl
     }
 
     this.logDiagnostic('Deleting item. itemId=' + String(this.state.selectedItemId));
+    var deletedItemId = this.state.selectedItemId;
     this.setState({ deleting: true, error: null });
 
     try {
@@ -2841,10 +2837,21 @@ export class ListControl extends React.Component<IListControlProps, IListControl
         throw new Error(strings.RuntimeDeleteFailed);
       }
 
+      var automationResult = await publishOperation(window, document, {
+        operation: 'delete',
+        itemId: deletedItemId,
+        siteUrl: this.getWebUrl(),
+        listName: this.props.listName,
+        sourceControl: 'ListControl',
+        sourceInstanceId: this.props.context.instanceId
+      });
       this.setState({ selectedItemId: 0, selectedMode: 'view', deleting: false });
       this.props.onSelectionChange(0, 'view');
       this.logDiagnostic('Item deleted successfully. itemId=' + String(this.state.selectedItemId));
       await this.loadRows();
+      if (automationResult.errors.length > 0) {
+        this.setState({ error: strings.RuntimeAutomationDeleteFailed.replace('{0}', automationResult.errors.join(' ')) });
+      }
     } catch (error) {
       var deleteError: any = error as any;
       this.setState({

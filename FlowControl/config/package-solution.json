@@ -1,0 +1,17 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx-build/package-solution.schema.json",
+  "solution": {
+    "name": "SPS Flow Control",
+    "id": "a378dc6e-f550-4eec-ae81-4698cfbe3509",
+    "version": "1.0.0.1",
+    "includeClientSideAssets": true,
+    "skipFeatureDeployment": true,
+    "features": [{
+      "title": "SPS Flow Control Feature",
+      "description": "Activates the SPS Flow Control solution.",
+      "id": "8e793695-c780-4d0b-8742-5c26c3f9bb5b",
+      "version": "1.0.0.1"
+    }]
+  },
+  "paths": { "zippedPackage": "solution/sps-flow-control.sppkg" }
+}

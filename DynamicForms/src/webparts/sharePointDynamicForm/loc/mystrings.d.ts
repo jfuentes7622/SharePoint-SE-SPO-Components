@@ -1,4 +1,13 @@
 declare interface ISharePointDynamicFormWebPartStrings {
+  GeneratedValueTitle: string;
+  GeneratedValueEnable: string;
+  GeneratedValueFormula: string;
+  GeneratedValueInsert: string;
+  GeneratedValueSelect: string;
+  GeneratedValuePreview: string;
+  GeneratedValueSample: string;
+  GeneratedValueReadOnly: string;
+  GeneratedValueHelp: string;
   PropertyPaneDescription: string;
   BasicGroupName: string;
   DescriptionFieldLabel: string;
@@ -186,6 +195,7 @@ declare interface ISharePointDynamicFormWebPartStrings {
   FormInvalidMessageDefault: string;
   FormStepValidationError: string;
   FormSubmitFailedDefault: string;
+  FormAutomationFailed: string;
   FormRedirectFailed: string;
   FormSubmitLabelEdit: string;
   FormSubmitLabelAdd: string;

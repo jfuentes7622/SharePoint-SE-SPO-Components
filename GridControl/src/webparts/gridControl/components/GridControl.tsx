@@ -1,5 +1,7 @@
 import * as React from 'react';
 import { SPHttpClient } from '@microsoft/sp-http';
+import { publishOperation } from '../../../../../scripts/control-operation-events';
+import { compile, evaluate, rulesFromFields, IGeneratedPlan, IGeneratedValue } from '../../../../../scripts/generated-values';
 import * as strings from 'GridControlWebPartStrings';
 import { evaluateGridValidationExpression, IGridAdvancedValidationRule, IGridValidationField } from './GridValidation';
 import { GridRichTextEditor } from './GridRichTextEditor';
@@ -129,6 +131,8 @@ export interface IGridFieldMetadata {
   lookupField: string;
   allowMultiple: boolean;
   richText: boolean;
+  maxLength?: number;
+  defaultValue?: string;
 }
 
 export interface IGridLookupOption {
@@ -144,6 +148,7 @@ export interface IFilterOption {
 interface IGridSchemaField {
   id?: string;
   fieldName: string;
+  generatedValue?: IGeneratedValue;
   sharePointType?: string;
   type: string;
   label?: string;
@@ -277,6 +282,16 @@ export interface IGridControlState {
   attachmentUploadError: string;
   pendingNewAttachments: File[];
   pendingDocumentFile?: File;
+  documentQueue: File[];
+  documentTarget?: IGridDocumentTarget;
+  documentUploadMessage: string;
+}
+
+export interface IGridDocumentTarget {
+  webUrl: string;
+  listName: string;
+  folder: string;
+  schema: string;
 }
 
 export interface IAttachmentInfo {
@@ -729,6 +744,9 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
       attachmentUploadError: '',
       pendingNewAttachments: [],
       pendingDocumentFile: undefined,
+      documentQueue: [],
+      documentTarget: undefined,
+      documentUploadMessage: '',
     };
 
     this._refreshEventHandler = this.handleExternalRefresh.bind(this);
@@ -765,6 +783,7 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
   }
 
   public componentWillUnmount(): void {
+    this._generatedEditRequest += 1;
     this._loadRowsRequestId += 1;
     this._libraryTypeKey = '';
     this._libraryTypePromise = undefined;
@@ -926,7 +945,12 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
       return;
     }
 
-    if (prevProps.pageSize !== this.props.pageSize || prevProps.filterJson !== this.props.filterJson) {
+    if (prevProps.filterJson !== this.props.filterJson) {
+      this._loadRowsRequestId += 1;
+      this.setState({ currentPage: 0 }, () => this.loadRows());
+      return;
+    }
+    if (prevProps.pageSize !== this.props.pageSize) {
       this.setState({ currentPage: 0 });
     }
     if (prevProps.fetchBatchSize !== this.props.fetchBatchSize || prevProps.isEditMode !== this.props.isEditMode) {
@@ -1305,6 +1329,9 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
       editingItemId: -1,
       editingValues: {},
       editingErrors: {},
+      pendingDocumentFile: undefined,
+      documentQueue: [],
+      documentTarget: undefined,
       saving: false,
       selectedMode: 'view'
     });
@@ -2133,7 +2160,7 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
   private async loadGridFieldMetadata(): Promise<{ [fieldName: string]: IGridFieldMetadata }> {
     try {
       var endpoint = this.getWebUrl() + "/_api/web/lists/getByTitle('" + escapeODataText(this.props.listName)
-        + "')/fields?$select=InternalName,Title,TypeAsString,Required,ReadOnlyField,Hidden,Description,Choices,DisplayFormat,LookupList,LookupField,AllowMultipleValues,RichText";
+        + "')/fields?$select=InternalName,Title,TypeAsString,Required,ReadOnlyField,Hidden,Description,Choices,DisplayFormat,LookupList,LookupField,AllowMultipleValues,RichText,MaxLength,DefaultValue";
       var response = await this.getJsonWithFallback(endpoint);
       if (!response.ok) {
         throw new Error('Unable to load field metadata. HTTP ' + String(response.status) + ' ' + String(response.statusText || ''));
@@ -2165,7 +2192,9 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
           lookupList: String(source.LookupList || '').replace(/^\{|\}$/g, ''),
           lookupField: String(source.LookupField || 'Title'),
           allowMultiple: source.AllowMultipleValues === true || String(source.TypeAsString || '').toLowerCase().indexOf('multi') >= 0,
-          richText: source.RichText === true
+          richText: source.RichText === true,
+          maxLength: source.MaxLength,
+          defaultValue: source.DefaultValue
         };
       }
       return metadataByName;
@@ -2717,7 +2746,10 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
       var schemaFields = this.getGridSchemaFields().filter(function(field: IGridSchemaField): boolean { return field.visible !== false; });
       var schemaNames = schemaFields.map(function(field: IGridSchemaField): string { return field.fieldName; });
       if (schemaNames.length) { names = schemaNames; }
-      var supportNames = this.getRuntimeFilterFieldNames().concat(Object.keys(this.state.columnFilters));
+      var metadata = await this.loadGridFieldMetadata();
+      var requiredFields = this.getRequiredDocumentFields(metadata);
+      var supportNames = this.getRuntimeFilterFieldNames().concat(Object.keys(this.state.columnFilters),
+        requiredFields.map(function(field: IListFieldDefinition): string { return field.Name; }));
       var groupingConfig = this.getGridGroupingConfig();
       if (groupingConfig.enabled) {
         [groupingConfig.field1, groupingConfig.field2].forEach(function(fieldName: string): void {
@@ -2745,7 +2777,6 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
           return String(field.RealFieldName || field.Name).toLowerCase() === String(source.InternalName).toLowerCase();
         })) { fields.push({ Name: source.InternalName, RuntimeFilterOnly: true }); }
       });
-      var metadata = await this.loadGridFieldMetadata();
       fields = this.applyFieldTypes(fields, metadata);
       fields.forEach(function(field: IListFieldDefinition): void {
         var source = snapshot.metadata.filter(function(item: any): boolean {
@@ -2769,7 +2800,7 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
         ? await loadAncestorFolders(this.getWebUrl(), snapshot.root, matches, (url) => this.getJsonWithFallback(url))
         : await loadLibraryFolders(this.getWebUrl(), this.props.listName, snapshot.root, matches,
           (url) => this.getJsonWithFallback(url), () => requestId === this._loadRowsRequestId && this.state.hasReadAccess, this.props.fetchBatchSize);
-      var lookupOptions = await this.loadLookupOptionsByField(metadata, fields);
+      var lookupOptions = await this.loadLookupOptionsByField(metadata, fields.concat(requiredFields));
       if (requestId !== this._loadRowsRequestId || !this.state.hasReadAccess) { return; }
       if (this.state.editingItemId >= 0 || this.state.saving || this.state.deleting || this.state.attachmentUploadingItemId > 0) {
         this._libraryRefreshPending = true;
@@ -3371,6 +3402,50 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
     return supportedTypes.indexOf(metadata.typeAsString) >= 0;
   }
 
+  private getRequiredDocumentFields(metadataByName?: { [fieldName: string]: IGridFieldMetadata }): IListFieldDefinition[] {
+    var metadata = metadataByName || this.state.fieldMetadataByName;
+    return Object.keys(metadata).filter((key: string) => {
+      var field = metadata[key];
+      var schema = this.getGridSchemaField(field.internalName);
+      return (field.required || schema && schema.required === true) && !field.readOnly
+        && ['fileleafref', 'fileref', 'filedirref', 'fsobjtype', 'contenttype', 'contenttypeid'].indexOf(key.toLowerCase()) < 0;
+    }).map(function(key: string): IListFieldDefinition {
+      return { Name: metadata[key].internalName, DisplayName: metadata[key].title, TypeAsString: metadata[key].typeAsString };
+    });
+  }
+
+  private getEditingFields(): IListFieldDefinition[] {
+    var fields = this.getDisplayFields();
+    if (this.isDocumentLibrary()) {
+      this.getRequiredDocumentFields().forEach((required: IListFieldDefinition) => {
+        if (!fields.some((field: IListFieldDefinition) => {
+          var metadata = this.getGridFieldMetadata(field);
+          return metadata && metadata.internalName.toLowerCase() === required.Name.toLowerCase();
+        })) { fields.push(required); }
+      });
+    }
+    return fields;
+  }
+
+  private isRequiredValueMissing(value: any): boolean {
+    return value === undefined || value === null || typeof value === 'string' && !value.trim()
+      || Array.isArray(value) && value.length === 0;
+  }
+
+  private getMissingDocumentMetadata(row: any): string[] {
+    if (!this.isDocumentLibrary() || row.libraryFolder || Number(row.FSObjType) === 1) { return []; }
+    return this.getRequiredDocumentFields().filter((field: IListFieldDefinition) => {
+      var metadata = this.state.fieldMetadataByName[field.Name.toLowerCase()];
+      var value = row[field.Name + 'Id'] !== undefined ? row[field.Name + 'Id'] : row[field.Name];
+      if (value && value.results !== undefined) { value = value.results; }
+      if (metadata.typeAsString === 'Lookup' || metadata.typeAsString === 'LookupMulti'
+        || metadata.typeAsString === 'User' || metadata.typeAsString === 'UserMulti') {
+        return this.getLookupIds(value).length === 0;
+      }
+      return this.isRequiredValueMissing(value);
+    }).map((field: IListFieldDefinition) => this.getGridFieldMetadata(field).title);
+  }
+
   private getLookupIds(value: any): string[] {
     var ids: string[] = [];
     var collect = function(candidate: any): void {
@@ -3434,13 +3509,30 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
       ? decodeRichTextHtml(normalizedValue) : normalizedValue;
   }
 
-  private beginRowEdit(row: any): void {
+  private _generatedEditRequest: number = 0;
+
+  private getGeneratedPlan(): IGeneratedPlan {
+    var columns = Object.keys(this.state.fieldMetadataByName).map((key: string) => {
+      var metadata = this.state.fieldMetadataByName[key];
+      return { fieldName: metadata.internalName, type: metadata.typeAsString, readOnly: metadata.readOnly,
+        hidden: metadata.hidden, required: metadata.required, maxLength: metadata.maxLength };
+    });
+    return compile(columns, rulesFromFields(this.getGridSchemaFields()));
+  }
+
+  private getEffectiveEditingValues(): { [fieldName: string]: any } {
+    return Object.assign({}, this.state.editingValues, evaluate(this.getGeneratedPlan(), this.state.editingValues));
+  }
+
+  private async beginRowEdit(row: any): Promise<void> {
     var itemId = this.getRowItemId(row);
     if (itemId <= 0 || this.state.saving || this.isReadOnly()) {
       return;
     }
     var values: { [fieldName: string]: any } = {};
-    var fields = this.getDisplayFields();
+    var editRequest = ++this._generatedEditRequest;
+    var loadRequest = this._loadRowsRequestId;
+    var fields = this.getEditingFields();
     for (var i = 0; i < fields.length; i += 1) {
       var metadata = this.getGridFieldMetadata(fields[i]);
       if (metadata && this.isEditableGridField(fields[i])) {
@@ -3453,6 +3545,33 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
         }
         values[metadata.internalName] = this.normalizeEditingValue(rawValue, metadata);
       }
+    }
+    try {
+      var plan = this.getGeneratedPlan();
+      if (plan.sources.length > 0 || this.isDocumentLibrary()) {
+        var response = await this.getJsonWithFallback(this.getWebUrl() + "/_api/web/lists/getByTitle('"
+          + escapeODataText(this.props.listName) + "')/items(" + itemId + ')?$select='
+          + (this.isDocumentLibrary() ? '*' : plan.sources.join(',')));
+        if (!response.ok) { throw new Error('Generated Value: Source columns could not be loaded. HTTP ' + response.status); }
+        var data = await response.json();
+        var sourceItem = data && data.d ? data.d : data;
+        if (this.isDocumentLibrary()) {
+          fields.forEach((field: IListFieldDefinition) => {
+            var metadata = this.getGridFieldMetadata(field);
+            if (metadata) {
+              var raw = sourceItem[metadata.internalName + 'Id'] !== undefined
+                ? sourceItem[metadata.internalName + 'Id'] : sourceItem[metadata.internalName];
+              values[metadata.internalName] = this.normalizeEditingValue(raw, metadata);
+            }
+          });
+        }
+        plan.sources.forEach(function(name: string) { values[name] = sourceItem[name]; });
+      }
+      if (editRequest !== this._generatedEditRequest || loadRequest !== this._loadRowsRequestId || this.isReadOnly()) { return; }
+    } catch (error) {
+      console.error('[GridControl] Generated Value source loading failed:', error);
+      if (editRequest === this._generatedEditRequest) { this.setState({ error: error.message }); }
+      return;
     }
     this.setState({
       selectedItemId: itemId,
@@ -3467,24 +3586,47 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
     this.props.onSelectionChange(itemId, 'edit');
   }
 
-  private beginNewRow(documentFile?: File): void {
+  private beginNewRow(documentFile?: File, remainingFiles: File[] = [], target?: IGridDocumentTarget): void {
     if (this.state.saving || this.isReadOnly()) {
       return;
     }
     var values: { [fieldName: string]: any } = {};
-    var fields = this.getDisplayFields();
+    this._generatedEditRequest += 1;
+    var fields = this.getEditingFields();
     for (var i = 0; i < fields.length; i += 1) {
       var metadata = this.getGridFieldMetadata(fields[i]);
-      if (metadata && this.isEditableGridField(fields[i])) {
+      if (metadata && (this.isEditableGridField(fields[i]) || this.isDocumentLibrary() && metadata.required)) {
         var schemaField = this.getGridSchemaField(metadata.internalName);
-        values[metadata.internalName] = schemaField && schemaField.defaultValue !== undefined
-          ? schemaField.defaultValue
-          : metadata.typeAsString === 'Boolean' ? false
-            : metadata.typeAsString === 'MultiChoice' ? [] : '';
+        var initial = schemaField && schemaField.defaultValue !== undefined ? schemaField.defaultValue
+          : this.isDocumentLibrary() && metadata.defaultValue !== undefined ? metadata.defaultValue
+            : metadata.typeAsString === 'Boolean' ? false : metadata.typeAsString === 'MultiChoice' ? [] : '';
+        if (this.isDocumentLibrary() && typeof initial === 'string' && /^\[.*\]$/.test(initial)) { initial = ''; }
+        if (this.isDocumentLibrary() && metadata.typeAsString === 'Boolean' && initial === '1') { initial = true; }
+        if (this.isDocumentLibrary() && metadata.typeAsString === 'MultiChoice' && typeof initial === 'string') {
+          initial = initial.split(';#').filter(function(choice: string): boolean { return !!choice; });
+        }
+        values[metadata.internalName] = this.isDocumentLibrary() ? this.normalizeEditingValue(initial, metadata) : initial;
         if (this.state.runtimeDefaultField && metadata.internalName.toLowerCase() === this.state.runtimeDefaultField.toLowerCase()) {
           values[metadata.internalName] = this.normalizeEditingValue(this.state.runtimeDefaultValue, metadata);
         }
       }
+    }
+    try {
+      this.getGeneratedPlan().sources.forEach((name: string) => {
+        var sourceMetadata = this.state.fieldMetadataByName[name.toLowerCase()];
+        var sourceField = this.getGridSchemaField(name);
+        if (values[name] === undefined) {
+          var defaultValue = sourceField && sourceField.defaultValue !== undefined ? sourceField.defaultValue : sourceMetadata.defaultValue;
+          if (defaultValue && /^\[.*\]$/.test(String(defaultValue))) {
+            throw new Error('Generated Value: The dynamic default for ' + name + ' cannot be resolved. Add an explicit source value.');
+          }
+          values[name] = defaultValue === undefined || defaultValue === null ? '' : defaultValue;
+        }
+      });
+    } catch (error) {
+      console.error('[GridControl] Generated Value initialization failed:', error);
+      this.setState({ error: error.message });
+      return;
     }
     this.setState({
       selectedItemId: 0,
@@ -3494,18 +3636,24 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
       editingErrors: {},
       pendingNewAttachments: [],
       pendingDocumentFile: documentFile,
+      documentQueue: remainingFiles,
+      documentTarget: target,
       error: null
     });
     this.props.onSelectionChange(0, 'new');
   }
 
   private cancelRowEdit(): void {
+    if (this.state.saving) { return; }
+    this._generatedEditRequest += 1;
     this.setState({
       editingItemId: -1,
       editingValues: {},
       editingErrors: {},
       pendingNewAttachments: [],
       pendingDocumentFile: undefined,
+      documentQueue: [],
+      documentTarget: undefined,
       saving: false,
       selectedMode: 'view'
     });
@@ -3522,24 +3670,43 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
 
   private validateEditingValues(): { [fieldName: string]: string } {
     var errors: { [fieldName: string]: string } = {};
-    var fields = this.getDisplayFields();
+    var fields = this.getEditingFields();
     var schemaFields = this.getGridSchemaFields();
+    var values: { [fieldName: string]: any };
+    try {
+      values = this.getEffectiveEditingValues();
+    } catch (error) {
+      console.error('[GridControl] Generated Value validation failed:', error);
+      return { '__form': error.message };
+    }
+    schemaFields.forEach(function(field: IGridSchemaField) {
+      if (field.generatedValue && !fields.some(function(display: IListFieldDefinition) {
+        return String(display.RealFieldName || display.Name).toLowerCase() === field.fieldName.toLowerCase();
+      })) { fields.push({ Name: field.fieldName }); }
+    });
     var validationFields: IGridValidationField[] = [];
     var validationValues: { [fieldId: string]: any } = {};
     for (var schemaIndex = 0; schemaIndex < schemaFields.length; schemaIndex += 1) {
       var validationField = schemaFields[schemaIndex];
       var validationFieldId = validationField.id || validationField.fieldName;
       validationFields.push({ id: validationFieldId, fieldName: validationField.fieldName, label: validationField.label });
-      validationValues[validationFieldId] = this.state.editingValues[validationField.fieldName];
+      var canonicalField = this.state.fieldMetadataByName[validationField.fieldName.toLowerCase()];
+      validationValues[validationFieldId] = values[canonicalField ? canonicalField.internalName : validationField.fieldName];
     }
     for (var i = 0; i < fields.length; i += 1) {
       var metadata = this.getGridFieldMetadata(fields[i]);
-      if (!metadata || !this.isEditableGridField(fields[i])) {
+      var generatedField = metadata && this.getGridSchemaField(metadata.internalName);
+      if (!metadata) { continue; }
+      var value = values[metadata.internalName];
+      var isEmpty = this.isRequiredValueMissing(value);
+      if (this.isDocumentLibrary() && metadata.required && isEmpty && !this.isEditableGridField(fields[i])
+        && !(generatedField && generatedField.generatedValue)) {
+        errors[metadata.internalName] = formatString(strings.RuntimeDocumentRequiredUnsupported, metadata.title);
         continue;
       }
-      var value = this.state.editingValues[metadata.internalName];
-      var isEmpty = value === undefined || value === null || value === ''
-        || (Array.isArray(value) && value.length === 0);
+      if (!this.isEditableGridField(fields[i]) && !(generatedField && generatedField.generatedValue)) {
+        continue;
+      }
       var schemaField = this.getGridSchemaField(metadata.internalName);
       if (metadata.required && isEmpty) {
         errors[metadata.internalName] = schemaField && schemaField.requiredMessage
@@ -3618,12 +3785,18 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
           ? 'Validation rule error: ' + advancedError.message : strings.RuntimeFieldInvalid;
       }
     }
+    schemaFields.forEach((hiddenField: IGridSchemaField) => {
+      var metadata = this.state.fieldMetadataByName[hiddenField.fieldName.toLowerCase()];
+      if (hiddenField.generatedValue && hiddenField.visible === false && metadata && errors[metadata.internalName]) {
+        errors['__form'] = (errors['__form'] ? errors['__form'] + ' ' : '') + metadata.title + ': ' + errors[metadata.internalName];
+      }
+    });
     return errors;
   }
 
   private buildEditingPayload(): any {
     var payload: any = {};
-    var fields = this.getDisplayFields();
+    var fields = this.getEditingFields();
     for (var i = 0; i < fields.length; i += 1) {
       var metadata = this.getGridFieldMetadata(fields[i]);
       if (!metadata || !this.isEditableGridField(fields[i])) {
@@ -3657,7 +3830,14 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
         payload[metadata.internalName] = value === undefined || value === null ? '' : value;
       }
     }
-    return payload;
+    var plan = this.getGeneratedPlan();
+    if (this.state.editingItemId === 0) {
+      plan.sources.forEach((name: string) => {
+        var metadata = this.state.fieldMetadataByName[name.toLowerCase()];
+        if (!metadata.readOnly && !metadata.hidden) { payload[name] = this.state.editingValues[name]; }
+      });
+    }
+    return Object.assign(payload, evaluate(plan, this.state.editingValues));
   }
 
   private buildVerboseEditingPayload(payload: any, entityTypeName: string): any {
@@ -3670,7 +3850,7 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
         verbosePayload[payloadKey] = payload[payloadKey];
       }
     }
-    var fields = this.getDisplayFields();
+    var fields = this.getEditingFields();
     for (var fieldIndex = 0; fieldIndex < fields.length; fieldIndex += 1) {
       var metadata = this.getGridFieldMetadata(fields[fieldIndex]);
       if (!metadata) { continue; }
@@ -3695,11 +3875,14 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
   }
 
   private async saveEditingRow(): Promise<void> {
+    if (this.state.saving) { return; }
     if (this.isReadOnly()) {
       this.cancelRuntimeEdit();
       return;
     }
     var validationErrors = this.validateEditingValues();
+    var targetError = this.documentTargetError();
+    if (targetError) { validationErrors['__form'] = targetError; }
     if (this.state.editingItemId === 0 && this.isDocumentLibrary() && !this.state.pendingDocumentFile) {
       validationErrors['__form'] = strings.RuntimeDocumentRequired;
     }
@@ -3707,7 +3890,11 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
       this.setState({ editingErrors: validationErrors });
       return;
     }
+    if (this.state.editingItemId < 0) { return; }
 
+    var queuedFiles = this.state.documentQueue.slice();
+    var documentTarget = this.state.documentTarget;
+    var documentName = this.state.pendingDocumentFile && this.state.pendingDocumentFile.name;
     this.setState({ saving: true, error: null });
     try {
       var listUrl = this.getWebUrl() + "/_api/web/lists/getByTitle('" + escapeODataText(this.props.listName) + "')/items";
@@ -3776,12 +3963,34 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
           ? await this.uploadAttachmentFiles(createdItemId, pendingAttachments)
           : pendingAttachments.map(function(file: File): string { return file.name; });
       }
+      var savedOperationItemId = this.state.editingItemId > 0 ? this.state.editingItemId : createdItemId;
+      var automationErrors: string[] = [];
+      if (failedAttachmentNames.length === 0) {
+        if (savedOperationItemId > 0) {
+          var automationResult = await publishOperation(window, document, {
+            operation: this.state.editingItemId > 0 ? 'update' : 'add',
+            itemId: savedOperationItemId,
+            siteUrl: this.getWebUrl(),
+            listName: this.props.listName,
+            sourceControl: 'GridControl',
+            sourceInstanceId: this.props.context.instanceId,
+            values: payload
+          });
+          automationErrors = automationResult.errors;
+        } else {
+          automationErrors.push(strings.RuntimeAutomationItemIdMissing);
+          console.error('[GridControl] ' + strings.RuntimeAutomationItemIdMissing);
+        }
+      }
       this.setState({
         editingItemId: -1,
         editingValues: {},
         editingErrors: {},
         pendingNewAttachments: [],
         pendingDocumentFile: undefined,
+        documentQueue: [],
+        documentTarget: undefined,
+        documentUploadMessage: documentName ? formatString(strings.RuntimeDocumentUploaded, documentName) : '',
         saving: false,
         selectedMode: 'view',
         deleteMessage: this.isLibraryBrowsing() ? strings.RuntimeLibrarySavedOutsideFilter : this.state.deleteMessage,
@@ -3790,6 +3999,17 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
           : ''
       });
       await this.loadRows();
+      if (queuedFiles.length > 0) {
+        if (documentTarget && documentTarget.webUrl === this.getWebUrl() && documentTarget.listName === this.props.listName
+          && documentTarget.schema === (this.props.gridSchemaJson || '')) {
+          this.beginNewRow(queuedFiles[0], queuedFiles.slice(1), documentTarget);
+        } else {
+          this.setState({ error: strings.RuntimeDocumentTargetChanged });
+        }
+      }
+      if (automationErrors.length > 0) {
+        this.setState({ error: strings.RuntimeAutomationSaveFailed.replace('{0}', automationErrors.join(' ')) });
+      }
     } catch (error) {
       var saveError: any = error as any;
       this.setState({
@@ -3841,7 +4061,11 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
   }
 
   private async uploadDocumentFile(file: File): Promise<{ itemId: number; serverRelativeUrl: string }> {
-    var rootFolderUrl = this.isLibraryBrowsing() && this.state.libraryFolder
+    if (!this.isDocumentLibrary()) { throw new Error(strings.RuntimeDocumentDropLibraryOnly); }
+    var targetError = this.documentTargetError();
+    if (targetError) { throw new Error(targetError); }
+    var rootFolderUrl = this.state.documentTarget ? this.state.documentTarget.folder
+      : this.isLibraryBrowsing() && this.state.libraryFolder
       ? this.state.libraryFolder : await this.loadDocumentLibraryRootFolder();
     var serverRelativeUrl = rootFolderUrl + '/' + file.name;
     var endpoint = this.getWebUrl() + "/_api/web/GetFolderByServerRelativeUrl('" + encodeURIComponent(escapeODataText(rootFolderUrl))
@@ -3943,6 +4167,17 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
 
   private renderEditingControl(field: IListFieldDefinition): JSX.Element | null {
     var metadata = this.getGridFieldMetadata(field);
+    if (metadata && this.getGridSchemaField(metadata.internalName) && this.getGridSchemaField(metadata.internalName).generatedValue) {
+      try {
+        var generated = this.getEffectiveEditingValues();
+        return <div className="gc-cell-editor">
+          <input type="text" readOnly={true} aria-label={metadata.title} title={strings.GeneratedValueReadOnly} value={generated[metadata.internalName]} />
+          {this.state.editingErrors[metadata.internalName] && <div className="gc-field-error">{this.state.editingErrors[metadata.internalName]}</div>}
+        </div>;
+      } catch (error) {
+        return <div className="gc-field-error" role="alert">{error.message}</div>;
+      }
+    }
     if (!metadata || !this.isEditableGridField(field)) {
       return null;
     }
@@ -4033,7 +4268,7 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
     }
     return (
       <div className={joinClassNames(['gc-cell-editor', error ? 'gc-cell-editor-error' : ''])}>
-        {control}
+        {React.cloneElement(control, { 'aria-label': metadata.title, 'aria-required': metadata.required || undefined, 'aria-invalid': !!error })}
         {error && <div className="gc-field-error">{error}</div>}
       </div>
     );
@@ -4280,22 +4515,114 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
   }
 
   private openDocumentPicker(): void {
-    if (this.isReadOnly() || !this._documentInputEl) { return; }
+    if (this.isReadOnly() || this.state.saving || !this.isDocumentLibrary() || !this._documentInputEl
+      || this.state.editingItemId > 0) { return; }
     this._documentInputEl.value = '';
     this._documentInputEl.click();
   }
 
   private handleDocumentInputChange(event: React.ChangeEvent<HTMLInputElement>): void {
-    var file = event.currentTarget.files && event.currentTarget.files.length > 0
-      ? event.currentTarget.files[0] : undefined;
-    if (!file) { return; }
+    if (!this.isDocumentLibrary() || this.isReadOnly() || this.state.saving) { return; }
+    var files: File[] = [];
+    for (var index = 0; event.currentTarget.files && index < event.currentTarget.files.length; index += 1) {
+      files.push(event.currentTarget.files[index]);
+    }
+    if (!files.length) { return; }
     if (this.state.editingItemId === 0) {
+      if (files.length !== 1) { this.setState({ documentUploadMessage: strings.RuntimeDocumentChangeOne }); return; }
       var editingErrors = Object.assign({}, this.state.editingErrors);
       delete editingErrors['__form'];
-      this.setState({ pendingDocumentFile: file, editingErrors: editingErrors });
+      this.setState({ pendingDocumentFile: files[0], editingErrors: editingErrors });
     } else {
-      this.beginNewRow(file);
+      this.stageDocumentFiles(files);
     }
+  }
+
+  private documentTargetError(): string {
+    var target = this.state.documentTarget;
+    return target && (target.webUrl !== this.getWebUrl() || target.listName !== this.props.listName
+      || target.schema !== (this.props.gridSchemaJson || '') || !this.isDocumentLibrary()
+      || !this.state.libraryRoot || target.folder !== this.state.libraryRoot
+      && target.folder.indexOf(this.state.libraryRoot + '/') !== 0) ? strings.RuntimeDocumentTargetChanged : '';
+  }
+
+  private stageDocumentFiles(files: File[]): void {
+    if (!this.isDocumentLibrary() || this.isReadOnly() || !this.props.showAdd) {
+      this.setState({ documentUploadMessage: strings.RuntimeDocumentDropLibraryOnly }); return;
+    }
+    if (this.state.loading || this.state.saving || this.state.deleting || this.state.editingItemId >= 0
+      || !this.state.libraryRoot || this.state.libraryError || this._libraryLoading) {
+      this.setState({ documentUploadMessage: strings.RuntimeLibraryFinishEditing }); return;
+    }
+    if (!files.length) { this.setState({ documentUploadMessage: strings.RuntimeDocumentFilesOnly }); return; }
+    var target: IGridDocumentTarget = { webUrl: this.getWebUrl(), listName: this.props.listName,
+      folder: this.state.libraryFolder || this.state.libraryRoot, schema: this.props.gridSchemaJson || '' };
+    this.setState({ documentUploadMessage: '' });
+    this.beginNewRow(files[0], files.slice(1), target);
+  }
+
+  private isFileDrag(event: React.DragEvent<HTMLDivElement>): boolean {
+    var types = event.dataTransfer && event.dataTransfer.types;
+    for (var index = 0; types && index < types.length; index += 1) {
+      if (types[index] === 'Files') { return true; }
+    }
+    return false;
+  }
+
+  private handleDocumentDrop(event: React.DragEvent<HTMLDivElement>): void {
+    event.preventDefault();
+    event.stopPropagation();
+    var files: File[] = [];
+    var items = event.dataTransfer.items;
+    for (var index = 0; items && index < items.length; index += 1) {
+      var item: DataTransferItem & { webkitGetAsEntry?: () => { isDirectory: boolean } } = items[index];
+      var entry = item.webkitGetAsEntry && item.webkitGetAsEntry();
+      if (entry && entry.isDirectory) {
+        this.setState({ documentUploadMessage: strings.RuntimeDocumentFilesOnly }); return;
+      }
+    }
+    for (var fileIndex = 0; event.dataTransfer.files && fileIndex < event.dataTransfer.files.length; fileIndex += 1) {
+      files.push(event.dataTransfer.files[fileIndex]);
+    }
+    this.stageDocumentFiles(files);
+  }
+
+  private renderRequiredMarker(field: IListFieldDefinition): JSX.Element | null {
+    var metadata = this.getGridFieldMetadata(field);
+    return metadata && metadata.required ? <span className="gc-required-marker">
+      <span aria-hidden="true"> *</span><span className="gc-visually-hidden"> {strings.RuntimeRequired}</span>
+    </span> : null;
+  }
+
+  private renderDocumentMetadataReview(): JSX.Element | null {
+    if (!this.isDocumentLibrary() || this.state.editingItemId < 0) { return null; }
+    var displayed = this.getDisplayFields();
+    var extras = this.getEditingFields().filter((field: IListFieldDefinition) => !displayed.some((column: IListFieldDefinition) => {
+      var metadata = this.getGridFieldMetadata(column);
+      return metadata && metadata.internalName.toLowerCase() === field.Name.toLowerCase();
+    }));
+    return <fieldset className="gc-document-review" disabled={this.state.saving}>
+      <legend>{strings.RuntimeDocumentMetadataReview}</legend>
+      {this.state.documentTarget && <div>
+        <strong>{this.state.pendingDocumentFile && this.state.pendingDocumentFile.name}</strong>
+        <div>{formatString(strings.RuntimeDocumentDestination, this.state.documentTarget.folder)}</div>
+        <div>{formatString(strings.RuntimeDocumentQueue, this.state.documentQueue.length)}</div>
+      </div>}
+      <p>{strings.RuntimeDocumentRequiredHelp}</p>
+      {extras.map((field: IListFieldDefinition) => {
+        var metadata = this.getGridFieldMetadata(field);
+        var editor = this.renderEditingControl(field);
+        var error = this.state.editingErrors[metadata.internalName];
+        return <div key={field.Name} className="gc-document-required-field" role="group" aria-label={metadata.title}>
+          <strong>{metadata.title}{this.renderRequiredMarker(field)}</strong>
+          {editor || <div>{error
+            ? <span className="gc-field-error" role="alert">{error}</span>
+            : this.isRequiredValueMissing(this.state.editingValues[metadata.internalName])
+              ? formatString(strings.RuntimeDocumentRequiredUnsupported, metadata.title)
+              : this.stringifyCellValue(this.state.editingValues[metadata.internalName])}</div>}
+        </div>;
+      })}
+    </fieldset>;
   }
 
   private openAttachmentPicker(row: any): void {
@@ -4437,6 +4764,7 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
 
     try {
       var failedItemIds: number[] = [];
+      var deletedItemIds: number[] = [];
       for (var itemIndex = 0; itemIndex < itemIds.length; itemIndex += 1) {
         var itemId = itemIds[itemIndex];
         var endpoint = this.getWebUrl() + "/_api/web/lists/getByTitle('" + escapeODataText(this.props.listName) + "')/items(" + itemId + ")";
@@ -4453,12 +4781,26 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
           );
           if (!response.ok) {
             failedItemIds.push(itemId);
+          } else {
+            deletedItemIds.push(itemId);
           }
         } catch (_itemDeleteError) {
           failedItemIds.push(itemId);
         }
       }
 
+      var deleteAutomationErrors: string[] = [];
+      for (var deletedIndex = 0; deletedIndex < deletedItemIds.length; deletedIndex += 1) {
+        var deleteAutomationResult = await publishOperation(window, document, {
+          operation: 'delete',
+          itemId: deletedItemIds[deletedIndex],
+          siteUrl: this.getWebUrl(),
+          listName: this.props.listName,
+          sourceControl: 'GridControl',
+          sourceInstanceId: this.props.context.instanceId
+        });
+        deleteAutomationErrors = deleteAutomationErrors.concat(deleteAutomationResult.errors);
+      }
       var remainingSelectedItemId = failedItemIds.indexOf(this.state.selectedItemId) >= 0 ? this.state.selectedItemId : 0;
       this.setState({
         selectedItemId: remainingSelectedItemId,
@@ -4471,6 +4813,9 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
       await this.loadRows();
       if (failedItemIds.length > 0) {
         this.setState({ deleteMessage: formatString(strings.RuntimeDeleteFailedCount, failedItemIds.length) });
+      }
+      if (deleteAutomationErrors.length > 0) {
+        this.setState({ error: strings.RuntimeAutomationDeleteFailed.replace('{0}', deleteAutomationErrors.join(' ')) });
       }
     } catch (error) {
       var deleteError: any = error as any;
@@ -5128,18 +5473,7 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
   }
 
   private getRuntimeFilterFieldNames(): string[] {
-    var conditions: any[] = [];
-    try {
-      var runtimeSources = [String(this.state.runtimeFilterJson || ''), String(this.props.externalFilterJson || '')];
-      for (var sourceIndex = 0; sourceIndex < runtimeSources.length; sourceIndex += 1) {
-        var parsed = JSON.parse(runtimeSources[sourceIndex] || '[]');
-        if (Array.isArray(parsed)) {
-          conditions = conditions.concat(parsed);
-        }
-      }
-    } catch (_parseError) {
-      conditions = [];
-    }
+    var conditions = this.parsePresetFilterConditions();
     var fieldNames: string[] = [];
     var seen: { [fieldName: string]: boolean } = {};
     for (var i = 0; i < conditions.length; i += 1) {
@@ -5692,7 +6026,7 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
           </td>
         )}
         {showRowActions && this.props.actionButtonsPosition === 'beginning' && this.renderRowActionCell(row, isEditingRow, isReadOnly)}
-        {displayFields.map((field) => {
+        {displayFields.map((field, fieldIndex) => {
           var markup = this.getCellMarkup(row, field);
           var isAttachmentField = String(field.TypeAsString || '') === 'Attachments';
           var attachmentCount = isAttachmentField ? this.getAttachmentCountForRow(row, this.getRowFieldValue(row, field)) : 0;
@@ -5708,6 +6042,8 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
           );
           return (
             <td key={field.Name} style={mergedCellStyle} title={(this.getGridFieldMetadata(field) || {} as IGridFieldMetadata).description || ''}>
+              {fieldIndex === 0 && this.getMissingDocumentMetadata(row).length > 0 && <span className="gc-metadata-incomplete"
+                title={this.getMissingDocumentMetadata(row).join(', ')} role="status">{strings.RuntimeDocumentMetadataIncomplete}</span>}
               {isAttachmentField ? (
                 <button type="button" className="gc-attachment-count" disabled={attachmentCount <= 0} title={strings.RuntimeAttachmentsView} aria-label={strings.RuntimeAttachmentsView} onClick={(ev) => {
                   ev.stopPropagation();
@@ -5912,8 +6248,31 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
     };
 
     return (
-      <div className="lc-root gc-root" style={containerStyle}>
+      <div className="lc-root gc-root" style={containerStyle}
+        onDragOver={(event) => { if (this.isFileDrag(event)) { event.preventDefault(); event.dataTransfer.dropEffect = 'none'; } }}
+        onDrop={(event) => {
+          if (this.isFileDrag(event)) {
+            event.preventDefault();
+            this.setState({ documentUploadMessage: this.isDocumentLibrary()
+              ? strings.RuntimeDocumentUseDropArea : strings.RuntimeDocumentDropLibraryOnly });
+          }
+        }}>
         {this.renderLibraryNavigation()}
+        {this.isDocumentLibrary() && this.props.showAdd && !isReadOnly && <div className="gc-document-drop"
+          role="group" aria-label={strings.RuntimeDocumentDrop}
+          aria-disabled={isEditingRow || this.state.saving || this.state.loading || !this.state.libraryRoot}
+          onDragOver={(event) => {
+            if (this.isFileDrag(event)) {
+              event.preventDefault(); event.stopPropagation();
+              event.dataTransfer.dropEffect = isEditingRow || this.state.saving || this.state.loading ? 'none' : 'copy';
+            }
+          }} onDrop={(event) => this.handleDocumentDrop(event)}>
+          <strong>{strings.RuntimeDocumentDrop}</strong>
+          <div>{formatString(strings.RuntimeDocumentDestination, this.state.libraryFolder || this.state.libraryRoot)}</div>
+          <div>{strings.RuntimeDocumentDropHelp}</div>
+        </div>}
+        {!!this.state.documentUploadMessage && <div role="status" className="lc-status">{this.state.documentUploadMessage}</div>}
+        {this.renderDocumentMetadataReview()}
         {!!this.state.libraryNotice && <div role="status" className="lc-status">{this.state.libraryNotice}</div>}
         {!!this.state.libraryError && <div role="alert" className="lc-navigation-error">{this.state.libraryError}</div>}
         <div className="lc-toolbar">
@@ -5979,12 +6338,12 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
         {this.state.loading && <div>{strings.RuntimeLoading}</div>}
         {!!this.state.deleteMessage && <div className="gc-delete-message">{this.state.deleteMessage}</div>}
         {!!this.state.attachmentUploadError && <div className="gc-delete-message">{this.state.attachmentUploadError}</div>}
-        {!!this.state.error && <div>{this.state.error}</div>}
+        {!!this.state.error && <div role="alert">{this.state.error}</div>}
         {!this.state.loading && !this.state.error && (!this.state.libraryError || !!this.state.libraryRoot) && processedRows.length === 0 && !isEditingRow && (
           <div>{hasActiveFilters ? strings.RuntimeNoItemsAfterFilter : strings.RuntimeNoItems}</div>
         )}
 
-        {!this.state.loading && !this.state.error && (processedRows.length > 0 || hasActiveFilters || isEditingRow) && (
+        {!this.state.loading && (!this.state.error || isEditingRow) && (processedRows.length > 0 || hasActiveFilters || isEditingRow) && (
           <div className="lc-table-container">
             <div className="lc-sticky-header-viewport" ref={this._setStickyHeaderViewportRef}></div>
             <div className="lc-table-wrap" ref={this._setTableWrapRef}>
@@ -6048,7 +6407,7 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
                             }}
                             title={strings.RuntimeSortToggle}
                           >
-                            {field.DisplayName || field.Name || strings.ColumnIdFallback}{sortIndicator}
+                            {field.DisplayName || field.Name || strings.ColumnIdFallback}{this.renderRequiredMarker(field)}{sortIndicator}
                           </button>
                           <div className="lc-header-actions">
                             <button
@@ -6207,7 +6566,7 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
           </div>
         )}
         <input ref={this.setAttachmentInputRef} className="gc-visually-hidden" type="file" multiple={true} tabIndex={-1} aria-hidden="true" onChange={(ev) => this.handleAttachmentInputChange(ev)} />
-        <input ref={this.setDocumentInputRef} className="gc-visually-hidden" type="file" tabIndex={-1} aria-hidden="true" onChange={(ev) => this.handleDocumentInputChange(ev)} />
+        <input ref={this.setDocumentInputRef} className="gc-visually-hidden" type="file" multiple={this.state.editingItemId !== 0} tabIndex={-1} aria-hidden="true" onChange={(ev) => this.handleDocumentInputChange(ev)} />
         {this.renderAttachmentDialog()}
       </div>
     );

@@ -31,6 +31,8 @@ async function run(project) {
       XMLSerializer: function() { this.serializeToString = loadLibraryBrowser.serializeXml; },
       console: { log() {}, error(...args) { errors.push(args); } },
       require(name) {
+        if (name.endsWith('/generated-values')) { return require('../scripts/generated-values'); }
+        if (name.endsWith('/control-operation-events')) { return require('../scripts/control-operation-events'); }
         if (name === 'react') { return React; }
         if (name === './LibraryBrowser') { return library; }
         if (name === project + 'WebPartStrings') { return strings; }

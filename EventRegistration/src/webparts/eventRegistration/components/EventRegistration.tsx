@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { ItemOperation, IOperationResult, publishOperation } from '../../../../../scripts/control-operation-events';
 import styles from './EventRegistration.module.scss';
 import { IEventRegistrationProps } from './IEventRegistrationProps';
 import {
@@ -13,6 +14,7 @@ import {
 } from '../models';
 import EventRegistrationService from '../services/EventRegistrationService';
 import { getDisplayMode, getRegistrationPageUrl } from '../helpers/displayMode';
+import { listTitle } from '../services/schema';
 
 export interface IEventRegistrationState {
   loading: boolean;
@@ -660,8 +662,13 @@ export default class EventRegistration extends React.Component<IEventRegistratio
         selectedAttendeeIds: [],
         message: 'Registration ' + result.registration.ERConfirmationNumber + ' is ' + result.status + '.'
       });
-      this.redirectIfRequested(result);
-      return this.reload();
+      return this.publishCompletedOperation('add', 'registrations', result.registration.Id, 'register', result.registration)
+        .then((automation: IOperationResult): Promise<void> => {
+          if (automation.errors.length === 0) {
+            this.redirectIfRequested(result);
+          }
+          return this.reload().then((): void => this.showAutomationErrors(automation));
+        });
     }).catch((error: any): void => {
       this.setState({ loading: false, error: this.errorMessage(error) });
     });
@@ -679,11 +686,15 @@ export default class EventRegistration extends React.Component<IEventRegistratio
         confirmation: registration.ERConfirmationNumber
       });
       this.setState({ message: 'Registration ' + registration.ERConfirmationNumber + ' was cancelled.' });
-      return this.reload();
+      return this.publishCompletedOperation('update', 'registrations', registration.Id, 'cancel',
+        { ...registration, ERStatus: 'cancelled' })
+        .then((automation: IOperationResult): Promise<void> =>
+          this.reload().then((): void => this.showAutomationErrors(automation)));
     }).catch((error: any): void => this.setState({ loading: false, error: this.errorMessage(error) }));
   }
 
   private saveEvent(): void {
+    var operation: ItemOperation = this.state.draft.id > 0 ? 'update' : 'add';
     this.setState({ loading: true, error: '', message: '' });
     this.service.saveEvent(this.state.draft).then((event: IEventItem): Promise<any> => {
       return this.service.generateSessionsForEvent(event, this.state.draft).then((summary: any): any => {
@@ -695,7 +706,9 @@ export default class EventRegistration extends React.Component<IEventRegistratio
         message: 'Saved ' + result.event.Title + '. Created ' + String(result.summary.created)
           + ' sessions; ' + String(result.summary.existing) + ' deterministic occurrences already existed.'
       });
-      return this.reload();
+      return this.publishCompletedOperation(operation, 'events', result.event.Id, 'saveEvent', result.event)
+        .then((automation: IOperationResult): Promise<void> =>
+          this.reload().then((): void => this.showAutomationErrors(automation)));
     }).catch((error: any): void => this.setState({ loading: false, error: this.errorMessage(error) }));
   }
 
@@ -707,8 +720,26 @@ export default class EventRegistration extends React.Component<IEventRegistratio
     this.setState({ loading: true, error: '', message: '' });
     this.service.updateSessionCapacity(session, capacity, waitlist).then((): Promise<void> => {
       this.setState({ message: 'Capacity updated for ' + session.Title + '.' });
-      return this.reload();
+      return this.publishCompletedOperation('update', 'sessions', session.Id, 'saveCapacity', {
+        ERCapacity: capacity, ERWaitlistCapacity: waitlist
+      }).then((automation: IOperationResult): Promise<void> =>
+        this.reload().then((): void => this.showAutomationErrors(automation)));
     }).catch((error: any): void => this.setState({ loading: false, error: this.errorMessage(error) }));
+  }
+
+  private publishCompletedOperation(operation: ItemOperation, key: string, itemId: number,
+    action: string, values: any): Promise<IOperationResult> {
+    return publishOperation(window, document, {
+      operation: operation, itemId: itemId, action: action, values: values,
+      siteUrl: this.props.webUrl, listName: listTitle(this.props.listPrefix, key),
+      sourceControl: 'EventRegistration', sourceInstanceId: this.props.instanceId
+    });
+  }
+
+  private showAutomationErrors(result: IOperationResult): void {
+    if (result.errors.length > 0) {
+      this.setState({ error: 'SharePoint operation succeeded, but automation failed: ' + result.errors.join(' ') });
+    }
   }
 
   private editEvent(event: IEventItem): void {

@@ -6,6 +6,7 @@ import { ConditionalFieldRule, FormField, FormSchema, FormStep, SPFieldInfo, SPF
 import * as strings from 'SharePointDynamicFormWebPartStrings';
 import { RichTextEditor } from './RichTextEditor';
 import { DateTime24HourInput } from './DateTime24HourInput';
+import { compile, evaluate, rulesFromFields, insertField } from '../../../../../scripts/generated-values';
 
 type SPFxContext = any;
 
@@ -20,6 +21,7 @@ export interface FormDesignerProps {
 }
 
 interface FormDesignerState {
+  generatedPreviewValues: { [fieldName: string]: string };
   spFields: SPFieldInfo[];
   reportListFields: Array<{ key: string; text: string }>;
   gridControlSources: Array<{ key: string; text: string; listName?: string }>;
@@ -249,6 +251,7 @@ export class FormDesigner extends React.Component<FormDesignerProps, FormDesigne
   public constructor(props: FormDesignerProps) {
     super(props);
     this.state = {
+      generatedPreviewValues: {},
       spFields: [],
       reportListFields: [],
       gridControlSources: [],
@@ -419,6 +422,7 @@ export class FormDesigner extends React.Component<FormDesignerProps, FormDesigne
           return {
             id: field.Id,
             internalName: field.InternalName,
+            sharePointType: field.TypeAsString,
             title: field.Title || field.InternalName,
             description: field.Description || undefined,
             type: mapSPFieldType(field.TypeAsString),
@@ -1566,6 +1570,69 @@ export class FormDesigner extends React.Component<FormDesignerProps, FormDesigne
     );
   }
 
+  private _generatedFormulaInput: HTMLTextAreaElement;
+
+  private renderGeneratedValue(field: FormField): JSX.Element | undefined {
+    var source = this.state.spFields.filter(function(column: SPFieldInfo) { return column.internalName === field.fieldName; })[0];
+    if (!(source && source.sharePointType === 'Text' && !source.readOnly) && !field.generatedValue) { return undefined; }
+    var sources: string[] = [];
+    var preview = '';
+    var errorMessage = '';
+    if (field.generatedValue) {
+      try {
+        var columns = this.state.spFields.map(function(column: SPFieldInfo) {
+          return { fieldName: column.internalName, type: column.sharePointType || '', readOnly: column.readOnly,
+            required: column.required, maxLength: column.maxLength };
+        });
+        var fields: FormField[] = [];
+        this.props.schema.steps.forEach(function(step: FormStep) {
+          (step.fields || []).forEach(function(item: FormField) { if (item) { fields.push(item); } });
+        });
+        var plan = compile(columns, rulesFromFields(fields));
+        sources = plan.sources;
+        var values: { [name: string]: string } = {};
+        sources.forEach((name: string) => { values[name] = this.state.generatedPreviewValues[name] || ''; });
+        preview = evaluate(plan, values)[field.fieldName];
+      } catch (error) { errorMessage = error.message; }
+    }
+    var formula = field.generatedValue ? field.generatedValue.formula : '';
+    return (
+      <fieldset className={styles.designerPanelSection} style={{ minWidth: 0, margin: 0, maxWidth: '100%', wordBreak: 'break-word' }}>
+        <legend>{strings.GeneratedValueTitle}</legend>
+        <label className={styles.designerCheckboxRow}><input type="checkbox" aria-label={strings.GeneratedValueEnable}
+          checked={!!field.generatedValue} onChange={(event) => {
+            var enabled = event.currentTarget.checked;
+            this.updateSelectedField(function(next) { next.generatedValue = enabled ? { formula: '' } : undefined; if (enabled) { next.type = 'text'; } return next; });
+          }} />{strings.GeneratedValueEnable}</label>
+        {field.generatedValue && <div>
+          <label className={styles.designerFormLabel}>{strings.GeneratedValueFormula}<textarea className={styles.designerTextarea}
+            aria-label={strings.GeneratedValueFormula} value={formula} maxLength={4096}
+            ref={(element) => { this._generatedFormulaInput = element; }}
+            onChange={(event) => { var value = event.currentTarget.value; this.updateSelectedField(function(next) { next.generatedValue = { formula: value }; return next; }); }} /></label>
+          <label className={styles.designerFormLabel}>{strings.GeneratedValueInsert}<select className={styles.designerInput}
+            aria-label={strings.GeneratedValueInsert} value="" onChange={(event) => {
+              var input = this._generatedFormulaInput;
+              var value = insertField(formula, event.currentTarget.value, input ? input.selectionStart : undefined, input ? input.selectionEnd : undefined);
+              this.updateSelectedField(function(next) { next.generatedValue = { formula: value }; return next; });
+            }}>
+            <option value="">{strings.GeneratedValueSelect}</option>
+            {this.state.spFields.filter(function(column: SPFieldInfo) {
+              return (column.sharePointType === 'Text' || column.sharePointType === 'Choice') && column.internalName !== field.fieldName;
+            }).map(function(column: SPFieldInfo) { return <option key={column.internalName} value={column.internalName}>{column.title} ({column.internalName})</option>; })}
+          </select></label>
+          <p className={styles.designerPanelHint}>{strings.GeneratedValueHelp}</p>
+          <details><summary>{strings.GeneratedValuePreview}</summary>
+            {sources.map((name: string) => <label className={styles.designerFormLabel} key={name}>{name}<input className={styles.designerInput}
+              type="text" aria-label={strings.GeneratedValueSample + ' ' + name} value={this.state.generatedPreviewValues[name] || ''}
+              onChange={(event) => { var values = Object.assign({}, this.state.generatedPreviewValues); values[name] = event.currentTarget.value; this.setState({ generatedPreviewValues: values }); }} /></label>)}
+            <output aria-label={strings.GeneratedValuePreview}>{preview}</output>
+          </details>
+          {errorMessage && <MessageBar messageBarType={MessageBarType.error}>{errorMessage}</MessageBar>}
+        </div>}
+      </fieldset>
+    );
+  }
+
   private renderFieldEditor(field: FormField): JSX.Element {
     if (field.type === 'customimage') {
       var imageConfig = field.config || {};
@@ -2072,7 +2139,8 @@ export class FormDesigner extends React.Component<FormDesignerProps, FormDesigne
           <label className={styles.designerCheckboxRow}>
             <input
               type="checkbox"
-              checked={field.disabled !== true}
+              checked={field.disabled !== true && !field.generatedValue}
+              disabled={!!field.generatedValue}
               onChange={(ev) => this.updateSelectedField(function(nextField) {
                 nextField.disabled = !ev.currentTarget.checked;
                 return nextField;
@@ -2118,6 +2186,7 @@ export class FormDesigner extends React.Component<FormDesignerProps, FormDesigne
           )}
         </div>
 
+        {this.renderGeneratedValue(field)}
         <div className={styles.designerPanelSection}>
           <div className={styles.designerPanelTitle}>{strings.PropertyPanelDefaultsGroup}</div>
           <div className={styles.designerPanelHint}>{strings.PropertyPanelDefaultsGroupDesc}</div>

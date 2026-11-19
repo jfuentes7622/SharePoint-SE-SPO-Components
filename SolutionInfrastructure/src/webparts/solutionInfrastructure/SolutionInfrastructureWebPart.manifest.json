@@ -1,0 +1,24 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx/client-side-web-part-manifest.schema.json",
+  "id": "93a79e3b-4ce7-4a2d-b1ef-52350c761772",
+  "alias": "SolutionInfrastructureWebPart",
+  "componentType": "WebPart",
+  "version": "*",
+  "manifestVersion": 2,
+  "requiresCustomScript": false,
+  "supportsFullBleed": true,
+  "preconfiguredEntries": [{
+    "groupId": "5c03119e-3074-46fd-976b-c60198311f70",
+    "group": { "default": "Advanced" },
+    "title": { "default": "SPS Solution Manager" },
+    "description": { "default": "Design, version and deploy solution lists, portable data and modern pages." },
+    "officeFabricIconFontName": "ProvisioningPackage",
+    "properties": {
+      "managerPrefix": "SIM",
+      "enableDiagnostics": true,
+      "useSiteTheme": false,
+      "minimumHeight": "",
+      "buttonDisplayMode": "text"
+    }
+  }]
+}

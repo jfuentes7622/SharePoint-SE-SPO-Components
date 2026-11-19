@@ -120,6 +120,7 @@ export default class EventRegistrationWebPart extends BaseClientSideWebPart<IEve
       displayMode: getDisplayMode(this.properties.displayMode),
       registrationPageUrl: this.properties.registrationPageUrl || '',
       webUrl: this.context.pageContext.web.absoluteUrl,
+      instanceId: this.context.instanceId,
       spHttpClient: this.context.spHttpClient,
       listPrefix: this.properties.listPrefix,
       organizerGroupId: Number(this.properties.organizerGroupId || 0),
