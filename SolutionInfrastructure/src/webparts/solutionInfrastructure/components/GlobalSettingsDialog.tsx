@@ -6,6 +6,7 @@ import { SharedDeploymentTarget, SharedTargetReview } from '../deploymentTargets
 import { ManagerModal } from './ManagerDialog';
 import { PowerPlatformEnvironments } from './PowerPlatformEnvironments';
 import { PowerPlatformWorkerSettings } from './PowerPlatformWorkerSettings';
+import { ManagedColumnsPanel } from './ManagedColumnsPanel';
 import { TargetManagementDialog, TargetManagementList, targetManagementButton } from './TargetManagement';
 
 export interface IGlobalSettingsDialogProps {
@@ -115,6 +116,8 @@ export class GlobalSettingsDialog extends React.Component<IGlobalSettingsDialogP
         {!state.editor && !!state.error && <p className="sim-error" role="alert">{state.error}</p>}
         {!!state.status && <p role="status">{state.status}</p>}
         {state.busy && <p role="status">{strings.GlobalWorking}</p>}
+        <ManagedColumnsPanel store={this.props.store} disabled={state.busy}
+          renderButton={(label, icon, action, disabled) => this.button(label, icon, action, disabled)} />
         <PowerPlatformEnvironments store={this.props.store} disabled={state.busy}
           useSiteTheme={this.props.useSiteTheme} buttonDisplayMode={this.props.buttonDisplayMode}
           renderButton={(label, icon, action, disabled) => this.button(label, icon, action, disabled)} />

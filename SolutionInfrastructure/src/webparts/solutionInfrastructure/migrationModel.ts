@@ -3,7 +3,11 @@ import { sha256 } from 'js-sha256';
 
 export type MigrationValue = DataValue | { clear: boolean } | { lookup: { resourceId: string; sourceId: number } } | { principals: string[] };
 export interface MigrationRow {
+  audit?: MigrationAudit;
   sourceId: number; etag: string; kind: 'item' | 'file' | 'folder'; path: string; values: { [fieldId: string]: MigrationValue };
+}
+export interface MigrationAudit {
+  created?: string; modified?: string; author?: string; editor?: string; warnings: string[];
 }
 export interface MigrationResource {
   resourceId: string; sourceListId: string; sourceRoot: string; schema: string; itemCount: number; rows: MigrationRow[];
@@ -18,6 +22,7 @@ export interface MigrationPrincipal {
 export interface MigrationGrant { principal: string; roles: { name: string; low: string; high: string }[]; }
 export interface MigrationSecurity { scope: string; unique: boolean; grants: MigrationGrant[]; }
 export interface MigrationManifest {
+  scope?: 'deploymentContent';
   formatVersion: number; solutionId: string; source: { webUrl: string; siteId: string; webId: string; capturedAt: string };
   completeness: 'complete' | 'partial'; omissions: string[]; limitations: string[];
   resources: MigrationResource[]; files: MigrationFile[]; principals: MigrationPrincipal[]; security: MigrationSecurity[];
@@ -111,9 +116,16 @@ function valueFor(value: MigrationValue, type: string, manifest: MigrationManife
 export function migrationFingerprint(value: MigrationManifest): string {
   const copy = JSON.parse(JSON.stringify(value)); delete copy.fingerprint; return sha256(JSON.stringify(copy));
 }
+export function deploymentContentFingerprint(value: MigrationManifest): string {
+  const copy: MigrationManifest = JSON.parse(JSON.stringify(value));
+  copy.source.capturedAt = '2000-01-01T00:00:00.000Z';
+  return migrationFingerprint(copy);
+}
 export function validateMigration(value: MigrationManifest, solution: SolutionDefinition, contents: MigrationFileContent[]): void {
   keys(value, ['formatVersion', 'solutionId', 'source', 'completeness', 'omissions', 'limitations', 'resources', 'files',
-    'principals', 'security', 'pageIds', 'dependencies', 'fingerprint'], 'Manifest');
+    'principals', 'security', 'pageIds', 'dependencies', 'fingerprint', 'scope'], 'Manifest');
+  requireValue(value.scope === undefined || value.scope === 'deploymentContent', 'Unknown content scope.');
+  const contentOnly = value.scope === 'deploymentContent';
   requireValue(value.formatVersion === 1 && value.solutionId === solution.id, 'Manifest format or solution identity mismatch.');
   keys(value.source, ['webUrl', 'siteId', 'webId', 'capturedAt'], 'Source');
   const url = new URL(value.source.webUrl);
@@ -138,9 +150,14 @@ export function validateMigration(value: MigrationManifest, solution: SolutionDe
   unique(value.pageIds, 'page identity');
   requireValue(value.pageIds.every(id => solution.pages.some(page => page.id === id)), 'Unknown captured page.');
   if (value.completeness === 'complete') {
-    requireValue(value.resources.length === solution.resources.length && value.pageIds.length === solution.pages.length,
+    const selected = solution.resources.filter(resource => resource.includeData === true);
+    requireValue(contentOnly ? selected.length > 0 && value.resources.length === selected.length &&
+      selected.every(resource => value.resources.some(captured => captured.resourceId === resource.id)) && value.pageIds.length === 0 :
+      value.resources.length === solution.resources.length && value.pageIds.length === solution.pages.length,
       'Complete packages must cover every managed resource and page.');
   }
+  requireValue(!contentOnly || value.completeness === 'complete' && value.security.length === 0 &&
+    value.principals.every(principal => principal.members.length === 0), 'Deployment content excludes source ACLs and memberships.');
   value.principals.forEach(principal => {
     keys(principal, ['key', 'kind', 'name', 'login', 'members'], 'Observed principal');
     text(principal.key, 100, 'principal key'); text(principal.name, 255, 'principal name'); text(principal.login, 500, 'principal login', principal.kind === 'group');
@@ -158,12 +175,34 @@ export function validateMigration(value: MigrationManifest, solution: SolutionDe
     requireValue(!!design && guid(resource.sourceListId) && /^[a-f0-9]{64}$/.test(resource.schema) &&
       Array.isArray(resource.rows) && resource.rows.length <= maxMigrationRows &&
       resource.itemCount === resource.rows.length, 'Resource content count, schema or identity mismatch.');
+      if (contentOnly) {
+        requireValue(design.includeData === true && !!design.contentSource &&
+          design.contentSource.webUrl === value.source.webUrl && design.contentSource.siteId.toLowerCase() === value.source.siteId.toLowerCase() &&
+          design.contentSource.webId.toLowerCase() === value.source.webId.toLowerCase() &&
+          design.contentSource.listId.toLowerCase() === resource.sourceListId.toLowerCase(),
+        'Deployment content does not match the acquired source identity.');
+        requireValue(design.fields.filter(field => field.type === 'Lookup').every(field =>
+          value.resources.some(target => target.resourceId === field.lookupResourceId)), 'Select every lookup dependency before copying deployment content.');
+      }
     migrationSourcePath(resource.sourceRoot, value.source.webUrl);
     unique(resource.rows.map(row => String(row.sourceId)), 'source row identity');
     unique(resource.rows.filter(row => row.kind !== 'item').map(row => row.path.toLowerCase()), 'library path');
     rows += resource.rows.length; const fields = dataFields(design);
     resource.rows.forEach(row => {
-      keys(row, ['sourceId', 'etag', 'kind', 'path', 'values'], 'Captured row');
+      keys(row, ['sourceId', 'etag', 'kind', 'path', 'values', 'audit'], 'Captured row');
+      requireValue(!contentOnly || !design.preserveMetadata || !!row.audit, 'Requested metadata preservation must include a result or explicit source warnings for every row.');
+      if (row.audit !== undefined) {
+        requireValue(contentOnly && design.preserveMetadata === true, 'Audit preservation requires an opted-in deployment-content resource.');
+        keys(row.audit, ['created', 'modified', 'author', 'editor', 'warnings'], 'Preservation metadata');
+        (['created', 'modified'] as ('created' | 'modified')[]).forEach(key => {
+          const date = row.audit[key];
+          requireValue(date === undefined || typeof date === 'string' && /^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/.test(date) &&
+            isFinite(Date.parse(date)), 'Invalid preservation timestamp.');
+        });
+        (['author', 'editor'] as ('author' | 'editor')[]).forEach(key => { if (row.audit[key] !== undefined) { text(row.audit[key], 500, 'preservation login'); } });
+        requireValue(Array.isArray(row.audit.warnings) && row.audit.warnings.length <= 10, 'Invalid preservation warnings.');
+        row.audit.warnings.forEach(warning => text(warning, 1000, 'preservation warning'));
+      }
       requireValue(positive(row.sourceId) && ['item', 'file', 'folder'].indexOf(row.kind) >= 0 &&
         (design.kind === 'list' ? row.kind === 'item' : row.kind !== 'item'), 'Invalid source row identity or kind.');
       text(row.etag, 200, 'row ETag'); migrationPath(row.path, row.kind === 'item');
@@ -223,7 +262,7 @@ export function validateMigration(value: MigrationManifest, solution: SolutionDe
     });
   });
   unique(value.security.map(scope => scope.scope), 'security scope');
-  requireValue(value.completeness !== 'complete' || value.security.length === scopes.length, 'Complete packages must include security observations for every scope.');
+  requireValue(contentOnly || value.completeness !== 'complete' || value.security.length === scopes.length, 'Complete packages must include security observations for every scope.');
   requireValue(Array.isArray(contents) && contents.length === value.files.length, 'Migration binary content count mismatch.');
   value.files.forEach(file => {
     const matches = contents.filter(content => content.fileId === file.id);

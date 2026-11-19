@@ -11,6 +11,7 @@ const versions = {};
 const documentContents = {};
 const platformContents = {}, platformConfigurations = {};
 let platformEnvironments = [], platformCatalogEtag = '';
+let managedColumnPolicy = { formatVersion: 1, revision: 0, columns: [] }, managedColumnEtag = '';
 const assetFiles = {}, assetFolders = new Set();
 const assetFolderOwners = {};
 const target = window.location.origin + '/sites/mock';
@@ -32,6 +33,17 @@ const store = {
   deploymentTargets: async () => [],
   environment: undefined,
   environmentReady: false,
+  managedColumnPolicy: async () => ({ value: copy(managedColumnPolicy), etag: managedColumnEtag }),
+  saveManagedColumnPolicy: async (value, etag) => {
+    load('managedColumns').validateManagedColumnPolicy(value);
+    if (etag !== managedColumnEtag || value.revision !== managedColumnPolicy.revision) { throw new Error('Mock managed column policy changed'); }
+    managedColumnPolicy = copy(value); managedColumnPolicy.revision++; managedColumnEtag += '1';
+  },
+  managedSiteColumns: async () => [{
+    field: Object.assign(engine.blankField(), { id: 'policy_12345678123412341234123456789012',
+      internalName: 'Security', title: 'Security', type: 'Choice', choices: ['Internal', 'Restricted'], defaultValue: 'Internal' }),
+    fieldId: '12345678-1234-1234-1234-123456789012'
+  }],
   documentsReady: true,
   powerPlatformReady: true,
   powerPlatformEnvironments: async () => ({ value: copy(platformEnvironments), etag: platformCatalogEtag }),

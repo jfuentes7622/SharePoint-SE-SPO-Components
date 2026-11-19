@@ -7,8 +7,11 @@ import {
   parseSolution, parseResource, validateSolution, validateResource, makePlan, resourceTitle, fieldXml, titleFieldId, supportsTitleMetadata,
   SolutionDocument, validateDocument, documentExtension, readableAssetFileName, assetExtensions, solutionAssets, NoteTextMode, noteModeAttributes, validateViewCaml,
   DeploymentEnvironment, deploymentEnvironments, DataSetDefinition, DataRow, DataValue, dataFields, dataKey, validateDataSets,
-  PlanIssue, ColumnReplacement, ColumnRecreation, pendingColumnResolution, inventoryReviewShape
+  PlanIssue, ColumnReplacement, ColumnRecreation, pendingColumnResolution, inventoryReviewShape,
+  ManagedColumnPolicy, ManagedColumn, managedColumnNativeId, isManagedColumnId
 } from './engine';
+import { emptyManagedColumnPolicy, validateManagedColumnPolicy, managedPolicyFingerprint, managedColumnDefinition,
+  withoutManagedColumns } from './managedColumns';
 import { sha256 } from 'js-sha256';
 import { ControlVersionFinding, evaluatePageControlVersions } from './pageControlVersions';
 import { AssetDeploymentPlan, solutionAssetFolder, inspectAssetReferences, assetReferenceWarnings } from './solutionAssets';
@@ -18,7 +21,7 @@ import { IssueAttachmentContent, validateAttachmentImport } from './issueEvidenc
 import { PageDeploymentPlan, PageDestination, NativePageState, AvailablePageControl, PageMarkup, portablePageFields, pageMarkup, pageCatalog, pagePlatformAsset, pageInventory, pageTarget, pageAssetTarget, pageValues, pageFingerprint } from './pagePortability';
 import { DataDeploymentPlan, DataOperation, DataCandidate, orderedDataSets, normalizedDataValue, mergeDataRows, dataDeploymentRequiresName } from './dataEngine';
 import { ManagerAccess, AccessRole, AccessTransport } from './managerAccess';
-import { SolutionSecurityStore, SolutionSecurityReview, SolutionSecurityResult, SecurityTarget, SecurityPrincipal, SecurityFolderClaim, securityAssignmentsEqual } from './SolutionSecurityStore';
+import { SolutionSecurityStore, SolutionSecurityReview, SolutionSecurityResult, SecurityTarget, SecurityPrincipal, SecurityFolderClaim, securityAssignmentsEqual, solutionSecurityNeedsApply } from './SolutionSecurityStore';
 import { requiresSolutionSecurity } from './solutionSecurity';
 import { CurrentWebInventoryInspection, currentWebDependencyChecks } from './solutionInventoryInspection';
 import { ManagerGroups } from './ManagerGroups';
@@ -37,7 +40,8 @@ import { TargetContext, DeploymentTarget, TargetRegistry, TargetReview, WebIdent
   SharedDeploymentTarget, SharedTargetCatalog, SharedTargetReview, sharedTargetReviewFingerprint, validateSharedTargetCatalog } from './deploymentTargets';
 import { MigrationSource, MigrationSourceTransport } from './MigrationSource';
 import { SolutionDeploymentJournal } from './solutionDeployment';
-import { MigrationRow } from './migrationModel';
+import { MigrationRow, deploymentContentFingerprint, migrationFingerprint } from './migrationModel';
+import { preserveContentMetadata } from './contentMetadata';
 import { PowerPlatformArtifact, PowerPlatformContent, inspectPowerPlatformPackage, verifyPowerPlatformContent } from './powerPlatform';
 import { PowerPlatformWorkerStore, WorkerSubmission, WorkerSetup } from './PowerPlatformWorkerStore';
 import { WorkerEndpoint, WorkerRequest, newWorkerRequest } from './powerPlatformWorker';
@@ -51,12 +55,12 @@ import { PowerPlatformDeployment, powerPlatformDeploymentFingerprint, powerPlatf
 import { MigrationContainer, MigrationIdentity, MigrationMapping, MigrationReview, MigrationJournal, MigrationRestoreTransport,
   migrationMarkerId, migrationReviewFingerprint, migrationRowMarker, migrationRows, newMigrationJournal, restoreMigration } from './MigrationRestore';
 
-export interface MigrationStage { formatVersion: number; solutionId: string; archiveHash: string; size: number; capturedAt: string; }
+export interface MigrationStage { formatVersion: number; solutionId: string; archiveHash: string; size: number; capturedAt: string; scope?: 'deploymentContent'; }
+export interface DeploymentContentTransfer { stage: MigrationStage; value: SolutionPackage; live: boolean; }
 export interface MigrationMembershipReview {
   archiveHash: string; target: string; mappings: MigrationMapping;
   groups: { id: number; name: string; before: number[]; desired: number[]; add: number[] }[]; fingerprint: string;
 }
-
 const packageSolutionConfig: { solution: { version: string } } = require('../../../config/package-solution.json');
 interface Collection<T> { results: T[]; __next?: string; }
 interface RestEnvelope<T> { d?: T; }
@@ -129,6 +133,7 @@ export interface StoredSolution {
 export interface HistoryEntry { id: number; label: string; created: string; author: string; }
 export interface ManagerProgress { phase: string; current?: string; completed?: number; total?: number; }
 export interface RunReport {
+  managedColumns?: { revision: number; fingerprint: string };
   powerPlatform?: { handoff: PowerPlatformDeployment; receipt?: PowerPlatformReceipt };
   solutionDeployment?: SolutionDeploymentJournal;
   targetContext?: TargetContext;
@@ -203,6 +208,7 @@ function liveField(field: FieldRow): LiveField {
   const format = field.DisplayFormat !== undefined ? String(field.DisplayFormat) : schema && schema.getAttribute('Format');
   const selection = field.SelectionMode !== undefined ? String(field.SelectionMode) : schema && schema.getAttribute('UserSelectionMode');
   return {
+    ...(source ? { siteColumnSource: source } : {}),
     id: field.Id, internalName: field.InternalName, title: field.Title, description: field.Description || '', type: field.TypeAsString,
     required: field.Required, indexed: field.Indexed, enforceUniqueValues: field.EnforceUniqueValues, choices: field.Choices ? field.Choices.results : [],
     dateTimeFormat: field.TypeAsString === 'DateTime' ? format === '0' || format === 'DateOnly' ? 'dateOnly' :
@@ -438,11 +444,12 @@ export class SharePointStore {
     if (!this.storageWebUrl || this.storageWebUrl === this.webUrl) { return this.collection<T>(path); }
     return this.transportCollection<T>(this.storageWebUrl, path, true);
   }
-  private async transportCollection<T>(webUrl: string, path: string, central: boolean): Promise<T[]> {
+  private async transportCollection<T>(webUrl: string, path: string, central: boolean, direct: boolean = false): Promise<T[]> {
     let rows: T[] = [];
     let next = path;
     while (next) {
-      const data = central ? await this.centralRequest<Collection<T>>(next) : await this.request<Collection<T>>(next);
+      const data = direct ? await this.transportRequest<Collection<T>>(webUrl, next) :
+        central ? await this.centralRequest<Collection<T>>(next) : await this.request<Collection<T>>(next);
       if (!data || !Array.isArray(data.results)) { throw new Error('Unexpected collection response from ' + next); }
       rows = rows.concat(data.results);
       if (data.__next) {
@@ -633,6 +640,83 @@ export class SharePointStore {
   }
   public async sharedDeploymentTargets(): Promise<SharedDeploymentTarget[]> {
     return clone((await this.sharedTargetCatalog()).value.targets);
+  }
+  public async managedColumnPolicy(): Promise<{ value: ManagedColumnPolicy; etag: string }> {
+    const record = await this.platformRecord<ManagedColumnPolicy>('managed-columns.json');
+    if (record.etag && record.value === undefined) { throw new Error('Managed column policy could not be read. Reload before continuing.'); }
+    const value = record.value === undefined ? emptyManagedColumnPolicy() : record.value;
+    validateManagedColumnPolicy(value);
+    if (record.etag && value.revision < 1) { throw new Error('The saved managed column policy has an invalid revision.'); }
+    return { value, etag: record.etag };
+  }
+  public async saveManagedColumnPolicy(value: ManagedColumnPolicy, expectedEtag: string): Promise<void> {
+    await this.centralPreflight();
+    validateManagedColumnPolicy(value);
+    const current = await this.managedColumnPolicy();
+    if (current.etag !== expectedEtag || value.revision !== current.value.revision) {
+      throw new Error('Managed column policy changed. Reload before saving.');
+    }
+    for (const before of current.value.columns) {
+      const after = value.columns.filter(column => column.field.id === before.field.id)[0];
+      if (!after || after.field.internalName !== before.field.internalName || after.field.type !== before.field.type ||
+          after.source !== before.source || !equal(after.site, before.site)) {
+        throw new Error('Managed column identities and types cannot be removed or changed. Retire the existing entry and define a new column.');
+      }
+    }
+    const next = clone(value); next.revision++;
+    validateManagedColumnPolicy(next);
+    await this.writeFile(this.libraryUrl + '/managed-columns.json', next, current.etag, '', 'ManagedColumnPolicy');
+  }
+  public async managedSiteColumns(referenceWeb: string): Promise<{ field: FieldDefinition; fieldId: string }[]> {
+    const url = canonicalTargetUrl(referenceWeb, new URL(this.storageWebUrl).origin);
+    if (new URL(url).origin !== new URL(this.storageWebUrl).origin) { throw new Error('Choose a same-origin reference web for site columns.'); }
+    const identity = await this.identity(url);
+    const rows = await this.transportCollection<FieldRow>(url, '/web/availablefields', false, true);
+    if (!equal(identity, await this.identity(url))) { throw new Error('Reference web identity changed while reading site columns.'); }
+    const result: { field: FieldDefinition; fieldId: string }[] = [];
+    rows.forEach(row => {
+      const native = liveField(row);
+      if (native.protected || native.system !== false || fieldTypes.indexOf(native.type as FieldDefinition['type']) < 0 || native.type === 'Lookup') { return; }
+      const field = blankField();
+      field.id = 'policy_' + newId(); field.internalName = native.internalName; field.title = native.title; field.description = native.description;
+      field.type = native.type as FieldDefinition['type']; field.required = native.required; field.indexed = native.indexed;
+      field.choices = native.choices; field.defaultValue = native.defaultValue;
+      if (native.enforceUniqueValues !== undefined) { field.enforceUniqueValues = native.enforceUniqueValues; }
+      if (native.dateTimeFormat !== undefined) { field.dateTimeFormat = native.dateTimeFormat; }
+      if (native.userSelectionMode !== undefined) { field.userSelectionMode = native.userSelectionMode; }
+      if (native.noteTextMode !== undefined) { field.noteTextMode = native.noteTextMode; }
+      const resource = blankResource(); resource.fields = [field]; resource.views = []; validateResource(resource);
+      result.push({ field, fieldId: byId(native.id).toLowerCase() });
+    });
+    return result.sort((a, b) => a.field.title.localeCompare(b.field.title));
+  }
+  private async assertManagedPolicy(policy?: ManagedColumnPolicy): Promise<void> {
+    const current = (await this.managedColumnPolicy()).value;
+    if (managedPolicyFingerprint(current) !== managedPolicyFingerprint(policy || emptyManagedColumnPolicy())) {
+      throw new Error('Managed column policy changed after review. Compare again before applying.');
+    }
+  }
+  private async managedSiteField(column: ManagedColumn): Promise<FieldRow> {
+    const fields = await this.collection<FieldRow>("/web/availablefields?$filter=Id eq guid'" + byId(column.site.fieldId) + "'");
+    if (fields.length !== 1) { throw new Error('Required site column is missing at the destination: ' + column.field.title); }
+    const row = fields[0]; const native = liveField(row);
+    const schema = fieldSchema(row.SchemaXml);
+    if (byId(row.Id).toLowerCase() !== column.site.fieldId.toLowerCase() || native.protected || native.system !== false ||
+        native.internalName !== column.field.internalName || native.type !== column.field.type ||
+        !schema.getAttribute('SourceID') || !schema.getAttribute('ID') ||
+        byId(schema.getAttribute('ID').replace(/[{}]/g, '')).toLowerCase() !== column.site.fieldId.toLowerCase()) {
+      throw new Error('Required site column identity, source or type conflicts with the policy: ' + column.field.title);
+    }
+    const field = clone(column.field);
+    if (native.title !== field.title || (native.description || '') !== (field.description || '') || native.required !== field.required ||
+        native.indexed !== field.indexed || !equal(native.choices, field.choices) || native.defaultValue !== field.defaultValue ||
+        field.enforceUniqueValues !== undefined && native.enforceUniqueValues !== field.enforceUniqueValues ||
+        field.dateTimeFormat !== undefined && native.dateTimeFormat !== field.dateTimeFormat ||
+        field.userSelectionMode !== undefined && native.userSelectionMode !== field.userSelectionMode ||
+        field.noteTextMode !== undefined && native.noteTextMode !== field.noteTextMode) {
+      throw new Error('Required destination site column settings differ from the policy: ' + field.title + '. Shared site columns are not modified.');
+    }
+    return row;
   }
   public async updateSharedDeploymentTarget(target: SharedDeploymentTarget, label: string): Promise<void> {
     await this.centralPreflight();
@@ -1882,14 +1966,14 @@ export class SharePointStore {
   }
 
   private async platformRecord<T>(name: string): Promise<{ value?: T; etag: string }> {
-    if (!this.libraryUrl || !/^[a-z0-9_-]+\.json$/i.test(name)) { throw new Error('Connect to Manager storage before reading Power Platform settings.'); }
+    if (!this.libraryUrl || !/^[a-z0-9_-]+\.json$/i.test(name)) { throw new Error('Connect to Manager storage before reading shared settings.'); }
     const url = this.libraryUrl + '/' + name;
     const files = await this.centralCollection<{ Name: string; ETag: string }>("/web/getFolderByServerRelativeUrl('" +
       odata(this.libraryUrl) + "')/files?$select=Name,ETag&$filter=Name eq '" + odata(name) + "'");
     if (!files.length) { return { etag: '' }; }
     const value = await this.centralRequest<T>(filePath(url) + '/$value');
     const after = await this.centralRequest<FileRow>(filePath(url) + '?$select=ETag');
-    if (files.length !== 1 || !after.ETag || after.ETag !== files[0].ETag) { throw new Error('Power Platform settings changed while reading. Reload.'); }
+    if (files.length !== 1 || !after.ETag || after.ETag !== files[0].ETag) { throw new Error('Shared Manager settings changed while reading. Reload.'); }
     return { value, etag: after.ETag };
   }
   public async powerPlatformEnvironments(): Promise<{ value: PowerPlatformEnvironment[]; etag: string }> {
@@ -2301,7 +2385,7 @@ export class SharePointStore {
         "')/files?$select=Name&$filter=Name eq '" + name + "'");
       if (!files.length) { await this.migrationUpload(this.storageWebUrl, this.libraryUrl, name, bytes); }
       const stage: MigrationStage = { formatVersion: 1, solutionId: value.solution.id, archiveHash, size: bytes.length,
-        capturedAt: value.migration.source.capturedAt };
+        capturedAt: value.migration.source.capturedAt, ...(value.migration.scope ? { scope: value.migration.scope } : {}) };
       await this.readMigrationArchive(stage);
       const stageUrl = this.libraryUrl + '/' + this.migrationStagePrefix(value.solution.id) + archiveHash + '.json';
       const staged = await this.centralCollection<{ Name: string }>("/web/getFolderByServerRelativeUrl('" + odata(this.libraryUrl) +
@@ -2370,7 +2454,7 @@ export class SharePointStore {
     if (!response.ok) { throw new Error('Migration upload failed or is uncertain (SharePoint ' + response.status + '). No overwrite/retry was attempted.'); }
   }
   private migrationStagePrefix(solutionId: string): string { return 'migration-stage-' + sha256(solutionId).slice(0, 32) + '-'; }
-  public async migrationStages(solutionId: string): Promise<MigrationStage[]> {
+  public async migrationStages(solutionId: string, contentOnly: boolean = false): Promise<MigrationStage[]> {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(solutionId)) { throw new Error('Invalid solution identity.'); }
     const prefix = this.migrationStagePrefix(solutionId);
     const files = await this.centralCollection<{ Name: string }>("/web/getFolderByServerRelativeUrl('" + odata(this.libraryUrl) +
@@ -2382,7 +2466,7 @@ export class SharePointStore {
       if (!stage || stage.formatVersion !== 1 || stage.solutionId !== solutionId ||
         file.Name !== prefix + stage.archiveHash + '.json' || !isFinite(stage.size) || stage.size < 22 || stage.size > maxPackageBytes ||
         Math.floor(stage.size) !== stage.size) { throw new Error('Staged migration identity or size is invalid.'); }
-      result.push(stage);
+      if ((stage.scope === 'deploymentContent') === contentOnly) { result.push(stage); }
     }
     return result.sort((left, right) => right.capturedAt.localeCompare(left.capturedAt));
   }
@@ -2397,10 +2481,104 @@ export class SharePointStore {
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (bytes.length !== stage.size || sha256(bytes) !== stage.archiveHash) { throw new Error('Staged archive hash/size mismatch.'); }
     const value = await importPackage(bytes);
-    if (!value.migration || value.solution.id !== stage.solutionId || value.migration.completeness !== 'complete') {
+    if (!value.migration || value.solution.id !== stage.solutionId || value.migration.completeness !== 'complete' || value.migration.scope !== stage.scope) {
       throw new Error('The staged archive is not the selected complete migration.');
     }
     return value;
+  }
+  public async captureDeploymentContent(stored: StoredSolution, capturedAt?: string): Promise<DeploymentContentTransfer> {
+    this.migrationTarget(); await this.assertStoredTarget(stored); await this.preflight();
+    const solution = await this.release(stored);
+    const draft = clone(stored.definition); draft.releaseId = '';
+    const published = clone(solution); published.releaseId = '';
+    if (!equal(draft, published)) { throw new Error('Save and publish the current content selection before capture.'); }
+    const resources = solution.resources.filter(resource => resource.includeData === true);
+    if (!resources.length || resources.some(resource => !resource.contentSource)) {
+      throw new Error('Select at least one acquired list/library for deployment content.');
+    }
+    const source = resources[0].contentSource;
+    if (resources.some(resource => resource.contentSource.webUrl !== source.webUrl ||
+      resource.contentSource.siteId !== source.siteId || resource.contentSource.webId !== source.webId)) {
+      throw new Error('A deployment-content transfer must use one acquired source web. Split resources from different source webs into separate solutions.');
+    }
+    if (resources.some(resource => resource.fields.some(field => field.type === 'Lookup' &&
+      !resources.some(target => target.id === field.lookupResourceId)))) {
+      throw new Error('Mark every lookup dependency for deployment content. Dependencies are never included silently.');
+    }
+    const targets = await this.deploymentTargets(solution.id);
+    const context = targets.filter(target => equal(target.destination, {
+      url: source.webUrl, siteId: source.siteId, webId: source.webId
+    }))[0];
+    if (!context) { throw new Error('Register the acquired source as a same-origin solution deployment target before live copy/export. Offline imports never fetch source URLs.'); }
+    const sourceStore = await this.forTarget(context);
+    const bindings: Binding[] = resources.map(resource => ({ resourceId: resource.id, listId: resource.contentSource.listId,
+      url: resource.url, fields: clone(resource.contentSource.fields), views: {} }));
+    const before = await this.load(stored.rowId);
+    const contents = await this.packageContents(solution);
+    const reader = new MigrationSource(sourceStore.migrationSource(),
+      async () => { throw new Error('Deployment content does not capture pages.'); }, async () => []);
+    const value = await reader.capture(contents, bindings, true);
+    if (value.migration.source.siteId.toLowerCase() !== source.siteId.toLowerCase() ||
+      value.migration.source.webId.toLowerCase() !== source.webId.toLowerCase()) { throw new Error('Acquired source web identity changed.'); }
+    if (capturedAt) {
+      value.migration.source.capturedAt = capturedAt;
+      value.migration.fingerprint = migrationFingerprint(value.migration);
+    }
+    verifyPackage(value);
+    await this.assertStoredTarget(stored);
+    const current = await this.load(stored.rowId);
+    if (current.draftEtag !== before.draftEtag || current.currentRelease !== before.currentRelease || current.targetEtag !== before.targetEtag ||
+      current.runId !== before.runId) {
+      throw new Error('The saved selection, release or destination changed during content capture.');
+    }
+    return { value, live: true, stage: { formatVersion: 1, scope: 'deploymentContent', solutionId: solution.id,
+      archiveHash: deploymentContentFingerprint(value.migration), size: 0, capturedAt: value.migration.source.capturedAt } };
+  }
+  public async deploymentContentArchive(stage: MigrationStage): Promise<DeploymentContentTransfer> {
+    const value = await this.readMigrationArchive(stage);
+    if (value.migration.scope !== 'deploymentContent') { throw new Error('Choose a Deployment Content archive.'); }
+    return { stage, value, live: false };
+  }
+  private liveContentFile(solutionId: string): string {
+    return 'deployment-content-live-' + sha256(solutionId + ':' + this.migrationTarget()) + '.json';
+  }
+  public async liveDeploymentContentRecovery(stored: StoredSolution): Promise<DeploymentContentTransfer> {
+    await this.assertStoredTarget(stored);
+    const record = await this.platformRecord<{ stage: MigrationStage }>(this.liveContentFile(stored.definition.id));
+    if (!record.value || !record.value.stage || record.value.stage.scope !== 'deploymentContent' ||
+      record.value.stage.solutionId !== stored.definition.id) { throw new Error('No live content-copy recovery is recorded for this destination.'); }
+    const transfer = await this.captureDeploymentContent(stored, record.value.stage.capturedAt);
+    if (transfer.stage.archiveHash !== record.value.stage.archiveHash) {
+      throw new Error('Live source content changed since the retained copy. Recovery is blocked; inspect the retained journal and destination. No create was retried.');
+    }
+    return transfer;
+  }
+  private async deploymentContentValue(transfer: DeploymentContentTransfer): Promise<SolutionPackage> {
+    if (!transfer.live) { return (await this.deploymentContentArchive(transfer.stage)).value; }
+    verifyPackage(transfer.value);
+    if (transfer.value.migration.scope !== 'deploymentContent' || transfer.stage.scope !== 'deploymentContent' ||
+      transfer.stage.solutionId !== transfer.value.solution.id || transfer.stage.archiveHash !== deploymentContentFingerprint(transfer.value.migration) ||
+      transfer.stage.capturedAt !== transfer.value.migration.source.capturedAt) { throw new Error('Live content review identity changed. Capture again.'); }
+    return transfer.value;
+  }
+  public async reviewDeploymentContent(stored: StoredSolution, transfer: DeploymentContentTransfer, mappings: MigrationMapping): Promise<MigrationReview> {
+    await this.assertStoredTarget(stored);
+    return this.reviewMigrationValue(stored, transfer.stage, mappings, await this.deploymentContentValue(transfer));
+  }
+  public async copyDeploymentContent(stored: StoredSolution, transfer: DeploymentContentTransfer, approved: MigrationReview,
+    confirmation: string, onProgress: (report: RunReport) => void): Promise<void> {
+    this.validateMigrationApproval(stored, transfer.stage, approved, confirmation);
+    await this.assertStoredTarget(stored);
+    let value = await this.deploymentContentValue(transfer);
+    const verify = async (currentStored: StoredSolution = stored): Promise<void> => {
+      const current = await this.captureDeploymentContent(currentStored, transfer.stage.capturedAt);
+      if (current.stage.archiveHash !== transfer.stage.archiveHash) {
+        throw new Error('Source content changed after review. No changed source payload was accepted; inspect any retained destination work.');
+      }
+      value = current.value;
+    };
+    if (transfer.live) { await verify(); }
+    await this.restoreMigrationValue(stored, transfer.stage, approved, confirmation, onProgress, value, transfer.live ? verify : undefined);
   }
   public async exportMigration(stored: StoredSolution, includeIssues: boolean = false): Promise<SolutionPackage> {
     this.migrationTarget(); await this.assertStoredTarget(stored); await this.preflight();
@@ -2579,6 +2757,20 @@ export class SharePointStore {
     }
   }
   private async migrationSecurity(stored: StoredSolution, stage: MigrationStage, value: SolutionPackage, mappings: MigrationMapping): Promise<string> {
+    if (value.migration.scope === 'deploymentContent') {
+      const desired = await this.release(stored);
+      const review = await this.security.review(desired, stored.bindings, stored.groupMappings || {});
+      if (solutionSecurityNeedsApply(review)) {
+        throw new Error('Compare and apply the solution-defined destination security before copying content. ' + review.blockers.join('; '));
+      }
+      const destinationStates: Object[] = [review.fingerprint];
+      for (const resource of value.migration.resources) {
+        const target = await this.resolveSecurityTarget(desired, 'resource', resource.resourceId, stored.bindings, false);
+        destinationStates.push({ target, inheritance: await this.request(target.path + '?$select=HasUniqueRoleAssignments'),
+          assignments: await this.collection(target.path + '/roleassignments?$expand=Member,RoleDefinitionBindings') });
+      }
+      return sha256(JSON.stringify(destinationStates));
+    }
     const membership = await this.reviewMigrationMemberships(stored, stage, mappings);
     if (membership.groups.some(group => group.add.length > 0)) { throw new Error('Destination group memberships differ. Review/apply memberships separately before reviewing content restore.'); }
     const states: Object[] = [membership];
@@ -2627,8 +2819,20 @@ export class SharePointStore {
     return current;
   }
   public async reviewMigration(stored: StoredSolution, stage: MigrationStage, mappings: MigrationMapping): Promise<MigrationReview> {
-    await this.assertStoredTarget(stored); await this.preflight(); await this.checkEnvironment(true);
+    await this.assertStoredTarget(stored);
     const value = await this.readMigrationArchive(stage);
+    if (value.migration.scope) { throw new Error('Review selected deployment content through Copy Content, not strict Current-State Migration.'); }
+    return this.reviewMigrationValue(stored, stage, mappings, value);
+  }
+  private async reviewMigrationValue(stored: StoredSolution, stage: MigrationStage, mappings: MigrationMapping, value: SolutionPackage): Promise<MigrationReview> {
+    await this.assertStoredTarget(stored); await this.preflight(); await this.checkEnvironment(true);
+    verifyPackage(value);
+    const contentOnly = value.migration.scope === 'deploymentContent';
+    if (contentOnly && (value.migration.source.webUrl === this.webUrl ||
+      value.migration.source.webId.toLowerCase() === this.targetContext.destination.webId.toLowerCase() &&
+      value.migration.source.siteId.toLowerCase() === this.targetContext.destination.siteId.toLowerCase())) {
+      throw new Error('Content source and destination must be different native webs.');
+    }
     if (stage.solutionId !== stored.definition.id) { throw new Error('Staged archive belongs to another solution.'); }
     const solution = await this.release(stored);
     const source = clone(value.solution); source.releaseId = '';
@@ -2701,9 +2905,11 @@ export class SharePointStore {
         throw new Error('A text/HTML field embeds a source-local reference requiring explicit supported relocation: ' + field.internalName);
       }
     })));
-    const pages = await this.reviewPages(stored);
-    if (pages.blockers.length || pages.pages.some(page => page.action !== 'Unchanged')) {
-      throw new Error('Restore/verify the refreshed captured pages and assets through the existing separately reviewed Pages workflow before content restore.');
+    if (!contentOnly) {
+      const pages = await this.reviewPages(stored);
+      if (pages.blockers.length || pages.pages.some(page => page.action !== 'Unchanged')) {
+        throw new Error('Restore/verify the refreshed captured pages and assets through the existing separately reviewed Pages workflow before content restore.');
+      }
     }
     review.security = await this.migrationSecurity(stored, stage, value, mappings);
     review.fingerprint = migrationReviewFingerprint(review); return review;
@@ -2736,14 +2942,26 @@ export class SharePointStore {
         record.journal.review.fingerprint !== migrationReviewFingerprint(record.journal.review)) { throw new Error('Migration recovery record has an invalid target/archive/review identity.'); }
       return record;
     }
-    public async restoreMigrationContent(stored: StoredSolution, stage: MigrationStage, approved: MigrationReview,
-      confirmation: string, onProgress: (report: RunReport) => void): Promise<void> {
+    private validateMigrationApproval(stored: StoredSolution, stage: MigrationStage, approved: MigrationReview, confirmation: string): void {
       if (confirmation !== stored.definition.name + ' @ ' + this.webUrl || approved.target !== this.migrationTarget() ||
         approved.archiveHash !== stage.archiveHash || approved.fingerprint !== migrationReviewFingerprint(approved)) {
         throw new Error('Restore requires the exact solution @ destination URL, archive hash and reviewed marker/container/principal identities.');
       }
-      await this.assertStoredTarget(stored); await this.preflight();
+    }
+    public async restoreMigrationContent(stored: StoredSolution, stage: MigrationStage, approved: MigrationReview,
+      confirmation: string, onProgress: (report: RunReport) => void): Promise<void> {
+      this.validateMigrationApproval(stored, stage, approved, confirmation);
+      await this.assertStoredTarget(stored);
       const value = await this.readMigrationArchive(stage);
+      if (value.migration.scope) { throw new Error('Restore deployment content through Copy Content, not strict Current-State Migration.'); }
+      return this.restoreMigrationValue(stored, stage, approved, confirmation, onProgress, value);
+    }
+    private async restoreMigrationValue(stored: StoredSolution, stage: MigrationStage, approved: MigrationReview,
+      confirmation: string, onProgress: (report: RunReport) => void, value: SolutionPackage, verifySource?: (current: StoredSolution) => Promise<void>): Promise<void> {
+      this.validateMigrationApproval(stored, stage, approved, confirmation);
+      await this.assertStoredTarget(stored); await this.preflight();
+      verifyPackage(value);
+      const contentOnly = value.migration.scope === 'deploymentContent';
       const solution = await this.release(stored);
       if (sha256(JSON.stringify(solution)) !== approved.definition || approved.releaseId !== stored.currentRelease) {
         throw new Error('Published migration definition/release changed. No restoration was started.');
@@ -2758,7 +2976,7 @@ export class SharePointStore {
         token = record.token; journal = record.journal;
         await this.lockedRow(stored.rowId, token);
       } else {
-        const current = await this.reviewMigration(stored, stage, approved.mappings);
+        const current = await this.reviewMigrationValue(stored, stage, approved.mappings, value);
         if (current.fingerprint !== approved.fingerprint) { throw new Error('Migration destination changed after review. Review again.'); }
         token = newId(); await this.acquire(stored, token);
         journal = newMigrationJournal(current, value.migration); record = { token, journal };
@@ -2790,8 +3008,10 @@ export class SharePointStore {
         const lockedStored = await this.migrationLockedStored(stored, token);
         await this.migrationMappings(value, approved.mappings);
         if (await this.migrationSecurity(lockedStored, stage, value, approved.mappings) !== approved.security) { throw new Error('Destination ACLs/memberships changed after review.'); }
-        const pages = await this.reviewPages(lockedStored);
-        if (pages.blockers.length || pages.pages.some(page => page.action !== 'Unchanged')) { throw new Error('Reviewed pages/assets changed.'); }
+        if (!contentOnly) {
+          const pages = await this.reviewPages(lockedStored);
+          if (pages.blockers.length || pages.pages.some(page => page.action !== 'Unchanged')) { throw new Error('Reviewed pages/assets changed.'); }
+        }
         for (const container of approved.containers) {
           const binding = stored.bindings.filter(candidate => candidate.resourceId === container.resourceId)[0];
           await this.assertClaim(solution.id, binding);
@@ -2810,8 +3030,12 @@ export class SharePointStore {
           }
         }
         await persist();
+        if (verifySource) {
+          const liveUrl = this.libraryUrl + '/' + this.liveContentFile(solution.id);
+          await this.writeFile(liveUrl, { stage }, await getEtag(liveUrl), solution.id, 'DeploymentContentSource', solution.releaseId);
+        }
         runId = await this.migrationRunIndex(report);
-        const transport = this.migrationRestoreTransport(lockedStored, value, token, persist);
+        const transport = this.migrationRestoreTransport(lockedStored, value, token, persist, stage.archiveHash);
         await restoreMigration(solution, value.migration, journal, transport);
         if (await this.migrationSecurity(await this.migrationLockedStored(stored, token), stage, value, approved.mappings) !== approved.security) {
           throw new Error('Destination security changed during restore. Content is retained; complete certification is blocked.');
@@ -2829,6 +3053,10 @@ export class SharePointStore {
             if (!equal(attachments.map(file => file.FileName).sort(), expected)) { throw new Error('Unexpected or missing destination attachments. Complete certification is blocked.'); }
           }
         }
+        if (verifySource) { await verifySource(await this.migrationLockedStored(stored, token)); }
+        (journal.audit || []).forEach(result => {
+          report.warnings.push('Metadata Preservation ' + result.key + ': ' + JSON.stringify(result));
+        });
         report.status = 'Succeeded'; report.finished = new Date().toISOString(); await persist(); await this.releaseLock(stored.rowId, token);
       } catch (error) {
         journal.completed = false; report.status = 'Failed'; report.error = message(error); report.finished = new Date().toISOString();
@@ -2837,7 +3065,7 @@ export class SharePointStore {
       }
     }
     private migrationRestoreTransport(stored: StoredSolution, value: SolutionPackage, token: string,
-      persist: () => Promise<void>): MigrationRestoreTransport {
+      persist: () => Promise<void>, archiveHash: string): MigrationRestoreTransport {
       const path = (container: MigrationContainer): string => "/web/lists(guid'" + byId(container.listId) + "')";
       const claim = async (container: MigrationContainer): Promise<void> => {
         const binding = stored.bindings.filter(candidate => candidate.resourceId === container.resourceId && candidate.listId === container.listId)[0];
@@ -2872,6 +3100,43 @@ export class SharePointStore {
       return {
         save: async () => persist(),
         guard: async () => { await this.lockedRow(stored.rowId, token); await this.assertStoredTarget(stored); await this.verifyTarget(); },
+        audit: async (container, row, itemId, verifyOnly) => {
+          await claim(container);
+          const itemPath = path(container) + '/items(' + itemId + ')';
+          const current = await read(container, row, migrationRowMarker(archiveHash, container.resourceId, row.sourceId));
+          if (!current || current.Id !== itemId) { throw new Error('Preservation target identity changed.'); }
+          return preserveContentMetadata(row.audit, container.resourceId + ':' + row.sourceId, itemId, verifyOnly, {
+            user: async login => {
+              const user = await this.request<{ Id: number; LoginName: string; PrincipalType: number }>(
+                "/web/siteusers/getByLoginName(@login)?@login='" + odata(login) + "'&$select=Id,LoginName,PrincipalType");
+              if (!user || user.PrincipalType !== 1 || !user.Id || typeof user.LoginName !== 'string') { throw new Error('Existing destination user could not be verified.'); }
+              return user.LoginName;
+            },
+            write: async formValues => {
+              await this.lockedRow(stored.rowId, token); await this.verifyTarget(); await claim(container);
+              const response = await this.request<{ results?: { FieldName: string; HasException: boolean; ErrorMessage?: string }[];
+                ValidateUpdateListItem?: { results: { FieldName: string; HasException: boolean; ErrorMessage?: string }[] } }>(
+                itemPath + '/ValidateUpdateListItem', 'POST', JSON.stringify({ formValues, bNewDocumentUpdate: true }));
+              return response && (response.results || response.ValidateUpdateListItem && response.ValidateUpdateListItem.results);
+            },
+            read: async warn => {
+              const item = await this.request<{ Created: string; Modified: string; AuthorId: number; EditorId: number }>(
+                itemPath + '?$select=Created,Modified,AuthorId,EditorId');
+              const actual: { [field: string]: string } = { Created: item.Created, Modified: item.Modified };
+              for (const person of [{ field: 'Author', id: item.AuthorId }, { field: 'Editor', id: item.EditorId }]) {
+                try {
+                  const user = await this.request<{ LoginName: string }>('/web/getuserbyid(' + person.id + ')?$select=LoginName');
+                  if (!user || typeof user.LoginName !== 'string' || !user.LoginName) { throw new Error('Destination metadata account is unverifiable.'); }
+                  actual[person.field] = user.LoginName;
+                } catch (error) {
+                  console.error('[SolutionInfrastructure] Optional metadata account reread failed.', error);
+                  warn(person.field + ': destination identity could not be reread; other metadata verification continued.');
+                }
+              }
+              return actual;
+            }
+          });
+        },
         marker: async (container, verifyOnly) => {
           await claim(container);
           const fields = await this.collection<FieldRow>(path(container) + '/fields');
@@ -3438,15 +3703,41 @@ export class SharePointStore {
     }
     this.progress('snapshot', stored.definition.name);
     const release = pendingColumnResolution(stored.definition) ? clone(stored.definition) : await this.release(stored);
-    const state = await this.inventory(undefined, { solution: release, bindings: stored.bindings, captures: stored.captures || [], cleanup });
+    const policy = (await this.managedColumnPolicy()).value;
+    const effective = managedColumnDefinition(release, policy);
+    const state = await this.inventory(undefined, { solution: effective, bindings: stored.bindings, captures: stored.captures || [], cleanup });
     this.progress('planning', stored.definition.name);
-    return this.capturedPlan(stored, release, state, cleanup);
+    const plan = this.capturedPlan(stored, effective, state, cleanup, policy);
+    for (const column of policy.columns.filter(value => !value.retired && value.source === 'site' &&
+      release.resources.some(resource => value.appliesTo === 'both' || value.appliesTo === resource.kind))) {
+      try {
+        const site = await this.managedSiteField(column);
+        const source = fieldSchema(site.SchemaXml).getAttribute('SourceID');
+        for (const resource of effective.resources.filter(value => column.appliesTo === 'both' || column.appliesTo === value.kind)) {
+          const binding = stored.bindings.filter(value => value.resourceId === resource.id)[0];
+          const actual = binding && state.filter(value => value.id.toLowerCase() === binding.listId.toLowerCase())[0];
+          const field = actual && actual.fields.filter(value => value.id.toLowerCase() === managedColumnNativeId(column))[0];
+          if (field && field.siteColumnSource !== source) {
+            throw new Error('Required list column is not linked to the destination site-column source: ' + resource.name + '/' + column.field.title);
+          }
+        }
+      } catch (error) {
+        console.error('[SolutionInfrastructure] Required managed site column failed preflight.', error);
+        const reason = message(error); plan.blockers.push(reason);
+        plan.issues.push({ key: 'policy:' + column.field.id, resourceId: '', objectId: column.field.id, kind: 'global',
+          code: 'managedSiteColumn', label: column.field.title, message: reason });
+      }
+    }
+    if (plan.issues.some(issue => issue.code === 'managedSiteColumn')) {
+      plan.fingerprint = sha256(JSON.stringify({ plan: plan.fingerprint, blockers: plan.blockers }));
+    }
+    return plan;
   }
-  private capturedPlan(stored: StoredSolution, definition: SolutionDefinition, state: LiveResource[], cleanup: boolean): Plan {
+  private capturedPlan(stored: StoredSolution, definition: SolutionDefinition, state: LiveResource[], cleanup: boolean, policy?: ManagedColumnPolicy): Plan {
     const captures = stored.captures || [];
     this.validateCaptures(captures);
     const bindings = captureBindings(stored.bindings, captures, state, this.webUrl);
-    const plan = makePlan(definition, this.webUrl, state, bindings, cleanup);
+    const plan = makePlan(definition, this.webUrl, state, bindings, cleanup, policy);
     captures.forEach(capture => {
       const resource = definition.resources.filter(value => value.id === capture.resourceId)[0];
       if (!resource) { throw new Error('A captured registration no longer belongs to the compared snapshot. Publish the saved design and compare again.'); }
@@ -3466,7 +3757,7 @@ export class SharePointStore {
     if (draft.etag !== stored.draftEtag || !equal(draft.definition, stored.definition) || current.fingerprint !== approved.fingerprint) {
       throw new Error('The draft, snapshot, registration or site changed. Reload and compare again before resolving.');
     }
-    const snapshot = clone(current.solution); snapshot.releaseId = '';
+    const snapshot = withoutManagedColumns(current.solution); snapshot.releaseId = '';
     const saved = clone(stored.definition); saved.releaseId = '';
     if (!equal(snapshot, saved)) { throw new Error('The saved draft differs from the compared snapshot. Publish Snapshot and compare again before resolving an issue.'); }
     const issue = (current.issues || []).filter(value => value.key === key)[0];
@@ -3548,9 +3839,9 @@ export class SharePointStore {
     const current = await this.compare(stored, cleanup);
     if (current.fingerprint !== plan.fingerprint) { throw new Error('Compare changed. Review the plan again before reviewing solution security.'); }
     const saved = clone(stored.definition); saved.releaseId = '';
-    const published = clone(plan.solution); published.releaseId = '';
+    const published = withoutManagedColumns(plan.solution); published.releaseId = '';
     if (!equal(saved, published)) { throw new Error('Publish the current saved design before reviewing its security deployment.'); }
-    return this.security.review(plan.solution, await this.reviewedSecurityBindings(stored, resolutions),
+    return this.security.review(withoutManagedColumns(plan.solution), await this.reviewedSecurityBindings(stored, resolutions),
       { ...(stored.groupMappings || {}), ...groupMappings }, folderOwners);
   }
 
@@ -4367,7 +4658,7 @@ export class SharePointStore {
     }
   }
 
-  private async executeOperation(op: Operation, solution: SolutionDefinition, bindings: Binding[]): Promise<void> {
+  private async executeOperation(op: Operation, solution: SolutionDefinition, bindings: Binding[], policy?: ManagedColumnPolicy): Promise<void> {
     const resource = solution.resources.filter(value => value.id === op.resourceId)[0];
     let binding = bindings.filter(value => value.resourceId === op.resourceId)[0];
     if (op.action === 'createResource') {
@@ -4400,15 +4691,42 @@ export class SharePointStore {
         ...(override.title !== undefined ? { Title: override.title } : {}),
         ...(override.description !== undefined ? { Description: override.description } : {})
       }), '*');
-    } else if (op.action === 'createField' || op.action === 'updateField') {
+    } else if (op.action === 'createField' || op.action === 'registerField' || op.action === 'updateField') {
       const field = resource.fields.filter(value => value.id === op.objectId)[0];
+      const column = policy && policy.columns.filter(value => !value.retired && value.field.id === op.objectId)[0];
+      if (isManagedColumnId(op.objectId) && !column) { throw new Error('Managed columns require their reviewed central policy.'); }
+      if (op.action === 'registerField') {
+        const row = await this.request<FieldRow>(path + "/fields(guid'" + managedColumnNativeId(column) + "')");
+        const site = column.source === 'site' ? await this.managedSiteField(column) : undefined;
+        if (row.InternalName !== field.internalName || row.TypeAsString !== field.type || liveField(row).protected) {
+          throw new Error('Managed column identity changed before registration.');
+        }
+        if (site && fieldSchema(row.SchemaXml).getAttribute('SourceID') !== fieldSchema(site.SchemaXml).getAttribute('SourceID')) {
+          throw new Error('The destination list column is not linked to the required site column source.');
+        }
+        binding.fields[field.id] = { id: row.Id, name: row.InternalName };
+        return;
+      }
       if (op.action === 'createField') {
         const target = bindings.filter(value => value.resourceId === field.lookupResourceId)[0];
+        const site = column && column.source === 'site' ? await this.managedSiteField(column) : undefined;
+        const schemaXml = site ? site.SchemaXml : column ? fieldXml(field).replace('<Field ',
+          '<Field ID="{' + managedColumnNativeId(column) + '}" ') : fieldXml(field, target ? target.listId : '');
         const created = await this.provisioningRequest<FieldRow>(path + '/fields/createFieldAsXml', 'POST', JSON.stringify({
-          parameters: { __metadata: { type: 'SP.XmlSchemaFieldCreationInformation' }, SchemaXml: fieldXml(field, target ? target.listId : ''), Options: 8 }
+          parameters: { __metadata: { type: 'SP.XmlSchemaFieldCreationInformation' }, SchemaXml: schemaXml, Options: 8 }
         }));
+        if (column) {
+          const verified = await this.request<FieldRow>(path + "/fields(guid'" + managedColumnNativeId(column) + "')");
+          if (byId(created.Id).toLowerCase() !== managedColumnNativeId(column) ||
+              byId(verified.Id).toLowerCase() !== managedColumnNativeId(column) || verified.InternalName !== field.internalName ||
+              verified.TypeAsString !== field.type || site &&
+              fieldSchema(verified.SchemaXml).getAttribute('SourceID') !== fieldSchema(site.SchemaXml).getAttribute('SourceID')) {
+            throw new Error('Managed column creation could not be verified against its exact native identity and site-column source.');
+          }
+        }
         binding.fields[field.id] = { id: created.Id, name: created.InternalName };
       } else {
+        if (column && column.source === 'site') { throw new Error('Shared site-column settings cannot be overridden through managed-column Apply.'); }
         const fieldPath = path + "/fields(guid'" + byId(binding.fields[field.id].id) + "')";
         const metadata = { type: 'SP.Field' + (field.type === 'Text' ? 'Text' : field.type === 'Note' ? 'MultiLineText' : field.type === 'Lookup' ? 'Lookup' : field.type === 'User' ? 'User' : field.type === 'URL' ? 'Url' : field.type) };
         const current = field.enforceUniqueValues !== undefined || field.noteTextMode !== undefined ? await this.request<FieldRow>(fieldPath) : undefined;
@@ -4477,7 +4795,7 @@ export class SharePointStore {
         approved.solution.id !== stored.definition.id || pendingColumnResolution(stored.definition) || this.applyLease) {
       throw new Error('Authorize this Compare and finish any already-started column operation before applying staged changes.');
     }
-    const publishedDefinition = clone(approved.solution); publishedDefinition.releaseId = '';
+    const publishedDefinition = withoutManagedColumns(approved.solution); publishedDefinition.releaseId = '';
     const savedDefinition = clone(stored.definition); savedDefinition.releaseId = '';
     if (!equal(publishedDefinition, savedDefinition)) { throw new Error('Publish the saved draft and compare again before combined Apply. Unpublished changes are not implicitly approved.'); }
     validateDeferredResolutions(approved, resolutions);
@@ -4496,14 +4814,16 @@ export class SharePointStore {
     }
     if (requiresSolutionSecurity(approved.solution) && !securityReview) { throw new Error('Review destination solution security before Apply; no security is implicitly approved.'); }
     if (securityReview) {
-      await this.security.verifyBeforeInfrastructure(securityReview, approved.solution, await this.reviewedSecurityBindings(stored, resolutions));
+      await this.security.verifyBeforeInfrastructure(securityReview, withoutManagedColumns(approved.solution), await this.reviewedSecurityBindings(stored, resolutions));
     }
     let expectedInventory = await this.solutionInventory(stored.definition, stored.bindings, stored.captures, cleanup);
-    if (this.capturedPlan(stored, approved.solution, expectedInventory, cleanup).fingerprint !== approved.fingerprint) {
+    if (this.capturedPlan(stored, approved.solution, expectedInventory, cleanup, approved.managedColumns).fingerprint !== approved.fingerprint) {
       throw new Error('The site changed during resolution preflight; no Apply operation was started.');
     }
     const token = newId();
     const report: RunReport = { ...this.runMetadata(stored, 'snapshot', 'Infrastructure'), id: token,
+      ...(approved.managedColumns ? { managedColumns: { revision: approved.managedColumns.revision,
+        fingerprint: managedPolicyFingerprint(approved.managedColumns) } } : {}),
       solutionId: stored.definition.id, releaseId: stored.currentRelease, target: this.webUrl,
       started: new Date().toISOString(), finished: '', status: 'Running', error: '', warnings: [],
       deferredApply: { baseFingerprint: approved.fingerprint, baseReleaseId: stored.currentRelease,
@@ -4545,7 +4865,7 @@ export class SharePointStore {
       const locked = await this.compare(stored, cleanup);
       if (locked.fingerprint !== approved.fingerprint) { throw new Error('The reviewed site changed while acquiring the Apply lock.'); }
       if (securityReview) {
-        await this.security.verifyBeforeInfrastructure(securityReview, approved.solution, await this.reviewedSecurityBindings(stored, resolutions));
+        await this.security.verifyBeforeInfrastructure(securityReview, withoutManagedColumns(approved.solution), await this.reviewedSecurityBindings(stored, resolutions));
       }
       const rank = (resolution: DeferredResolution): number => resolution.action === 'capture' || resolution.action === 'adopt' || resolution.action === 'missing' ||
         resolution.action === 'registration' ? 0 : resolution.action === 'recreate' ? 1 : resolution.action === 'replace' ? 2 : 3;
@@ -4615,8 +4935,10 @@ export class SharePointStore {
       infrastructure.status = 'Executing'; await persist();
       const beforeInfrastructure = await this.solutionInventory(working.definition, working.bindings, working.captures, cleanup);
       assertResolutionInventory(expectedInventory, beforeInfrastructure);
-      const remaining = makePlan(working.definition, this.webUrl,
-        await this.inventory(undefined, { solution: working.definition, bindings: working.bindings, captures: [], cleanup }), working.bindings, cleanup);
+      await this.assertManagedPolicy(approved.managedColumns);
+      const effective = managedColumnDefinition(working.definition, approved.managedColumns || emptyManagedColumnPolicy());
+      const remaining = makePlan(effective, this.webUrl,
+        await this.inventory(undefined, { solution: effective, bindings: working.bindings, captures: [], cleanup }), working.bindings, cleanup, approved.managedColumns);
       if (remaining.blockers.length) { throw new Error('The staged resolutions leave unresolved configuration blockers: ' + remaining.blockers.join(' ')); }
       await this.apply(working, remaining, cleanup, confirmation, childProgress, lease);
       await acceptWorking(); infrastructure.status = 'Succeeded';
@@ -4632,7 +4954,7 @@ export class SharePointStore {
           target.groupMappings = clone(this.security.lastResult.groups);
         }); }
       }
-      const before = clone(approved.solution); before.releaseId = '';
+      const before = withoutManagedColumns(approved.solution); before.releaseId = '';
       const after = clone(working.definition); after.releaseId = '';
       report.deferredApply.needsPublish = !equal(before, after);
       if (report.deferredApply.needsPublish) {
@@ -4666,8 +4988,10 @@ export class SharePointStore {
     if (!solutionNameMatches(confirmation, approved.solution.name)) { throw new Error('Type the exact solution name to authorize execution. Leading and trailing whitespace is ignored; case and internal spacing must match.'); }
     if (approved.target !== this.webUrl || approved.solution.id !== stored.definition.id) { throw new Error('Plan target/solution mismatch.'); }
     approved.solution.resources.forEach(resource => resource.views.forEach(view => this.validateCaml(view)));
-    const current = lease ? makePlan(stored.definition, this.webUrl,
-      await this.inventory(undefined, { solution: stored.definition, bindings: stored.bindings, captures: [], cleanup }), stored.bindings, cleanup) : await this.compare(stored, cleanup);
+    await this.assertManagedPolicy(approved.managedColumns);
+    const effective = lease ? managedColumnDefinition(stored.definition, approved.managedColumns || emptyManagedColumnPolicy()) : undefined;
+    const current = lease ? makePlan(effective, this.webUrl,
+      await this.inventory(undefined, { solution: effective, bindings: stored.bindings, captures: [], cleanup }), stored.bindings, cleanup, approved.managedColumns) : await this.compare(stored, cleanup);
     if (current.fingerprint !== approved.fingerprint) { throw new Error('Site or release changed after preview. Compare again.'); }
     if (current.blockers.length) { throw new Error('Resolve every blocker before applying.'); }
     this.validateBindings(stored.bindings);
@@ -4686,6 +5010,8 @@ export class SharePointStore {
       ...this.runMetadata(stored, lease ? 'draft' : 'snapshot', lease ? 'InfrastructureStep' : 'Infrastructure'),
       ...(lease ? { parentRunId: token } : {}),
       id: childId, solutionId: stored.definition.id, releaseId: current.solution.releaseId, target: this.webUrl,
+      ...(current.managedColumns ? { managedColumns: { revision: current.managedColumns.revision,
+        fingerprint: managedPolicyFingerprint(current.managedColumns) } } : {}),
       started: new Date().toISOString(), finished: '', status: 'Running', error: '',
       operations: current.operations.map(op => ({ key: op.key, label: op.label, status: 'Pending', error: '' }))
     };
@@ -4728,6 +5054,7 @@ export class SharePointStore {
       await persist();
       for (let index = 0; index < current.operations.length; index++) {
         await this.lockedRow(stored.rowId, token);
+        await this.assertManagedPolicy(current.managedColumns);
         const operation = current.operations[index]; const progress = report.operations[index];
         const blocked = unavailable.filter(value => value.resourceId === operation.resourceId)[0];
         if (unavailable.length && operation.destructive || blocked) {
@@ -4739,7 +5066,7 @@ export class SharePointStore {
         progress.status = 'Executing';
         this.progress('apply', operation.label, index, current.operations.length);
         await persist();
-        try { await this.executeOperation(operation, current.solution, bindings); } catch (error) {
+        try { await this.executeOperation(operation, current.solution, bindings, current.managedColumns); } catch (error) {
           const failure: ProvisioningError = error;
           if (!failure || !failure.operationRejected) { throw error; }
           progress.error = message(error);
@@ -4764,8 +5091,9 @@ export class SharePointStore {
         report.finished = new Date().toISOString();
         await persist();
       } else {
+        await this.assertManagedPolicy(current.managedColumns);
         const verification = makePlan(current.solution, this.webUrl,
-          await this.inventory(undefined, { solution: current.solution, bindings, captures: [], cleanup }), bindings, cleanup);
+          await this.inventory(undefined, { solution: current.solution, bindings, captures: [], cleanup }), bindings, cleanup, current.managedColumns);
         if (verification.blockers.length || verification.operations.length) { throw new Error('Post-apply verification found differences. Inspect the site and compare again.'); }
         report.status = 'Succeeded';
         report.finished = new Date().toISOString();
@@ -4981,9 +5309,9 @@ export class SharePointStore {
 
   public async captureResource(solution: SolutionDefinition, listId: string, bindings: Binding[]): Promise<{ resource: ResourceDefinition; warnings: string[]; systemColumns: string[] }> {
     const live = (await this.inventory([listId])).filter(value => value.id.toLowerCase() === byId(listId).toLowerCase())[0];
-    return this.captureLiveResource(solution, live, bindings);
+    return this.captureLiveResource(solution, live, bindings, false, (await this.managedColumnPolicy()).value);
   }
-  private captureLiveResource(solution: SolutionDefinition, live: LiveResource, bindings: Binding[], inPlace: boolean = false):
+  private captureLiveResource(solution: SolutionDefinition, live: LiveResource, bindings: Binding[], inPlace: boolean = false, policy?: ManagedColumnPolicy):
     { resource: ResourceDefinition; warnings: string[]; systemColumns: string[] } {
     if (!live || (live.kind !== 'list' && live.kind !== 'library') || live.description.indexOf('[SPS-SIM:') === 0) {
       throw new Error('Select an ordinary list/library, not manager storage or a special template.');
@@ -5014,6 +5342,10 @@ export class SharePointStore {
       resource.builtInOverrides = [{ internalName: 'Title', title: title.title, description: title.description || '' }];
     } else if (title) { warnings.push('Excluded unsupported built-in Title metadata. Its identity/type or metadata permissions are not supported.'); }
     live.fields.filter(value => !value.protected).forEach(actual => {
+      if (policy && policy.columns.some(column => managedColumnNativeId(column) === actual.id.toLowerCase())) {
+        warnings.push('Centrally managed column is retained through policy, not copied into ordinary solution columns: ' + actual.internalName);
+        return;
+      }
       if (fieldTypes.indexOf(actual.type as FieldDefinition['type']) < 0 || ['ID', 'Title'].indexOf(actual.internalName) >= 0) {
         warnings.push('Excluded unsupported column: ' + actual.internalName + ' (' + actual.type + ')');
         return;
@@ -5089,6 +5421,8 @@ export class SharePointStore {
     listIds.forEach(id => byId(id));
     this.validateCaptures(pending);
     const inventory = await this.inventory(listIds); const design = clone(definition); const temporary = clone(bindings);
+    const policy = (await this.managedColumnPolicy()).value;
+    const sourceIdentity = await this.identity(this.webUrl);
     pending.filter(capture => definition.resources.some(value => value.id === capture.resourceId) &&
       !temporary.some(value => value.resourceId === capture.resourceId)).forEach(capture => temporary.push(clone(capture.binding)));
     const originals: { [id: string]: ResourceDefinition } = {};
@@ -5126,7 +5460,7 @@ export class SharePointStore {
     Object.keys(sources).forEach(id => {
       const live = sources[id]; this.progress('capture', live.title, review.registrations.length, listIds.length);
       const original = originals[id]; const previousBinding = bindings.filter(value => value.resourceId === id)[0];
-      const captured = this.captureLiveResource(design, live, temporary, true);
+      const captured = this.captureLiveResource(design, live, temporary, true, policy);
       captured.resource.id = id;
       const resource = mergeCapturedResource(original, captured.resource, live, previousBinding);
       if (original) {
@@ -5149,10 +5483,14 @@ export class SharePointStore {
         }
       }
       design.resources[design.resources.map(value => value.id).indexOf(id)] = resource;
-      review.changes = review.changes.concat(captureChanges(original, resource));
       review.warnings = review.warnings.concat(captured.warnings.map(warning => live.title + ': ' + warning));
       if (captured.systemColumns.length) { review.systemColumns.push({ title: live.title, columns: captured.systemColumns }); }
       const registration = captureRegistration(resource, live, this.webUrl, previousBinding);
+      if (!resource.contentSource || resource.contentSource.webUrl === this.webUrl) {
+        resource.contentSource = { webUrl: this.webUrl, siteId: sourceIdentity.siteId, webId: sourceIdentity.webId,
+          listId: live.id, fields: clone(registration.binding.fields) };
+      }
+      review.changes = review.changes.concat(captureChanges(original, resource));
       if (!equal(previousBinding, registration.binding)) {
         review.changes.push({ label: live.title + ' / Native Registrations',
           before: previousBinding ? JSON.stringify(previousBinding) : '', after: JSON.stringify(registration.binding) });
@@ -5169,6 +5507,12 @@ export class SharePointStore {
     if (review !== this.captureReview || review.fingerprint !== captureReviewFingerprint(review) || review.blockers.length ||
         !equal(review.base, definition) || !equal(review.bindings, bindings)) { throw new Error('Capture review changed or has unresolved dependencies. Review again before accepting draft changes.'); }
     await this.preflight();
+    const identity = await this.identity(this.webUrl);
+    if (review.definition.resources.some(resource => review.registrations.some(registration => registration.resourceId === resource.id) &&
+      resource.contentSource && resource.contentSource.webUrl === this.webUrl &&
+      (resource.contentSource.siteId !== identity.siteId || resource.contentSource.webId !== identity.webId))) {
+      throw new Error('The acquired source site/web identity changed after review. Recapture before accepting.');
+    }
     captureBindings(bindings, review.registrations, await this.inventory(review.registrations.map(capture => capture.listId)), this.webUrl);
     await this.verifyCaptureSetOwnership(definition.id, review.registrations);
     this.captureReview = undefined;

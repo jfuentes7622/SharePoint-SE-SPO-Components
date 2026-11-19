@@ -9,6 +9,187 @@ used by the web part. PowerShell supports developer package validation and the
 separately authenticated, operator-run Power Platform companion described below;
 the browser never runs it.
 
+## Managed Column Policy (.94)
+
+Use **Global Settings > Managed Columns** to define a centrally governed baseline
+for solution-owned lists and libraries using the same Manager storage. This is
+not a per-web-part preference or a farm-wide list-creation hook. New and existing
+solutions always include the current policy in their next reviewed Compare/Apply;
+ordinary solution editors cannot opt out or edit/delete policy columns.
+
+1. Select **Add Managed Column**, enter its immutable internal name/type, display
+   name, description, optional default, choices (one per line), required/indexed
+   settings, and whether it applies to lists, libraries or both.
+2. Alternatively enter a same-origin **Reference Site URL**, select **Browse Site
+   Columns**, check supported custom site columns, then **Use Selected Site
+   Columns**. Their verified GUIDs and supported definitions are retained as
+   site-column references, not converted to ordinary local columns. Selecting an
+   already-configured reference refreshes its supported definition for review.
+3. Review the policy, acknowledge its deployment impact and **Save Policy**.
+   Existing central storage permissions/preflight govern this operation. Saving
+   only versions the central policy; it does not change deployed lists or records.
+4. On **Lists and Libraries**, review the separate read-only **Managed Columns**
+   section. Reload it after outside changes. Save/publish ordinary solution
+   edits normally, then **Compare** and explicitly authorize **Apply**.
+
+Compare composes an effective deployment schema without storing the policy fields
+as editable solution columns. It records the exact policy revision/content;
+Apply rechecks the policy before mutations and at verification. A change after
+review requires another Compare. Parent/child infrastructure journals retain the
+reviewed policy revision and fingerprint. Successful native column operations
+retain ordinary ownership bindings and post-apply checks.
+
+Manager-defined policy fields use stable logical/native identities. Newly added
+policy columns are added on the next Apply, including for previously deployed
+resources. Missing policy columns can be recreated after explicit review, but
+deleted values are not restored. Name/type/ownership conflicts are blockers;
+existing ordinary columns are not silently adopted, renamed or replaced.
+Acquisition/recapture recognizes known policy identities instead of copying them
+into editable columns. Views using columns excluded by capture still require
+review of the existing capture warnings.
+
+Site-column requirements are destination-local: the required GUID must exist in
+the destination web's available site columns with matching supported settings.
+Missing columns, incompatible definitions, same-name/different-GUID columns and
+incorrect list-column SourceID are blockers. Attachment uses the destination's
+exact schema, retaining its GUID/SourceID, and verifies the resulting identity.
+Manager never creates or updates the shared site-column definition and never
+falls back to a newly invented local field. Provision/update the native site
+column separately, including its propagation to existing lists, then compare
+again. Real inheritance and update propagation require SE test-farm acceptance.
+
+Internal names, types and source identities cannot be changed after policy save.
+Use **Retired (Keep Existing Columns and Data)** instead of deleting a policy
+entry. Retired entries remain as ownership history; their deployed fields are
+preserved even with cleanup enabled. Reactivating an entry resumes management.
+Removal of an entire solution resource remains the separately reviewed existing
+destructive resource operation, not a way to remove just its policy columns.
+
+Adding choices and ordinary metadata updates are reviewed normally. New required
+fields, tighter constraints or removed choices on populated content block until
+the affected data has been explicitly addressed. No backfill or choice-value
+rewrites happen automatically. Defaults affect normal future item creation, not
+existing records. Classification/Security choice columns are metadata, not
+permission enforcement. Protection is enforced in Manager; privileged native
+SharePoint edits outside Manager are detected on the next Compare, not prevented
+by an SPFx-only security boundary.
+
+The policy supports up to 30 entries (including retired entries) within each
+resource's existing 100-field budget. Existing supported field validation applies;
+global lookup columns are excluded because they need solution-specific target
+dependencies. The picker excludes protected/system/read-only and unsupported
+site fields. Global policy settings are local to Manager storage and are not
+included in ordinary solution JSON/ZIP exports: configure the destination
+Manager's policy separately before deployment. Managed columns are not ordinary
+dataset/content-mapping or view-designer fields; their values are not implicitly
+added to data exports or backfilled by schema Apply.
+
+## Selected Deployment Content and Managed Grants (.93)
+
+Acquired lists and libraries now retain their verified source web/site/list and
+column identities. Acquisition/recapture remains schema-only: it does not read
+business rows or file bytes. In **List / Library Settings**, opt in per resource:
+
+- **Include Data for Deployments** (lists).
+- **Include Files and Metadata for Deployments** (libraries).
+- Optionally **Preserve Created / Modified Metadata**.
+
+Existing definitions remain unchecked. Previously acquired resources need one
+recapture at the source to establish provenance. Recapturing on a different
+destination retains the original content source. Duplicated definitions retain
+source column mappings under their new logical IDs. The source URL is provenance,
+not authority to fetch another origin or reuse native identities.
+
+### Direct Copy
+
+1. Register the acquired source and destination as same-origin solution targets.
+   All opted-in resources must use one source web; split different source webs
+   into separate solutions. Include every lookup dependency explicitly.
+2. Save/publish the selection. Compare/apply destination structure and desired
+   solution security. Content copying is not an implicit infrastructure or
+   whole-solution deployment side effect.
+3. Under **Lists / Libraries > Deployment Content**, select **Capture Live Content**.
+   Inspect the bounded current inventory, metadata, source identities and hashes.
+   Source rows, attachments, library folders/files and supported metadata remain
+   temporary browser memory, never saved as definition datasets or a live-copy ZIP.
+4. Explicitly map people/group business values to verified existing destination
+   principals and resolve them. Native source item/user IDs are not reused.
+5. **Review Content Copy** verifies the published design, exact source/destination,
+   writable schemas, owned empty containers and solution-defined security. Review
+   the visible unique indexed `SIMMigrationKey` coordination column. Acknowledge
+   and type `solution name @ destination URL`, then **Copy Content**.
+
+Source/destination identity collisions, source drift, unselected lookup
+dependencies, unsupported types, existing destination content and size limits
+block rather than silently truncate, merge, overwrite or delete. Current bounds
+remain 5,000 rows, 500 files, 20 MB/file, 100 MB combined binaries and a 108 MB ZIP.
+Source files must satisfy the existing file-type allowlist. Required checkout,
+moderation, custom content-type selection, unique child ACLs and unsupported
+multi-value lookup/user fields retain the migration restrictions.
+
+### Offline Content Export and Import
+
+After capture, acknowledge content/download sensitivity and choose
+**Export Deployment Content**. The unmodified STORE-format ZIP extracts into a
+folder containing `solution.json`, `migration.json` (rows/metadata/manifest), and
+named files below `deployment-files/<resource>/<source-item>/`. Native names are
+URL-encoded per path segment for portable archive names. File sizes, CRCs and
+SHA256 hashes are checked; never rezip edited extracted contents for import.
+
+At the other tenant/host, use the normal **Import Solution Package** review,
+publish its exact definition, register/select the local destination, and apply
+structure/security. In **Deployment Content**, **Refresh Imported Content**,
+inspect the selected archive, map business-field principals, then review and
+copy. Source provenance can name a different origin; offline restoration never
+fetches those source URLs. Imported exact ZIP bytes are staged separately in the
+private central Definitions library for recovery, not embedded in the definition.
+Ordinary definition ZIP/JSON exports do not automatically capture this live data.
+
+### Optional Created / Modified Preservation
+
+After all row/file/attachment writes, Manager attempts to restore `Created`,
+`Modified`, `Author` and `Editor` through `ValidateUpdateListItem`. It resolves
+existing matching destination logins only; it never ensures users or grants
+membership/access to make preservation succeed. Missing people do not prevent
+date preservation. Explicit field-level validation failures can be retried once
+with only the accepted subset; transport failures/uncertain writes are not blindly
+retried. Actual values are reread, and the run report/journal records requested
+and actual values plus partial/unverified preservation warnings.
+
+Preservation is explicitly best effort: rejected/unavailable values retain
+destination metadata and do not fail otherwise successful content copying.
+Native item IDs, full version history and the original audit trail are not
+recreated. Preserving `Author` affects native own-item policies; review actual
+end-user access. Permissions, date interpretation, library policies and system
+field behavior require acceptance on the target SE farm. A successful local test
+or HTTP response is not proof of farm preservation.
+
+### Security and Recovery
+
+**Compare** now includes **Security Grant Differences**. The new **Managed Grants**
+profile mode applies/replaces roles only for the groups explicitly granted by
+that profile, preserving unrelated principals, group memberships, unique-child
+exceptions and administrator safety. Existing additive and lockdown profiles
+are unchanged and are not silently converted. Security remains scoped to solution
+resources and registered pages: no destination site/web grants are managed.
+Reviewed **Apply** can reapply defined security even when schema is unchanged.
+Content copy requires that desired security is already applied; it does not clone
+source ACLs or memberships.
+
+Native content writes use the existing durable checkpoints, exact ownership
+markers and retained solution/target lock. Use **Load Live Copy Recovery** or
+**Load Imported Copy Recovery** after reload. Live recovery re-reads the acquired
+source and blocks if its content changed; it persists only a source descriptor,
+review identities and operation journals, not a content archive. Uncertain
+file/folder creates without verifiable markers still require investigation; no
+blind retries, adoption or deletion are added. Inspect final counts, bytes,
+metadata warnings and real destination permissions.
+
+The existing **Documents > Current-State Migration** retains its strict full
+resource/page inventory, mapped ACL/membership verification and restore behavior.
+Deployment-content archives use an explicit manifest scope and separate listing/
+review; they cannot enter that strict restoration path.
+
 ## Power Automate Workers (.92)
 
 The optional **Connected Discovery And Capture** path uses the same SharePoint

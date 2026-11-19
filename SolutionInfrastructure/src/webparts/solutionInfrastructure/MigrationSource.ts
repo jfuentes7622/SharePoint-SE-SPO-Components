@@ -2,7 +2,7 @@ import { sha256 } from 'js-sha256';
 import { Binding, SolutionDefinition, FieldDefinition, PageRegistration, clone, dataFields, documentExtensions, maxDocumentTotalBytes } from './engine';
 import { SolutionPackage, DocumentContent, verifyPackage } from './solutionPackage';
 import { MigrationManifest, MigrationPrincipal, MigrationResource, MigrationRow, MigrationValue, MigrationFileContent,
-  MigrationSecurity, MigrationGrant, migrationPath, migrationSourcePath, migrationFingerprint, migrationJsonBytes, migrationLimitations,
+  MigrationSecurity, MigrationGrant, MigrationAudit, migrationPath, migrationSourcePath, migrationFingerprint, migrationJsonBytes, migrationLimitations,
   maxMigrationRows, maxMigrationFiles, validateMigration } from './migrationModel';
 import { migrationMarkerId, migrationRows } from './MigrationRestore';
 
@@ -51,6 +51,8 @@ export class MigrationSource {
   private memberships: number;
   private grants: number;
   private active: boolean = false;
+  private contentOnly: boolean = false;
+  private auditUsers: { [id: string]: NativePrincipal } = {};
   public constructor(private transport: MigrationSourceTransport,
     private capturePage: (page: PageRegistration, solution: SolutionDefinition, uploads: DocumentContent[], bindings: Binding[]) => Promise<PageRegistration>,
     private verifyDependencies: (solution: SolutionDefinition) => Promise<string[]>) {}
@@ -95,7 +97,7 @@ export class MigrationSource {
     const principal: MigrationPrincipal = { key, kind: native.PrincipalType === 8 ? 'group' : 'user',
       name: native.Title, login: native.LoginName || '', members: [] };
     this.manifest.principals.push(principal);
-    if (native.PrincipalType === 8) {
+    if (native.PrincipalType === 8 && !this.contentOnly) {
       const members = await this.observe<NativePrincipal[]>('/web/sitegroups/getbyid(' + native.Id +
         ')/users?$select=Id,Title,LoginName,PrincipalType&$top=5000', true);
       for (const member of members) {
@@ -220,7 +222,14 @@ export class MigrationSource {
       }
       return { definition: field, property: actual[0].EntityPropertyName + (field.type === 'Lookup' || field.type === 'User' ? 'Id' : '') };
     });
-    const columns = ['Id', 'FSObjType', 'FileRef', 'HasUniqueRoleAssignments'].concat(selected.map(field => field.property));
+    if (this.contentOnly && schema.some(field => field.id !== '$title' && (!bound[0].fields[field.id] ||
+      !fields.some(nativeField => nativeField.InternalName === field.internalName &&
+        nativeField.Id.toLowerCase() === bound[0].fields[field.id].id.toLowerCase())))) {
+      fail(design.name, 'Acquired source column identities changed. Recapture at the source before copying content.');
+    }
+    const preserve = this.contentOnly && design.preserveMetadata === true;
+    const columns = ['Id', 'FSObjType', 'FileRef', 'HasUniqueRoleAssignments'].concat(selected.map(field => field.property))
+      .concat(preserve ? ['Created', 'Modified', 'AuthorId', 'EditorId'] : []);
     const rows = await this.observe<NativeRow[]>(path + '/items?$select=' + columns.join(',') + '&$orderby=Id&$top=5000', true, maxMigrationRows - this.capturedRows);
     if (rows.length !== native.ItemCount) { fail(design.name, 'Native ItemCount differs from enumerated items. Check permissions, folders or concurrent edits.'); }
     const captured: MigrationResource = { resourceId, sourceListId: native.Id, sourceRoot: native.RootFolder.ServerRelativeUrl,
@@ -240,6 +249,7 @@ export class MigrationSource {
       const item: MigrationRow = { sourceId: row.Id, etag: row.__metadata.etag, kind,
         path: kind === 'item' ? '' : row.FileRef.slice(root.length), values: {} };
       for (const field of selected) { item.values[field.definition.id] = await this.fieldValue(field.definition, row[field.property], bindings); }
+      if (preserve) { item.audit = await this.audit(row); }
       this.reserveMetadata(item); captured.rows.push(item);
       if (kind === 'file') { await this.file(resourceId, row.Id, 'file', item.path, row.FileRef); }
       if (kind === 'item') {
@@ -247,7 +257,31 @@ export class MigrationSource {
         for (const attachment of attachments) { await this.file(resourceId, row.Id, 'attachment', attachment.FileName, attachment.ServerRelativeUrl); }
       }
     }
-    await this.security('resource:' + resourceId, path);
+    if (!this.contentOnly) { await this.security('resource:' + resourceId, path); }
+  }
+  private async audit(row: NativeRow): Promise<MigrationAudit> {
+    const result: MigrationAudit = { warnings: [] };
+    for (const pair of [{ source: 'Created', target: 'created' }, { source: 'Modified', target: 'modified' }]) {
+      const value = row[pair.source];
+      if (typeof value === 'string' && isFinite(Date.parse(value)) && /^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/.test(value)) {
+        result[pair.target as 'created' | 'modified'] = value;
+      } else { result.warnings.push(pair.source + ' could not be read; destination metadata will be used.'); }
+    }
+    for (const pair of [{ source: 'AuthorId', target: 'author' }, { source: 'EditorId', target: 'editor' }]) {
+      try {
+        if (!positive(row[pair.source] as number)) { throw new Error('Source user identity is unavailable.'); }
+        const key = String(row[pair.source]);
+        const user = this.auditUsers[key] ||
+          await this.observe<NativePrincipal>('/web/getuserbyid(' + row[pair.source] + ')?$select=Id,Title,LoginName,PrincipalType');
+        if (!user || user.PrincipalType !== 1 || typeof user.LoginName !== 'string' || !user.LoginName) { throw new Error('Source user login is unavailable.'); }
+        this.auditUsers[key] = user;
+        result[pair.target as 'author' | 'editor'] = user.LoginName;
+      } catch (error) {
+        console.error('[SolutionInfrastructure] Optional source metadata preservation could not read ' + pair.source, error);
+        result.warnings.push(pair.source + ' could not be read; the destination operator will be used.');
+      }
+    }
+    return result;
   }
   private async verifyStable(): Promise<void> {
     for (const observation of this.observations) {
@@ -256,31 +290,36 @@ export class MigrationSource {
       if (digest(current) !== observation.fingerprint) { fail(observation.path, 'Source changed during capture. Export again after coordinating writers; no complete snapshot was emitted.'); }
     }
   }
-  public async capture(value: SolutionPackage, bindings: Binding[]): Promise<SolutionPackage> {
+  public async capture(value: SolutionPackage, bindings: Binding[], contentOnly: boolean = false): Promise<SolutionPackage> {
     if (this.active) { fail('export', 'A source capture is already in progress.'); }
     this.active = true;
+    this.contentOnly = contentOnly;
     try {
       verifyPackage(value);
       if (value.migration) { fail('export', 'Choose the saved solution/source target, not a previously captured migration archive.'); }
       const result = { ...value, solution: clone(value.solution), contents: value.contents.slice() };
-      if (result.solution.prerequisites.length) {
+      if (!contentOnly && result.solution.prerequisites.length) {
         fail('dependencies', 'Free-text prerequisites cannot be automatically certified. Resolve and document their portable replacements before a complete capture.');
       }
-      const dependencies = await this.verifyDependencies(result.solution);
+      const dependencies = contentOnly ? [] : await this.verifyDependencies(result.solution);
       if (!Array.isArray(dependencies) || dependencies.length) {
         fail('dependencies', 'Required controls or external dependencies are unresolved: ' + (dependencies || []).join('; '));
       }
       this.observations = []; this.binaries = []; this.capturedRows = 0; this.metadataBytes = 0; this.memberships = 0; this.grants = 0;
+      this.auditUsers = {};
       this.binaryBytes = value.contents.reduce((total, content) => total + content.bytes.length, 0) +
         (value.issueAttachments || []).reduce((total, content) => total + content.bytes.length, 0);
       const identity = await this.observe<{ Id: string }>('/web?$select=Id');
       const site = await this.observe<{ Id: string }>('/site?$select=Id');
       this.manifest = { formatVersion: 1, solutionId: value.solution.id,
+        ...(contentOnly ? { scope: 'deploymentContent' as 'deploymentContent' } : {}),
         source: { webUrl: this.transport.webUrl, siteId: site.Id, webId: identity.Id, capturedAt: new Date().toISOString() },
         completeness: 'complete', omissions: [], limitations: migrationLimitations.slice(),
         resources: [], files: [], principals: [], security: [], pageIds: [], dependencies: [], fingerprint: '' };
-      for (const resource of result.solution.resources) { await this.resource(result.solution, resource.id, bindings); }
-      for (let index = 0; index < result.solution.pages.length; index++) {
+      const resources = result.solution.resources.filter(resource => !contentOnly || resource.includeData === true);
+      if (contentOnly && !resources.length) { fail('selection', 'Mark at least one acquired resource for deployment content.'); }
+      for (const resource of resources) { await this.resource(result.solution, resource.id, bindings); }
+      for (let index = 0; !contentOnly && index < result.solution.pages.length; index++) {
         const previous = result.solution.pages[index];
         migrationSourcePath(previous.serverRelativeUrl, this.transport.webUrl);
         await this.observe<NativeFile>(filePath(previous.serverRelativeUrl) + '?$select=ETag,Length,ServerRelativeUrl');
@@ -301,7 +340,7 @@ export class MigrationSource {
         await this.security('page:' + page.id, listPath(native.ParentList.Id) + '/items(' + native.Id + ')');
         this.manifest.pageIds.push(page.id);
       }
-      const remainingDependencies = await this.verifyDependencies(result.solution);
+      const remainingDependencies = contentOnly ? [] : await this.verifyDependencies(result.solution);
       if (!Array.isArray(remainingDependencies) || remainingDependencies.length) {
         fail('dependencies', 'Required dependencies changed during capture. Review and export again.');
       }

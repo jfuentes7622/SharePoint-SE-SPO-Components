@@ -120,6 +120,39 @@ module.exports = function ({ test, load, assert, solution, dialogHarness, htmlOf
     assert(error, 'Expected explicit security failure'); assert(pattern.test(error.message), error.message); return error;
   }
   const acl = rows => rows.map(row => ({ principalId: row.principalId, roleIds: row.roleIds.slice().sort() })).sort((a, b) => a.principalId - b.principalId);
+  test('managed grants replaces outdated defined-group roles but preserves unrelated principals, group membership and page scopes', async () => {
+    const f = fixture('managed');
+    for (const scope of Object.keys(f.state.scopes)) {
+      f.state.scopes[scope].assignments.push({ principalId: 101, title: 'End Users', roleIds: [903] });
+    }
+    const groups = clone(f.state.groups);
+    const review = await reviewed(f);
+    const differences = securityApi().solutionSecurityDifferences(review);
+    assert(differences.some(row => row.principal === 'Environment Readers' && row.action === 'Preserve'));
+    assert.strictEqual(differences.filter(row => row.action === 'Update').length, 2);
+    assert(securityApi().solutionSecurityNeedsApply(review));
+    await f.service.apply(review, f.definition, [], async () => {});
+    assert.deepStrictEqual(f.state.groups, groups);
+    assert.deepStrictEqual(f.state.scopes[resourcePath].assignments.find(row => row.principalId === 90).roleIds, [999]);
+    assert.deepStrictEqual(f.state.scopes[pagePath].assignments.find(row => row.principalId === 91).roleIds, [902]);
+    for (const scope of Object.keys(f.state.scopes)) {
+      assert.deepStrictEqual(f.state.scopes[scope].assignments.find(row => row.principalId === 101).roleIds, [902]);
+    }
+    const next = await reviewed(f);
+    assert(!securityApi().solutionSecurityNeedsApply(next));
+    assert(securityApi().solutionSecurityDifferences(next).every(row => ['Unchanged', 'Preserve'].includes(row.action)));
+    assert(f.state.writes.filter(write => write.path.includes('removeroleassignment')).every(write => write.path.includes('principalid=101,')));
+  });
+  test('managed-grants drift is repaired on a separately reviewed reapplication without touching unmanaged grants', async () => {
+    const f = fixture('managed');
+    await f.service.apply(await reviewed(f), f.definition, [], async () => {});
+    f.state.scopes[resourcePath].assignments.find(row => row.principalId === 101).roleIds = [903, 902];
+    const review = await reviewed(f);
+    assert(securityApi().solutionSecurityDifferences(review).some(row => row.action === 'Update'));
+    await f.service.apply(review, f.definition, [], async () => {});
+    assert.deepStrictEqual(f.state.scopes[resourcePath].assignments.find(row => row.principalId === 101).roleIds, [902]);
+    assert(f.state.scopes[resourcePath].assignments.some(row => row.principalId === 90));
+  });
 
   test('portable security rejects membership, owner and destination IDs at every nested level', () => {
     const f = fixture();

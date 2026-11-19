@@ -2,8 +2,12 @@ module.exports = function ({ test, assert, e, load, store, solution, live, bindi
   columnCopyHarness, managerHarness, dialogHarness, htmlOf, uiStrings }) {
   const c = load('resourceCapture');
   const writes = h => h.events.filter(event => /^(POST:|MERGE:|DELETE:|write:)/.test(event));
+  function sourceIdentity(s) {
+    s.identity = async url => ({ url, siteId: listId, webId: viewId });
+    return s;
+  }
   test('copy, capture review and acceptance read schema only for selected native IDs, while full inventory remains available', async () => {
-    const s = store(), reads = [], unrelated = '99999999-1111-2222-3333-123456789012';
+    const s = sourceIdentity(store()), reads = [], unrelated = '99999999-1111-2222-3333-123456789012';
     const design = solution(); design.resources = [];
     s.lists = async () => [unrelated, listId, viewId].map((id, index) => ({
       Id: id, Title: 'Source ' + index, Description: '', BaseTemplate: 100, EnableVersioning: true,
@@ -62,6 +66,7 @@ module.exports = function ({ test, assert, e, load, store, solution, live, bindi
   });
   function captureHarness() {
     const h = columnCopyHarness('Text', []);
+    sourceIdentity(h.s);
     h.s.listSolutions = async () => [];
     h.s.existingClaim = async () => undefined;
     const originalLoad = h.s.load.bind(h.s);
@@ -92,6 +97,8 @@ module.exports = function ({ test, assert, e, load, store, solution, live, bindi
     assert.strictEqual(resource.views[0].title, 'Renamed Native View');
     assert.strictEqual(resource.titleOverride, h.actual.title);
     assert.strictEqual(resource.fields[0].title, 'Updated outside Manager');
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(resource.contentSource)), { webUrl: h.s.webUrl, siteId: listId, webId: viewId, listId,
+      fields: { status: { id: fieldId, name: 'Status' } } });
     assert(review.changes.length);
     const draft = await h.s.acceptResourceCapture(review, h.saved.definition, h.saved.bindings);
     assert.strictEqual(draft.resources[0].fields[0].id, 'status'); assert.strictEqual(writes(h).length, 0);
@@ -136,7 +143,7 @@ module.exports = function ({ test, assert, e, load, store, solution, live, bindi
     assert.strictEqual(writes(h).length, 0);
   });
   test('related existing lists capture together with lookup targets and original names/URLs without copying native data', async () => {
-    const s = store(); const design = solution(); design.resources = [];
+    const s = sourceIdentity(store()); const design = solution(); design.resources = [];
     const first = live(); first.title = 'Existing Department'; first.url = '/sites/test/Lists/Department'; first.fields = [];
     const second = { ...e.clone(first), id: viewId, title: 'Existing Employee', url: '/sites/test/Lists/Employee' };
     const lookup = { ...liveField(field('Department', 'Lookup')), lookupList: first.id, lookupField: 'ID' };
@@ -152,7 +159,10 @@ module.exports = function ({ test, assert, e, load, store, solution, live, bindi
     assert.strictEqual(department.url, 'Lists/Department'); assert.strictEqual(employee.url, 'Lists/Employee');
     assert.strictEqual(department.management.intent, 'unmanaged'); assert.strictEqual(employee.management.intent, 'unmanaged');
     assert.strictEqual(e.resourceTitle(design, employee), 'Existing Employee');
-    const portable = JSON.stringify(await s.acceptResourceCapture(review, design, []));
+    const accepted = await s.acceptResourceCapture(review, design, []);
+    assert.strictEqual(accepted.resources.find(resource => resource.id === department.id).contentSource.listId, first.id);
+    const structure = e.clone(accepted); structure.resources.forEach(resource => delete resource.contentSource);
+    const portable = JSON.stringify(structure);
     assert(!portable.includes(first.id)); assert(!portable.includes(second.id)); assert(!portable.includes(lookup.id));
   });
   test('system-column capture details are separate from actionable warnings and capture remains read-only', async () => {

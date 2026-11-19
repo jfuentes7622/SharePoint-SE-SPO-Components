@@ -34,6 +34,24 @@ export const enUsSolutionHelp: ISolutionHelpContent = {
   reporterFlow: ['Select the solution', 'Describe the issue or request', 'Save Issue', 'Verify the saved issue and files'],
   sections: [
     {
+      id: 'managed-columns', title: 'Manage Required Columns Centrally', roles: ['manager'],
+      prerequisites: ['Use Global Settings with an account authorized for the shared Manager storage. Policy scope is that storage, not the entire farm.'],
+      steps: [
+        'Under Managed Columns, add a Manager-defined column, its choices/default and list/library scope, or browse a same-origin reference site and select supported existing site columns.',
+        'Review and acknowledge changes, then Save Policy. No native schema or records change when the policy is saved.',
+        'Lists and Libraries displays policy columns separately as read-only. Compare shows the policy revision and reviewed changes; Apply includes the current policy for both new and existing resources.',
+        'If the policy changes after Compare, compare again. Internal names/types/source identities cannot be changed after save.',
+        'Retire a column to stop managing it without deleting its deployed fields or values, including during cleanup. Re-enable its existing entry to resume management.',
+        'When a native shared site column changes, browse and select that reference again to review its updated settings. Provision matching destination site columns and propagate their native updates separately before Apply.'
+      ],
+      limitations: [
+        'Missing or incompatible destination site-column identities are blockers. No local substitute, shared-definition modification, implicit adoption, content-type creation or permission change is performed.',
+        'Required settings/removal of choices can block on populated content. Default values never silently backfill existing records. Manager protection does not prevent privileged SharePoint edits outside Manager.',
+        'Policies are local to Manager storage and are not bundled in ordinary solution exports. Policy columns are not ordinary data-mapping/view-designer columns. Native site-column inheritance needs test-farm verification.'
+      ],
+      related: ['capture', 'publish', 'compare', 'recovery']
+    },
+    {
       id: 'start', title: 'Get Started and Check Access', roles: ['manager'],
       prerequisites: ['Use the signed-in account authorized for Manager storage and for native operations on the configured web. Storage access does not grant site-wide provisioning rights.'],
       steps: [
@@ -90,7 +108,7 @@ export const enUsSolutionHelp: ISolutionHelpContent = {
       ],
       limitations: ['Pages retain the existing minor-draft behavior; SharePoint publishing/approval is separate. This is not an atomic transaction or a web-part package installer.',
         'ZIP export/import is offline transport between tenants/clouds, not deployment. An imported published snapshot can deploy to locally registered targets without connecting to its original Dev site. Current active-target REST operations remain same-origin.',
-        'Whole-solution deployment handles packaged reference/sample data, not automatic live business-data, library-content or identity migration. Use the separately reviewed current-state migration workflow for its supported scope.'],
+        'Whole-solution deployment handles packaged reference/sample data, not automatic live business-data or library-content copying. Use Deployment Content on Lists / Libraries for separately reviewed selected-content copying, or Current-State Migration for its strict full-scope workflow.'],
       related: ['packages', 'compare', 'data', 'assets', 'pages', 'recovery']
     },
     {
@@ -98,7 +116,7 @@ export const enUsSolutionHelp: ISolutionHelpContent = {
       prerequisites: ['Have a saved, published snapshot and native permissions on the configured destination. Stop if the displayed destination is not the intended web.'],
       steps: [
         'Use the default Dev authoring workspace for Infrastructure Compare / Apply. Its current-destination and Multiple Destinations inspections identify their exact scopes. Use Deploy Solution, with explicit destination checkboxes, for the complete multi-stage rollout.',
-        'Review every operation, warning and blocker. Resolve supported column conflicts through their individual review dialogs; review permissions separately where required.',
+        'Review every operation, warning and blocker, including Security Grant Differences. Compare includes current/desired grants; Managed Grants replaces only explicitly defined group permissions and preserves unrelated grants. Resolve supported column conflicts through their individual review dialogs.',
         'Keep destructive cleanup off unless its owned-object deletions and dependencies have been explicitly reviewed.',
         'If work remains, acknowledge the reviewed plan and type the exact confirmation requested by the dialog before Apply Approved Plan.',
         'Inspect the run report and compare again after completion. An in-sync result applies to the compared managed structure, not all data, pages or permissions.'
@@ -118,6 +136,26 @@ export const enUsSolutionHelp: ISolutionHelpContent = {
       ],
       limitations: ['This is supported portable reference/sample data, not arbitrary business-data or full library-content migration. Environment/purpose filters are not confidentiality boundaries.', 'A schema comparison does not deploy rows. Target-farm acceptance is required before production use.'],
       related: ['publish', 'packages', 'recovery']
+    },
+    {
+      id: 'deployment-content', title: 'Copy List and Library Content Without Packaging It in the Definition', roles: ['manager'],
+      prerequisites: ['Acquire or recapture resources at their source. Register that same-origin source and the destination, save/publish the selection, and apply destination structure and solution-defined security first.'],
+      steps: [
+        'In List / Library Settings, check Include Data for Deployments or Include Files and Metadata for Deployments. This saves the acquired source identity and copy intent only, not rows or file bytes. Existing definitions remain unchecked.',
+        'Select every lookup dependency. One transfer uses one acquired source web; split resources from different source webs into separate solutions. Acquisition still reads structure only. Recapturing at another destination retains the original content source.',
+        'Optionally check Preserve Created / Modified Metadata. After all content writes, Manager attempts Created, Modified, Created By and Modified By restoration, using existing matching destination logins without ensuring accounts. Missing people do not prevent attempting the dates.',
+        'Use Deployment Content > Capture Live Content. Inspect current rows, attachments, library folders/files, hashes, metadata and source identities. Nothing is written to the destination by capture.',
+        'For direct same-origin copying, map people/group business fields to verified destination principal IDs, resolve the mappings, and Review Content Copy. Source numeric IDs are never reused. Empty owned destination containers and current solution-defined security are required.',
+        'Review the exact destination and coordination column, acknowledge the copy, type solution name @ destination URL, then Copy Content. Source changes invalidate the review; ordinary infrastructure Apply does not silently copy content.',
+        'For another tenant or host, acknowledge download sensitivity and Export Deployment Content. The ZIP extracts into a folder with solution.json, migration.json and named, URL-encoded deployment-files paths. Keep the ZIP unmodified for import.',
+        'At the destination use Import Solution Package, save/publish the exact definition, apply structure/security, then Refresh Imported Content and inspect/review/copy the archive. Offline import never fetches archived source URLs.',
+        'Inspect the run report for requested and actual Created/Modified metadata and partial-preservation warnings. Unavailable preservation does not block the content copy or claim a restored audit trail.',
+        'After interruption, reload the solution and use Load Live Copy Recovery or select the archive and Load Imported Copy Recovery. Resume the retained review/lock, not a fresh create. Live-source drift blocks recovery; inspect uncertain writes rather than releasing locks to replay them.'
+      ],
+      limitations: ['Current supported content only, with existing row/file/type/size limits. No merge, overwrite, delete, original native IDs, full version history, source ACL cloning or automatic group membership changes.',
+        'Direct-copy payloads remain temporary; central recovery journals retain identities/checkpoints but no live-content ZIP. Imported archives are separately staged centrally for recovery, not embedded in the definition.',
+        'Optional system-field preservation is best effort, requires native permissions, and must be accepted on the target SE farm. Preserving Created By can affect native own-item access. Verify real permissions and metadata before production.'],
+      related: ['security', 'compare', 'packages', 'recovery']
     },
     {
       id: 'pages', title: 'Capture and Deploy Supported Modern Pages', roles: ['manager'],
@@ -153,10 +191,10 @@ export const enUsSolutionHelp: ISolutionHelpContent = {
       steps: [
         'Select Current Destination directly on Security. Save or discard draft edits before switching; destination changes invalidate prior reviews and local owner selections. Security review stays unavailable until a registered destination is selected and the saved design is published.',
         'Review desired group definitions and profiles. Starter Owners, Members and Readers are draft definitions, not proof of existing native groups or memberships.',
-        'Choose and review Permission application behavior: additive retains existing access; lockdown reviews replacement of grants in its stated scope.',
+        'Choose and review Permission application behavior: additive retains existing access; Managed Grants reconciles permissions of explicitly granted groups while preserving other principals; lockdown reviews replacement of all grants in its stated scope. Existing profiles are not converted automatically.',
         'For a list, optionally configure Item Read Access and Item Create / Edit Access. Leave Existing Settings Unchanged performs no privacy update. Own means Created By; it is not based on a Person column, profile membership or a filtered view.',
         'For a library, define each top-level private folder and its owner/reviewer permissions. Choose reviewer groups explicitly. After Save Draft and Publish Snapshot, load people/groups already known to the selected destination and select each folder owner. Folder ownership is destination-local, not an exported user mapping.',
-        'Review current and requested privacy, folder identities and ACL changes. Authorize security explicitly through Compare / Apply. Saving, publishing, checking or reviewing does not apply item privacy or create private library folders. Review each destination separately for a multi-target deployment.',
+        'Review Security Grant Differences, current/requested privacy, folder identities and ACL changes. Compare / Apply explicitly applies or reapplies the reviewed security even without schema changes. Saving, publishing, checking or reviewing does not change permissions. Review each destination separately for a multi-target deployment.',
         'Inspect proposed grants, retained administrator access and inherited/unique scopes before confirming the supported permission operation.',
         'Verify actual native access after application. Review Manager storage, tracker and hosting-page grants through their separate setup flows.'
       ],
