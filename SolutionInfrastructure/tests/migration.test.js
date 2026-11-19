@@ -1,5 +1,5 @@
 'use strict';
-module.exports = function ({ test, assert, load, solution, e }) {
+module.exports = function ({ test, assert, load, solution, e, dialogHarness, htmlOf, uiStrings }) {
   const model = load('migrationModel');
   const packages = load('solutionPackage');
   const Source = load('MigrationSource').MigrationSource;
@@ -30,6 +30,18 @@ module.exports = function ({ test, assert, load, solution, e }) {
     return { solution: design, contents: [], migration: manifest, migrationFiles: [{ fileId: manifest.files[0].id, bytes }] };
   }
   function seal(value) { value.migration.fingerprint = model.migrationFingerprint(value.migration); return value; }
+  function contentSelection(value) {
+    value.migration.scope = 'deploymentContent'; value.migration.security = []; value.migration.pageIds = [];
+    value.solution.resources.forEach(resource => {
+      const source = value.migration.resources.find(candidate => candidate.resourceId === resource.id);
+      if (source) {
+        resource.includeData = true;
+        resource.contentSource = { webUrl: value.migration.source.webUrl, siteId: value.migration.source.siteId,
+          webId: value.migration.source.webId, listId: source.sourceListId, fields: {} };
+      }
+    });
+    return seal(value);
+  }
   function sourceHarness() {
     const value = fixture(); delete value.migration; delete value.migrationFiles;
     const library = e.clone(value.solution.resources[0]); library.id = 'documents'; library.kind = 'library';
@@ -45,6 +57,7 @@ module.exports = function ({ test, assert, load, solution, e }) {
         h.requests.push(path);
         if (path === '/web?$select=Id') return { Id: webId };
         if (path === '/site?$select=Id') return { Id: siteId };
+        if (path.startsWith('/web/getuserbyid(3)')) return user;
         if (path.includes('/sitegroups/getbyid(2)/users?')) return { results: [user] };
         if (path.includes('/roleassignments?')) return { results: [{ Member: group,
           RoleDefinitionBindings: { results: [{ Name: 'Read', BasePermissions: { Low: '138612833', High: '176' } }] } }] };
@@ -58,7 +71,8 @@ module.exports = function ({ test, assert, load, solution, e }) {
         if (path.includes('/items?')) {
           h.reads++;
           const row = { Id: isLibrary ? 8 : 7, FSObjType: 0, FileRef: root + '/Guide.txt',
-            HasUniqueRoleAssignments: h.uniqueChild, Title: h.drift && h.reads > 2 ? 'Changed' : 'Example', __metadata: { etag: '"1"' } };
+            HasUniqueRoleAssignments: h.uniqueChild, Title: h.drift && h.reads > 2 ? 'Changed' : 'Example', __metadata: { etag: '"1"' },
+            Created: '2021-01-02T03:04:05Z', Modified: '2022-03-04T05:06:07Z', AuthorId: 3, EditorId: 3 };
           return { results: [row], ...(h.foreignNext ? { __next: 'https://other.example/_api/web/items' } : {}) };
         }
         if (path.includes('/AttachmentFiles?')) return { results: [{ FileName: 'Note.txt',
@@ -80,6 +94,142 @@ module.exports = function ({ test, assert, load, solution, e }) {
     h.transport = transport;
     return h;
   }
+  test('deployment-content capture selects marked resources only, excludes source security/pages, and keeps payloads out of definitions', async () => {
+    const h = sourceHarness(); const resource = h.value.solution.resources[0];
+    resource.includeData = true; resource.preserveMetadata = true;
+    resource.contentSource = { webUrl, siteId, webId, listId, fields: {} };
+    const before = JSON.stringify(h.value.solution);
+    const value = await h.source.capture(h.value, h.bindings, true);
+    assert.strictEqual(value.migration.scope, 'deploymentContent');
+    assert.strictEqual(value.migration.resources.length, 1);
+    assert.strictEqual(value.migration.files.length, 1);
+    assert.strictEqual(value.migration.security.length, 0);
+    assert(!h.requests.some(path => path.includes('/roleassignments') || path.includes('/sitegroups')));
+    assert(!h.requests.some(path => path.includes(libraryId)));
+    assert.strictEqual(JSON.stringify(value.solution), before);
+    assert.strictEqual(value.migration.resources[0].rows[0].audit.created, '2021-01-02T03:04:05Z');
+    assert.strictEqual(value.migration.resources[0].rows[0].audit.author, 'i:0#.w|example\\reader');
+    const restored = await packages.importPackage(await packages.exportPackage(value));
+    assert.strictEqual(restored.migration.resources[0].rows[0].audit.modified, '2022-03-04T05:06:07Z');
+    const zip = await require('jszip').loadAsync(await packages.exportPackage(value));
+    assert(Object.keys(zip.files).some(name => name.endsWith('/7/Note.txt')));
+  });
+  test('deployment-content manifests reject source-identity tampering, omitted selected containers and unselected lookup dependencies', () => {
+    for (const change of [
+      value => { value.migration.resources = []; value.migration.files = []; value.migrationFiles = []; },
+      value => { value.solution.resources[0].contentSource.listId = libraryId; },
+      value => { value.migration.security.push({ scope: 'resource:' + value.solution.resources[0].id, unique: false, grants: [] }); }
+    ]) {
+      const value = contentSelection(fixture()); change(value); assert.throws(() => packages.verifyPackage(seal(value)), /Migration:/);
+    }
+    const value = contentSelection(fixture()); const target = e.clone(value.solution.resources[0]);
+    target.id = 'lookup-target'; target.name = 'Target'; target.url = 'Target';
+    delete target.includeData; delete target.contentSource;
+    value.solution.resources.push(target);
+    value.solution.resources[0].fields.push({ ...e.blankField(), id: 'target', internalName: 'Target', type: 'Lookup',
+      lookupResourceId: target.id, lookupField: 'Title' });
+    assert.throws(() => packages.verifyPackage(seal(value)), /lookup dependency/);
+  });
+  test('optional metadata preservation retains dates despite missing people and records actual partial results', async () => {
+    const preserve = load('contentMetadata').preserveContentMetadata;
+    const writes = [];
+    const result = await preserve({ created: '2021-01-01T00:00:00Z', modified: '2022-01-01T00:00:00Z',
+      author: 'missing', editor: 'present', warnings: [] }, 'records:7', 101, false, {
+      user: async login => { if (login === 'missing') throw new Error('No existing account'); return login; },
+      write: async values => { writes.push(values); return values.map(value => ({ FieldName: value.FieldName, HasException: false })); },
+      read: async () => ({ Created: '2021-01-01T00:00:00Z', Modified: '2022-01-01T00:00:00Z', Author: 'operator', Editor: 'present' })
+    });
+    assert.deepStrictEqual(Array.from(writes[0].map(value => value.FieldName)), ['Editor', 'Created', 'Modified']);
+    assert(result.warnings.some(warning => warning.includes('Author')));
+    assert(!result.warnings.some(warning => warning.startsWith('Created:') || warning.startsWith('Modified:')));
+    assert.strictEqual(result.actual.Author, 'operator'); assert.strictEqual(result.status, 'Completed');
+  });
+  test('optional metadata reports independently verified dates when a destination person cannot be reread', async () => {
+    const audit = { created: '2021-01-01T00:00:00Z', author: 'present', warnings: [] };
+    const result = await load('contentMetadata').preserveContentMetadata(audit, 'records:7', 101, true, {
+      user: async login => login, write: async () => { throw new Error('Recovery must not write'); },
+      read: async warn => { warn('Author: destination identity could not be reread'); return { Created: audit.created }; }
+    });
+    assert.strictEqual(result.actual.Created, audit.created);
+    assert(result.warnings.some(warning => warning.includes('identity could not be reread')));
+    assert(!result.warnings.some(warning => warning.startsWith('Created:')));
+  });
+  test('optional metadata rejects HTTP-success field errors, attempts only the accepted subset, and never blindly retries uncertain writes', async () => {
+    const preserve = load('contentMetadata').preserveContentMetadata;
+    const writes = [];
+    const audit = { created: '2021-01-01T00:00:00Z', modified: '2022-01-01T00:00:00Z', warnings: [] };
+    const transport = {
+      user: async login => login,
+      write: async values => { writes.push(values); return values.map(value =>
+        ({ FieldName: value.FieldName, HasException: value.FieldName === 'Modified' })); },
+      read: async () => ({ Created: audit.created, Modified: '2026-01-01T00:00:00Z', Author: 'operator', Editor: 'operator' })
+    };
+    const result = await preserve(audit, 'records:7', 101, false, transport);
+    assert.strictEqual(writes.length, 2); assert.deepStrictEqual(Array.from(writes[1].map(value => value.FieldName)), ['Created']);
+    assert(result.warnings.some(warning => warning.startsWith('Modified: SharePoint rejected')));
+    assert.strictEqual(result.actual.Created, audit.created);
+    writes.length = 0;
+    transport.write = async values => { writes.push(values); throw new Error('Response lost'); };
+    const uncertain = await preserve(audit, 'records:7', 101, false, transport);
+    assert.strictEqual(writes.length, 1); assert(uncertain.warnings.some(warning => warning.includes('uncertain')));
+    await preserve(audit, 'records:7', 101, true, transport);
+    assert.strictEqual(writes.length, 1, 'recovery must inspect metadata without replaying an uncertain update');
+  });
+  test('live deployment capture resolves registered acquired identities without saving source payloads or changing the definition', async () => {
+    const h = sourceHarness(); const Store = load('SharePointStore').SharePointStore;
+    const selected = h.value.solution.resources[0];
+    selected.includeData = true;
+    selected.contentSource = { webUrl, siteId, webId, listId, fields: {} };
+    const definition = e.clone(h.value.solution); definition.releaseId = 'c'.repeat(32);
+    const s = Object.create(Store.prototype);
+    s.webUrl = 'https://farm.example/sites/destination';
+    const source = { id: 'source', destination: { url: webUrl, siteId, webId } };
+    s.targetContext = { id: 'target', destination: { url: s.webUrl, siteId, webId: libraryId } };
+    const stored = { rowId: 1, definition: h.value.solution, currentRelease: definition.releaseId,
+      draftEtag: '"1"', targetEtag: '"1"', runId: '', bindings: [] };
+    s.migrationTarget = () => 'target';
+    s.assertStoredTarget = async () => {};
+    s.preflight = async () => {};
+    s.release = async () => e.clone(definition);
+    s.load = async () => e.clone(stored);
+    s.deploymentTargets = async () => [source];
+    s.forTarget = async context => { assert.strictEqual(context, source); return { migrationSource: () => h.transport }; };
+    s.packageContents = async solution => ({ solution, contents: [] });
+    s.writeFile = async () => { throw new Error('Live capture must not persist a payload'); };
+    const before = JSON.stringify(stored);
+    const transfer = await s.captureDeploymentContent(stored);
+    assert.strictEqual(transfer.live, true); assert.strictEqual(transfer.stage.size, 0);
+    assert.strictEqual(JSON.stringify(stored), before);
+    const refreshed = await s.captureDeploymentContent(stored, transfer.stage.capturedAt);
+    assert.strictEqual(refreshed.stage.archiveHash, transfer.stage.archiveHash);
+    assert.strictEqual(refreshed.value.migration.fingerprint, transfer.value.migration.fingerprint);
+    s.deploymentTargets = async () => [];
+    await assert.rejects(s.captureDeploymentContent(stored), /Register the acquired source/);
+  });
+  test('deployment-content UI requires separate download/copy consent and invalidates captured data on destination changes', () => {
+    const Panel = load('components/ContentTransferPanel').ContentTransferPanel;
+    const props = { store: { storageWebUrl: 'https://farm.example/registry', webUrl: 'https://farm.example/destination' },
+      stored: { definition: contentSelection(fixture()).solution, draftEtag: '"1"', currentRelease: 'release', bindings: [] },
+      disabled: false, busy: false, buttonDisplayMode: 'iconText', execute: action => action() };
+    const panel = dialogHarness(Panel, props);
+    panel.setTransfer({ value: contentSelection(fixture()), live: true, stage: {} });
+    panel.state.review = { blockers: [] };
+    function buttons(element, result = []) {
+      if (!element || typeof element !== 'object') return result;
+      if (element.type === 'button') result.push(element);
+      require('react').Children.forEach(element.props && element.props.children, child => buttons(child, result));
+      return result;
+    }
+    const controls = buttons(panel.render());
+    assert(controls.find(button => button.props.title === uiStrings.ContentCopy).props.disabled);
+    assert(controls.find(button => button.props.title === uiStrings.ContentExport).props.disabled);
+    assert(htmlOf(panel.render()).includes('gc-command-content'));
+    const old = panel.transferContext;
+    const next = { ...props, store: { ...props.store, webUrl: 'https://farm.example/other' } };
+    panel.componentWillReceiveProps(next); panel.props = next;
+    assert.strictEqual(panel.transfer, undefined); assert.strictEqual(panel.state.review, undefined);
+    assert.throws(() => panel.assertContext(old), /changed/);
+  });
   test('current-state migration ZIP round-trips actual rows and file bytes separately from definition datasets', async () => {
     const value = fixture();
     const restored = await packages.importPackage(await packages.exportPackage(value));
@@ -217,6 +367,35 @@ module.exports = function ({ test, assert, load, solution, e }) {
     };
     return h;
   }
+  test('preservation runs after all content and reconciles an interrupted metadata checkpoint without duplicate content or metadata writes', async () => {
+    const h = restoreHarness(); contentSelection(h.value);
+    const resource = h.value.solution.resources[0]; resource.preserveMetadata = true;
+    h.value.migration.resources.find(value => value.resourceId === resource.id).rows[0].audit =
+      { created: '2021-01-01T00:00:00Z', warnings: [] };
+    seal(h.value); h.review.manifest = h.value.migration.fingerprint;
+    h.review.definition = hash(JSON.stringify(h.value.solution));
+    h.review.fingerprint = restore.migrationReviewFingerprint(h.review);
+    let auditWrites = 0; let loseCheckpoint = true;
+    h.transport.audit = async (container, row, itemId, verifyOnly) => {
+      assert.strictEqual(h.writes.length, 2, 'all content must finish before preservation');
+      if (!verifyOnly) auditWrites++;
+      return { key: container.resourceId + ':' + row.sourceId, itemId, status: 'Completed',
+        requested: { Created: row.audit.created }, actual: { Created: row.audit.created }, warnings: [] };
+    };
+    h.transport.save = async journal => {
+      if (loseCheckpoint && journal.audit && journal.audit[0].status === 'Completed') {
+        loseCheckpoint = false; throw new Error('Metadata checkpoint response lost');
+      }
+      h.saves.push(JSON.parse(JSON.stringify(journal)));
+    };
+    const journal = restore.newMigrationJournal(h.review, h.value.migration);
+    await assert.rejects(restore.restoreMigration(h.value.solution, h.value.migration, journal, h.transport), /checkpoint response lost/);
+    const retained = h.saves[h.saves.length - 1];
+    assert.strictEqual(retained.audit[0].status, 'Executing');
+    await restore.restoreMigration(h.value.solution, h.value.migration, retained, h.transport);
+    assert.strictEqual(auditWrites, 1); assert.strictEqual(h.writes.length, 2);
+    assert(retained.completed); assert.strictEqual(retained.audit[0].status, 'Completed');
+  });
   test('reviewed restoration remaps native row/user IDs and lookup dependencies using verified created identities', async () => {
     const h = restoreHarness(); const journal = restore.newMigrationJournal(h.review, h.value.migration);
     await restore.restoreMigration(h.value.solution, h.value.migration, journal, h.transport);
@@ -311,7 +490,9 @@ module.exports = function ({ test, assert, load, solution, e }) {
     const archive = files['migration-archive-' + hash(original) + '.zip']; archive.bytes[100] ^= 1;
     await assert.rejects(restarted.migrationInventory({ definition: value.solution }, stages[0]), /hash\/size/);
   });
-  test('offline foreign-host archives stage, review and restore through native REST adapters with durable mappings/journals and exact file hashes', async () => {
+  for (const mode of ['strict', 'offline', 'live']) test(mode +
+    ' offline foreign-host archives stage, review and restore through native REST adapters with durable mappings/journals and exact file hashes', async () => {
+    const contentOnly = mode !== 'strict'; const liveCopy = mode === 'live';
     const Store = load('SharePointStore').SharePointStore;
     const value = fixture(); const original = value.migration.resources[0]; const resourceId = original.resourceId;
     const library = e.clone(value.solution.resources[0]); library.id = 'library'; library.kind = 'library';
@@ -432,7 +613,9 @@ module.exports = function ({ test, assert, load, solution, e }) {
     for (const map of [items, fields, binaries, attachmentNames]) for (const key of Object.keys(map)) delete map[key];
     id = 100; writes.length = 0;
     value.migration.source.webUrl = 'https://offline-source.example/sites/source';
+    value.migration.source.webId = '20000000-0000-0000-0000-000000000009';
     value.migration.security.push({ scope: 'resource:' + library.id, unique: false, grants: [] });
+    if (contentOnly) contentSelection(value);
     seal(value);
     const archiveBytes = await packages.exportPackage(value);
     const centralFiles = {}; const runRows = []; const requests = [];
@@ -505,6 +688,9 @@ module.exports = function ({ test, assert, load, solution, e }) {
     s.compare = async () => ({ operations: [], blockers: [] });
     s.verifyTarget = async () => { assert.strictEqual(s.webUrl, target.destination.url); assert.strictEqual(s.targetContext, target); };
     s.preflight = async () => s.verifyTarget(); s.checkEnvironment = async () => true;
+    s.security = { review: async () => ({ scopes: [], groups: [], roles: [], itemPrivacy: [], folders: [], blockers: [], fingerprint: 'desired-security' }) };
+    s.resolveSecurityTarget = async (definition, kind, objectId) => ({ kind, objectId,
+      path: "/web/lists(guid'" + containers.find(container => container.resourceId === objectId).listId + "')" });
     s.assertStoredTarget = async current => { assert.deepStrictEqual(JSON.parse(JSON.stringify(current.targetContext)), target); };
     s.existingClaim = async nativeId => {
       const bound = containers.find(container => container.listId === nativeId);
@@ -515,24 +701,56 @@ module.exports = function ({ test, assert, load, solution, e }) {
     };
     s.lockedRow = async (rowId, token) => { assert.strictEqual(active.runId, token); return {}; };
     s.releaseLock = async (rowId, token) => { assert.strictEqual(active.runId, token); active.runId = ''; };
-    const imported = await s.importSolutionPackage(value, undefined, archiveBytes);
+    const liveTransfer = { live: true, value, stage: { formatVersion: 1, scope: 'deploymentContent', solutionId: value.solution.id,
+      archiveHash: model.deploymentContentFingerprint(value.migration), capturedAt: value.migration.source.capturedAt, size: 0 } };
+    let sourceReads = 0;
+    s.captureDeploymentContent = async (current, capturedAt) => {
+      await s.assertStoredTarget(current); sourceReads++;
+      assert.strictEqual(current.runId, active.runId);
+      assert.strictEqual(capturedAt, liveTransfer.stage.capturedAt);
+      return liveTransfer;
+    };
+    const imported = liveCopy ? active : await s.importSolutionPackage(value, undefined, archiveBytes);
     assert.strictEqual(writes.length, 0, 'foreign-source archive import must only stage centrally');
-    const stages = await s.migrationStages(value.solution.id);
-    assert.strictEqual(stages[0].archiveHash, hash(archiveBytes));
-    await s.saveMigrationMappings(imported, stages[0], {});
-    assert.deepStrictEqual(JSON.parse(JSON.stringify(await s.loadMigrationMappings(active, stages[0]))), {});
-    const reviewed = await s.reviewMigration(active, stages[0], {});
+    const stages = liveCopy ? [liveTransfer.stage] : await s.migrationStages(value.solution.id, contentOnly);
+    assert.strictEqual((await s.migrationStages(value.solution.id, !contentOnly)).length, 0);
+    assert.strictEqual(stages[0].archiveHash, liveCopy ? model.deploymentContentFingerprint(value.migration) : hash(archiveBytes));
+    if (!liveCopy) {
+      await s.saveMigrationMappings(imported, stages[0], {});
+      assert.deepStrictEqual(JSON.parse(JSON.stringify(await s.loadMigrationMappings(active, stages[0]))), {});
+    }
+    const transfer = liveCopy ? liveTransfer : contentOnly ? await s.deploymentContentArchive(stages[0]) : undefined;
+    const reviewContent = current => contentOnly ? s.reviewDeploymentContent(current, transfer, {}) : s.reviewMigration(current, stages[0], {});
+    if (contentOnly) {
+      s.security.review = async () => ({ scopes: [], groups: [{ create: true }], roles: [], itemPrivacy: [], folders: [],
+        blockers: [], fingerprint: 'unapplied-security' });
+      await assert.rejects(reviewContent(active), /apply the solution-defined destination security/);
+      assert.strictEqual(writes.length, 0);
+      s.security.review = async () => ({ scopes: [], groups: [], roles: [], itemPrivacy: [], folders: [],
+        blockers: [], fingerprint: 'desired-security' });
+    }
+    const reviewed = await reviewContent(active);
     assert.strictEqual(reviewed.manifest, value.migration.fingerprint);
     assert.strictEqual(reviewed.containers.length, 2);
     assert.strictEqual(writes.length, 0, 'reviewing an offline archive must not write native content');
     const requestCount = requests.length;
-    await assert.rejects(s.reviewMigration({ ...active, targetContext: { ...target,
-      destination: { ...target.destination, url: 'https://farm.example/sites/another' } } }, stages[0], {}));
+    await assert.rejects(reviewContent({ ...active, targetContext: { ...target,
+      destination: { ...target.destination, url: 'https://farm.example/sites/another' } } }));
     assert.strictEqual(requests.length, requestCount, 'a changed destination must fail before archive/native network access');
-    await s.restoreMigrationContent(active, stages[0], reviewed, value.solution.name + ' @ ' + s.webUrl, () => {});
+    if (contentOnly) {
+      if (!liveCopy) await assert.rejects(s.reviewMigration(active, stages[0], {}), /Copy Content/);
+      await s.copyDeploymentContent(active, transfer, reviewed, value.solution.name + ' @ ' + s.webUrl, () => {});
+    } else await s.restoreMigrationContent(active, stages[0], reviewed, value.solution.name + ' @ ' + s.webUrl, () => {});
     const recovered = await s.migrationRecovery(active, stages[0]);
     assert(recovered.journal.completed); assert.strictEqual(active.runId, '');
-    assert.strictEqual(recovered.journal.review.archiveHash, hash(archiveBytes));
+    assert.strictEqual(recovered.journal.review.archiveHash, stages[0].archiveHash);
+    if (liveCopy) {
+      assert.strictEqual(sourceReads, 2, 'live source must be revalidated before and after the content copy');
+      assert(!Object.keys(centralFiles).some(name => name.endsWith('.zip')), 'direct copying must not stage content archives');
+      const descriptors = Object.keys(centralFiles).filter(name => name.startsWith('deployment-content-live-'));
+      assert.strictEqual(descriptors.length, 1);
+      assert.deepStrictEqual(Object.keys(centralFiles[descriptors[0]].value), ['stage']);
+    }
     assert(recovered.journal.steps.every(step => step.status === 'Succeeded'));
     assert.strictEqual(writes.length, 4); assert.strictEqual(fields[listId].length, 1); assert.strictEqual(fields[libraryId].length, 1);
     assert.strictEqual(items[libraryId].find(item => item.FSObjType === 0).Title, 'File metadata');

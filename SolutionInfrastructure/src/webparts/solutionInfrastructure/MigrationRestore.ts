@@ -14,9 +14,15 @@ export interface MigrationReview {
 }
 export interface MigrationStep { key: string; status: 'Pending' | 'Executing' | 'Succeeded'; itemId: number; }
 export interface MigrationJournal {
+  audit?: MigrationAuditResult[];
   formatVersion: number; archiveHash: string; review: MigrationReview; steps: MigrationStep[]; completed: boolean;
 }
+export interface MigrationAuditResult {
+  key: string; itemId: number; status: 'Executing' | 'Completed';
+  requested: { [field: string]: string }; actual: { [field: string]: string }; warnings: string[];
+}
 export interface MigrationRestoreTransport {
+  audit?(container: MigrationContainer, row: MigrationRow, itemId: number, verifyOnly: boolean): Promise<MigrationAuditResult>;
   save(journal: MigrationJournal): Promise<void>;
   guard(): Promise<void>;
   marker(container: MigrationContainer, verifyOnly: boolean): Promise<void>;
@@ -141,6 +147,33 @@ export async function restoreMigration(solution: SolutionDefinition, manifest: M
     const id = ids[file.resourceId + ':' + file.sourceItemId];
     await run(step, async () => await transport.attachment(container, id, file.id, true) ? id : 0,
       async () => { await transport.attachment(container, id, file.id, false); });
+  }
+  const auditEntries = migrationRows(manifest).filter(candidate => !!candidate.row.audit);
+  if (journal.audit !== undefined && (!Array.isArray(journal.audit) || journal.audit.some((candidate, index) =>
+    !candidate || ['Executing', 'Completed'].indexOf(candidate.status) < 0 ||
+    journal.audit.some((other, before) => before < index && other.key === candidate.key) ||
+    !auditEntries.some(entry => candidate.key === entry.resourceId + ':' + entry.row.sourceId) ||
+    candidate.itemId !== ids[candidate.key] || !Array.isArray(candidate.warnings)))) {
+    throw new Error('Metadata-preservation recovery records are invalid.');
+  }
+  for (const entry of auditEntries) {
+    if (!transport.audit) { throw new Error('Optional metadata preservation requires the deployment-content transport.'); }
+    const key = entry.resourceId + ':' + entry.row.sourceId;
+    journal.audit = journal.audit || [];
+    let result = journal.audit.filter(candidate => candidate.key === key)[0];
+    if (result && result.itemId !== ids[key]) { throw new Error('Metadata-preservation target identity changed.'); }
+    await transport.guard();
+    const verifyOnly = !!result;
+    if (!result) {
+      result = { key, itemId: ids[key], status: 'Executing', requested: {}, actual: {}, warnings: [] };
+      journal.audit.push(result); await transport.save(journal);
+    }
+    const container = review.containers.filter(candidate => candidate.resourceId === entry.resourceId)[0];
+    const completed = await transport.audit(container, entry.row, ids[key], verifyOnly);
+    if (!completed || completed.key !== key || completed.itemId !== ids[key] || completed.status !== 'Completed' ||
+      !Array.isArray(completed.warnings)) { throw new Error('Metadata-preservation result identity is invalid.'); }
+    journal.audit[journal.audit.indexOf(result)] = completed;
+    await transport.save(journal);
   }
   journal.completed = true; await transport.save(journal);
 }

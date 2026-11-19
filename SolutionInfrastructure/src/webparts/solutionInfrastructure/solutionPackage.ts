@@ -6,7 +6,7 @@ import {
 } from './engine';
 import { OperationsPackage, validateOperations } from './operationsModel';
 import { IssueAttachmentContent, attachmentEntry, verifyAttachment, maxPackageAttachmentFiles } from './issueEvidence';
-import { MigrationManifest, MigrationFileContent, maxMigrationFiles, validateMigration } from './migrationModel';
+import { MigrationManifest, MigrationFile, MigrationFileContent, maxMigrationFiles, validateMigration } from './migrationModel';
 import { PowerPlatformContent, verifyPowerPlatformContent, maxPowerPlatformArtifacts, inspectPowerPlatformPackage } from './powerPlatform';
 
 export interface DocumentContent { document: SolutionDocument; bytes: Uint8Array; }
@@ -16,6 +16,10 @@ export interface SolutionPackage {
   migration?: MigrationManifest; migrationFiles?: MigrationFileContent[];
 }
 export const maxPackageBytes: number = maxDocumentTotalBytes + 8000000;
+export function migrationFileEntry(manifest: MigrationManifest, file: MigrationFile): string {
+  return manifest.scope === 'deploymentContent' ? 'deployment-files/' + file.resourceId + '/' + file.sourceItemId + '/' +
+    file.path.split('/').map(part => encodeURIComponent(part)).join('/') : 'migration-files/' + file.id + '.bin';
+}
 
 export function documentEntry(document: SolutionDocument): string {
   validateDocument(document);
@@ -98,7 +102,7 @@ function inspectArchive(bytes: Uint8Array): string[] {
         local !== localEnd || local + 30 + nameLength > directoryStart) { throw new Error('Use an unmodified STORE-format solution package; encryption, compression and overlapping entries are not supported.'); }
     let name = '';
     for (let char = 0; char < nameLength; char++) { name += String.fromCharCode(bytes[position + 46 + char]); }
-    if (!/^(solution\.json|operations\.json|migration\.json|migration-files\/[a-f0-9]{32}\.bin|power-platform\/pp-[a-f0-9]{32}-pp-[a-f0-9]{32}\.zip|documents\/[a-f0-9]{32}-[a-f0-9]{32}\.(docx|xlsx|pptx|pdf|txt|png|jpg|jpeg|gif|webp|svg|ico|html|htm|css|json|xml)|issue-attachments\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/[a-f0-9]{32}-[a-f0-9]{64}\.(docx|xlsx|pptx|pdf|txt|png|jpg|jpeg))$/.test(name) || names.indexOf(name) >= 0) {
+    if (!/^(solution\.json|operations\.json|migration\.json|migration-files\/[a-f0-9]{32}\.bin|deployment-files\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}\/[1-9][0-9]{0,9}\/[A-Za-z0-9_%!'().~*-]+(?:\/[A-Za-z0-9_%!'().~*-]+)*|power-platform\/pp-[a-f0-9]{32}-pp-[a-f0-9]{32}\.zip|documents\/[a-f0-9]{32}-[a-f0-9]{32}\.(docx|xlsx|pptx|pdf|txt|png|jpg|jpeg|gif|webp|svg|ico|html|htm|css|json|xml)|issue-attachments\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/[a-f0-9]{32}-[a-f0-9]{64}\.(docx|xlsx|pptx|pdf|txt|png|jpg|jpeg))$/.test(name) || /(?:^|\/)\.\.?(?:\/|$)/.test(name) || names.indexOf(name) >= 0) {
       throw new Error('Unexpected, duplicate or unsafe ZIP path.');
     }
     if (size > (name === 'solution.json' || name === 'migration.json' ? 5000000 : name === 'operations.json' ? 2000000 : maxDocumentBytes)) { throw new Error('ZIP entry exceeds its size limit.'); }
@@ -127,7 +131,8 @@ export async function exportPackage(value: SolutionPackage): Promise<Uint8Array>
   zip.file('solution.json', JSON.stringify(value.solution, undefined, 2), { createFolders: false });
   if (value.operations) { zip.file('operations.json', JSON.stringify(value.operations), { createFolders: false }); }
   if (value.migration) { zip.file('migration.json', JSON.stringify(value.migration), { createFolders: false }); }
-  (value.migrationFiles || []).forEach(content => zip.file('migration-files/' + content.fileId + '.bin', content.bytes, { createFolders: false }));
+  (value.migrationFiles || []).forEach(content => zip.file(migrationFileEntry(value.migration,
+    value.migration.files.filter(file => file.id === content.fileId)[0]), content.bytes, { createFolders: false }));
   (value.issueAttachments || []).forEach(content => zip.file(attachmentEntry(content), content.bytes, { createFolders: false }));
   value.contents.forEach(content => zip.file(documentEntry(content.document), content.bytes, { createFolders: false }));
   (value.powerPlatformContents || []).forEach(content => zip.file('power-platform/' + content.artifact.id + '-' +
@@ -169,7 +174,7 @@ export async function importPackage(bytes: Uint8Array): Promise<SolutionPackage>
     if (!Array.isArray(migration.files) || migration.files.length > maxMigrationFiles) { throw new Error('Invalid migration file manifest.'); }
     for (const file of migration.files) {
       if (!file || typeof file.id !== 'string' || !/^[a-f0-9]{32}$/.test(file.id)) { throw new Error('Invalid migration file identity.'); }
-      const entry = 'migration-files/' + file.id + '.bin';
+      const entry = migrationFileEntry(migration, file);
       if (names.indexOf(entry) < 0) { throw new Error('Missing migration content in ZIP.'); }
       migrationFiles.push({ fileId: file.id, bytes: await zip.file(entry).async('uint8array') });
     }

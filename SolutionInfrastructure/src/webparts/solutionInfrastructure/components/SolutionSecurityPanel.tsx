@@ -2,7 +2,7 @@ import * as React from 'react';
 import * as strings from 'SolutionInfrastructureWebPartStrings';
 import { SolutionDefinition, ResourceDefinition, newId } from '../engine';
 import { SolutionSecurityDefinition, SolutionSecurityGroup, SolutionPermission, solutionPermissions, scopeSecurityProfile, securityGroupName } from '../solutionSecurity';
-import { SolutionSecurityReview } from '../SolutionSecurityStore';
+import { SolutionSecurityReview, solutionSecurityDifferences } from '../SolutionSecurityStore';
 import './Manager.css';
 
 export interface ISolutionSecurityPanelProps {
@@ -33,6 +33,16 @@ export function SecurityPrivacyReview(props: { review: SolutionSecurityReview })
     return role ? role.native.Name : '#' + id;
   };
   return <div>
+    {!!review.scopes.length && <section>
+      <h4>{strings.SecurityGrantDifferences}</h4>
+      <div className="sim-table-scroll"><table><thead><tr><th>{strings.SecurityScope}</th><th>{strings.SecurityGroup}</th>
+        <th>{strings.SecurityCurrent}</th><th>{strings.SecurityDesired}</th><th>{strings.Status}</th></tr></thead>
+        <tbody>{solutionSecurityDifferences(review).map((row, index) => <tr key={index}
+          className={row.action === 'Add' || row.action === 'Update' || row.action === 'Remove' ? 'sim-warning' : undefined}>
+          <td>{row.scope}</td><td>{row.principal}</td><td>{row.current || '-'}</td><td>{row.desired || '-'}</td>
+          <td>{strings['SecurityDifference' + row.action]}</td>
+        </tr>)}</tbody></table></div>
+    </section>}
     {!!(review.itemPrivacy || []).length && <section>
       <h4>{strings.SecurityItemPrivacy}</h4>
       <div className="sim-table-scroll"><table><thead><tr><th>{strings.SecurityScope}</th>
@@ -162,12 +172,14 @@ export class SolutionSecurityPanel extends React.Component<ISolutionSecurityPane
           <label>{strings.SecurityProfileName}<input aria-label={strings.SecurityProfileName} value={profile.name}
             onChange={event => this.stage(value => { value.profiles[index].name = event.currentTarget.value; })} /></label>
           <label>{strings.SecurityMode}<select aria-label={strings.SecurityMode} value={profile.mode}
-            onChange={event => this.stage(value => { value.profiles[index].mode = event.currentTarget.value as 'lockdown' | 'additive'; })}>
+            onChange={event => this.stage(value => { value.profiles[index].mode = event.currentTarget.value as SolutionSecurityDefinition['profiles'][0]['mode']; })}>
             <option value="lockdown" aria-selected={profile.mode === 'lockdown'}>{strings.SecurityLockdown}</option>
             <option value="additive" aria-selected={profile.mode === 'additive'}>{strings.SecurityAdditive}</option>
+            <option value="managed" aria-selected={profile.mode === 'managed'}>{strings.SecurityManaged}</option>
           </select></label>
           <p>{strings.SecurityModeHelp}</p>
-          <p className="sim-warning">{profile.mode === 'additive' ? strings.SecurityAdditiveWarning : strings.SecurityLockdownWarning}</p>
+          <p className="sim-warning">{profile.mode === 'additive' ? strings.SecurityAdditiveWarning :
+            profile.mode === 'managed' ? strings.SecurityManagedHelp : strings.SecurityLockdownWarning}</p>
           {profile.grants.map((grant, grantIndex) => <div key={grant.groupId + ':' + grantIndex} className="sim-toolbar">
             <label>{strings.SecurityGroup}<select aria-label={strings.SecurityGroup} value={grant.groupId}
               onChange={event => this.stage(value => { value.profiles[index].grants[grantIndex].groupId = event.currentTarget.value; })}>
@@ -321,7 +333,8 @@ export class SolutionSecurityPanel extends React.Component<ISolutionSecurityPane
                   });
                 }}>
                 <option value="" aria-selected={!override}>{strings.SecurityUseDefault}</option>{this.profileOptions(override ? override.profileId : '')}
-              </select></td><td data-label={strings.SecurityMode}>{profile ? profile.mode === 'lockdown' ? strings.SecurityLockdown : strings.SecurityAdditive : strings.SecurityUnmanaged}</td>
+              </select></td><td data-label={strings.SecurityMode}>{profile ? profile.mode === 'lockdown' ? strings.SecurityLockdown :
+                profile.mode === 'managed' ? strings.SecurityManaged : strings.SecurityAdditive : strings.SecurityUnmanaged}</td>
               <td data-label={strings.SecurityGrants}>{profile ? profile.grants.map(grant => {
                 const group = security.groups.filter(value => value.id === grant.groupId)[0];
                 return (group ? this.deployedGroupName(group) : grant.groupId) + ': ' + this.permissionLabel(grant.permission);

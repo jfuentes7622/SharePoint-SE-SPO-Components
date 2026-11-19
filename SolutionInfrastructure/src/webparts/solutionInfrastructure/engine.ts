@@ -28,6 +28,16 @@ export interface FieldDefinition {
   lookupField: string;
 }
 
+export interface ManagedColumn {
+  field: FieldDefinition;
+  appliesTo: 'list' | 'library' | 'both';
+  source: 'local' | 'site';
+  site?: { webUrl: string; fieldId: string };
+  retired?: boolean;
+}
+export interface ManagedColumnPolicy { formatVersion: number; revision: number; columns: ManagedColumn[]; }
+export function isManagedColumnId(value: string): boolean { return /^policy_[a-f0-9]{32}$/.test(value); }
+
 export interface BuiltInColumnOverride {
   internalName: 'Title';
   title?: string;
@@ -53,6 +63,9 @@ export function validateViewCaml(view: ViewDefinition): void {
 }
 
 export interface ResourceDefinition {
+  includeData?: boolean;
+  preserveMetadata?: boolean;
+  contentSource?: ResourceContentSource;
   itemPrivacy?: { read: 'all' | 'own'; write: 'all' | 'own' | 'none' };
   management?: ManagementMetadata;
   id: string;
@@ -65,6 +78,10 @@ export interface ResourceDefinition {
   fields: FieldDefinition[];
   builtInOverrides?: BuiltInColumnOverride[];
   views: ViewDefinition[];
+}
+export interface ResourceContentSource {
+  webUrl: string; siteId: string; webId: string; listId: string;
+  fields: { [logicalId: string]: ManagedObject };
 }
 
 export interface PageRegistration {
@@ -323,6 +340,7 @@ export interface Binding {
   views: { [logicalId: string]: ManagedObject };
 }
 export interface LiveField {
+  siteColumnSource?: string;
   id: string;
   internalName: string;
   title: string;
@@ -367,13 +385,14 @@ export interface LiveResource {
 }
 export interface Operation {
   key: string;
-  action: 'createResource' | 'updateResource' | 'updateBuiltInField' | 'createField' | 'updateField' | 'deleteField' | 'createView' | 'updateView' | 'deleteView' | 'deleteResource';
+  action: 'createResource' | 'updateResource' | 'updateBuiltInField' | 'createField' | 'registerField' | 'updateField' | 'deleteField' | 'createView' | 'updateView' | 'deleteView' | 'deleteResource';
   resourceId: string;
   objectId: string;
   label: string;
   destructive: boolean;
 }
 export interface Plan {
+  managedColumns?: ManagedColumnPolicy;
   target: string;
   solution: SolutionDefinition;
   operations: Operation[];
@@ -504,7 +523,12 @@ export function copyResourceDefinition(solution: SolutionDefinition, source: Res
   copy.management = { intent: 'managed' };
   copy.id = newId(); copy.name = name.trim(); copy.url = url.trim();
   copy.fields.forEach(field => {
+    const sourceFieldId = field.id;
     field.id = newId();
+    if (copy.contentSource && copy.contentSource.fields[sourceFieldId]) {
+      copy.contentSource.fields[field.id] = copy.contentSource.fields[sourceFieldId];
+      delete copy.contentSource.fields[sourceFieldId];
+    }
     if (field.type === 'Lookup' && field.lookupResourceId === source.id) { field.lookupResourceId = copy.id; }
   });
   copy.views.forEach(view => { view.id = newId(); });
@@ -661,7 +685,29 @@ export function validateResource(resource: ResourceDefinition): void {
 }
 
 function validateResourceDefinition(resource: ResourceDefinition): void {
-  keys(resource, ['id', 'kind', 'name', 'url', 'titleOverride', 'description', 'versioning', 'fields', 'builtInOverrides', 'views', 'management', 'itemPrivacy'], 'Resource');
+  keys(resource, ['id', 'kind', 'name', 'url', 'titleOverride', 'description', 'versioning', 'fields', 'builtInOverrides', 'views', 'management', 'itemPrivacy', 'includeData', 'preserveMetadata', 'contentSource'], 'Resource');
+  if (resource.includeData !== undefined) { assert(typeof resource.includeData === 'boolean', 'Include Data must be boolean.'); }
+  if (resource.preserveMetadata !== undefined) { assert(typeof resource.preserveMetadata === 'boolean', 'Preserve Metadata must be boolean.'); }
+  if (resource.contentSource !== undefined) {
+    const source = resource.contentSource;
+    keys(source, ['webUrl', 'siteId', 'webId', 'listId', 'fields'], 'Content source');
+    text(source.webUrl, 'Content source web', 500, true);
+    const url = new URL(source.webUrl);
+    assert(/^https?:$/.test(url.protocol) && !url.search && !url.hash && !url.username && !url.password &&
+      source.webUrl === url.href.replace(/\/$/, ''), 'Content source requires a canonical HTTP(S) web URL without credentials.');
+    [source.siteId, source.webId, source.listId].forEach(value => assert(typeof value === 'string' &&
+      /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value), 'Invalid content source identity.'));
+    assert(!!source.fields && typeof source.fields === 'object' && !Array.isArray(source.fields) &&
+      Object.keys(source.fields).length <= 100, 'Content source columns require a bounded identity mapping.');
+    Object.keys(source.fields).forEach(fieldId => {
+      id(fieldId, 'Content source logical column');
+      const field = source.fields[fieldId];
+      keys(field, ['id', 'name'], 'Content source column');
+      assert(typeof field.id === 'string' && /^[a-f0-9-]{36}$/i.test(field.id) &&
+        typeof field.name === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,255}$/.test(field.name), 'Invalid content source column identity/name.');
+    });
+  }
+  assert(resource.includeData !== true || !!resource.contentSource, 'Acquire/recapture the resource at its content source before including data.');
   if (resource.itemPrivacy !== undefined) {
     keys(resource.itemPrivacy, ['read', 'write'], 'List item privacy');
     assert(resource.kind === 'list' && ['all', 'own'].indexOf(resource.itemPrivacy.read) >= 0 &&
@@ -1064,7 +1110,8 @@ export function inventoryReviewShape(inventory: LiveResource[]): Object[] {
   });
 }
 
-export function makePlan(solution: SolutionDefinition, target: string, live: LiveResource[], bindings: Binding[], cleanup: boolean): Plan {
+export function makePlan(solution: SolutionDefinition, target: string, live: LiveResource[], bindings: Binding[], cleanup: boolean,
+  policy?: ManagedColumnPolicy): Plan {
   validateSolution(solution);
   const plan: Plan = { target, solution: clone(solution), operations: [], blockers: [], warnings: [], fingerprint: '', issues: [] };
   const block = (resourceId: string, objectId: string, kind: PlanIssue['kind'], code: string, label: string,
@@ -1125,6 +1172,7 @@ export function makePlan(solution: SolutionDefinition, target: string, live: Liv
       if (changes.length) { add('updateBuiltInField', resource.id, 'Title', 'Update built-in metadata: ' + resource.name + '/Title; ' + changes.join('; ')); }
     });
     resource.fields.forEach(field => {
+      const policyColumn = policy && policy.columns.filter(column => !column.retired && column.field.id === field.id)[0];
       const managed = binding && binding.fields[field.id];
       const existing = actual && actual.fields.filter(value => managed ? value.id.toLowerCase() === managed.id.toLowerCase() : value.internalName.toLowerCase() === field.internalName.toLowerCase())[0];
       const label = resource.name + '/' + field.title;
@@ -1138,12 +1186,16 @@ export function makePlan(solution: SolutionDefinition, target: string, live: Liv
         return;
       }
       if (!existing) {
-        if (managed) { issue('missing', 'Managed field is missing. Review and repair the missing registration before recreating it.'); } else {
+        if (managed && !policyColumn) { issue('missing', 'Managed field is missing. Review and repair the missing registration before recreating it.'); } else {
           add('createField', resource.id, field.id, 'Create column: ' + resource.name + '/' + field.title +
             (field.enforceUniqueValues !== undefined ? '; enforce unique values: ' + field.enforceUniqueValues : '') + fieldOptionsLabel(field));
           if (field.required && actual && actual.itemCount > 0) { issue('newConstraint', 'Adding a required field to populated content needs a reviewed backfill. Create it as optional first, populate values, then review a constrained replacement.'); }
           if (field.enforceUniqueValues && actual && actual.itemCount > 0) { issue('newConstraint', 'Enabling unique values on populated content needs validated values. Create it without uniqueness first, populate values, then review a constrained replacement.'); }
         }
+      } else if (!managed && policyColumn && existing.id.toLowerCase() === managedColumnNativeId(policyColumn) &&
+          existing.internalName === field.internalName && existing.type === field.type && !existing.protected &&
+          equal(fieldShape(field, field), fieldShape(existing, field))) {
+        add('registerField', resource.id, field.id, 'Register managed column: ' + label);
       } else if (!managed) {
         issue('registration', 'Missing logical-column registration in this solution-owned list; this is not list adoption. Site: ' +
           existing.internalName + ' (' + existing.type + '); published: ' + field.internalName + ' (' + field.type + '). ' +
@@ -1151,6 +1203,8 @@ export function makePlan(solution: SolutionDefinition, target: string, live: Liv
           existing.internalName === field.internalName && existing.type === field.type ?
             'Stage registration repair, or review another column resolution.' :
             'Registration alone cannot resolve the name/type mismatch. Keep the site definition, review a data-preserving replacement, or review recreation when the internal names match.'));
+      } else if (policyColumn && existing.id.toLowerCase() !== managedColumnNativeId(policyColumn)) {
+        issue('identity', 'The native managed-column identity differs from the policy. No adoption or replacement is automatic.');
       } else if (existing.protected) {
         issue('protected', 'System/read-only field cannot be managed. Remove this custom-column definition; do not delete the system column.');
       } else if (existing.internalName !== field.internalName || existing.type !== field.type) {
@@ -1175,6 +1229,10 @@ export function makePlan(solution: SolutionDefinition, target: string, live: Liv
           }
         }
         if (!equal(fieldShape(field, field), fieldShape(existing, field))) {
+          if (policyColumn && policyColumn.source === 'site') {
+            issue('sitePolicy', 'The list column differs from the required site column. Resolve the shared definition or list inheritance explicitly; no local override is applied.');
+            return;
+          }
           if (actual.itemCount > 0 && ((!existing.required && field.required) || existing.choices.some(choice => field.choices.indexOf(choice) < 0) ||
               (!existing.enforceUniqueValues && field.enforceUniqueValues === true))) {
             issue('constraints', 'Required/unique settings or removed choices affect populated content. Keep the site definition or review a replacement and resolve every affected value.');
@@ -1210,7 +1268,7 @@ export function makePlan(solution: SolutionDefinition, target: string, live: Liv
       Object.keys(binding.fields).filter(key => !resource.fields.some(field => field.id === key)).forEach(key => {
         const field = actual.fields.filter(value => value.id === binding.fields[key].id)[0];
         if (field) {
-          if (!cleanup || field.protected) { plan.warnings.push('Retained column: ' + resource.name + '/' + field.title); } else {
+          if (!cleanup || field.protected || isManagedColumnId(key)) { plan.warnings.push('Retained column: ' + resource.name + '/' + field.title); } else {
             const used = live.some(list => list.fields.some(value => value.type === 'Lookup' && value.lookupList.replace(/[{}]/g, '').toLowerCase() === actual.id.toLowerCase() && value.lookupField === field.internalName)) ||
               actual.fields.some(value => (value.references || []).indexOf(field.internalName) >= 0);
             const usedByView = actual.views.some(view => (view.fields.concat(view.references || [])).indexOf(field.internalName) >= 0 && !plan.operations.some(op => op.action === 'deleteView' && binding.views[op.objectId] && binding.views[op.objectId].id === view.id));
@@ -1230,7 +1288,7 @@ export function makePlan(solution: SolutionDefinition, target: string, live: Liv
     }
   });
   plan.operations = plan.operations.concat(fields);
-  const order = ['createResource', 'updateResource', 'updateBuiltInField', 'createField', 'updateField', 'createView', 'updateView', 'deleteView', 'deleteField', 'deleteResource'];
+  const order = ['createResource', 'updateResource', 'updateBuiltInField', 'createField', 'registerField', 'updateField', 'createView', 'updateView', 'deleteView', 'deleteField', 'deleteResource'];
   plan.operations.sort((a, b) => {
     const delta = order.indexOf(a.action) - order.indexOf(b.action);
     if (delta) { return delta; }
@@ -1242,6 +1300,19 @@ export function makePlan(solution: SolutionDefinition, target: string, live: Liv
   });
   if (solution.pages.length) { plan.warnings.push('Deploy captured page contents separately after infrastructure apply. Page dependency validation and explicit page review are required. Blank authoring pages use a separate reviewed creation action.'); }
   solution.prerequisites.forEach(value => plan.warnings.push('Operator prerequisite: ' + value));
-  plan.fingerprint = JSON.stringify({ target, solution, live: inventoryReviewShape(live), bindings, cleanup, operations: plan.operations, blockers: plan.blockers });
+  if (policy && policy.revision) {
+    plan.managedColumns = clone(policy);
+    plan.issues.forEach(issue => {
+      if (isManagedColumnId(issue.objectId)) { issue.kind = 'global'; issue.message += ' Resolve this centrally; local column replacement/deletion is not allowed.'; }
+    });
+  }
+  plan.fingerprint = JSON.stringify({ target, solution, live: inventoryReviewShape(live), bindings, cleanup, operations: plan.operations,
+    blockers: plan.blockers, ...(plan.managedColumns ? { managedColumns: plan.managedColumns } : {}) });
   return plan;
+}
+
+export function managedColumnNativeId(column: ManagedColumn): string {
+  if (column.source === 'site') { return column.site.fieldId.toLowerCase(); }
+  const nativeId = column.field.id.slice('policy_'.length);
+  return nativeId.slice(0, 8) + '-' + nativeId.slice(8, 12) + '-' + nativeId.slice(12, 16) + '-' + nativeId.slice(16, 20) + '-' + nativeId.slice(20);
 }

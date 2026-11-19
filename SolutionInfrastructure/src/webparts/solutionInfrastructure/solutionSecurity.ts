@@ -4,7 +4,7 @@ export type SolutionPermission = 'Read' | 'ContributeNoDelete' | 'Contribute' | 
 export interface SolutionSecurityGroup { id: string; name: string; description: string; }
 export interface SolutionSecurityGrant { groupId: string; permission: SolutionPermission; }
 export interface SolutionSecurityProfile {
-  id: string; name: string; mode: 'lockdown' | 'additive'; grants: SolutionSecurityGrant[];
+  id: string; name: string; mode: 'lockdown' | 'additive' | 'managed'; grants: SolutionSecurityGrant[];
 }
 export interface SolutionSecurityOverride { kind: 'resource' | 'page'; objectId: string; profileId: string; }
 export interface SolutionPrivateFolder {
@@ -77,7 +77,7 @@ export function validateSolutionSecurity(solution: SolutionDefinition): void {
   unique(security.groups.map(group => group.name.toLowerCase()), 'security group name');
   security.profiles.forEach(profile => {
     keys(profile, ['id', 'name', 'mode', 'grants'], 'Security profile'); id(profile.id); text(profile.name, 'security profile name', 100);
-    if (['lockdown', 'additive'].indexOf(profile.mode) < 0 || !Array.isArray(profile.grants) || !profile.grants.length || profile.grants.length > 50) {
+    if (['lockdown', 'additive', 'managed'].indexOf(profile.mode) < 0 || !Array.isArray(profile.grants) || !profile.grants.length || profile.grants.length > 50) {
       throw new Error('A security profile requires a reviewed mode and 1 to 50 group grants.');
     }
     profile.grants.forEach(grant => {

@@ -30,6 +30,8 @@ import { AssetDeploymentPlan } from '../solutionAssets';
 import { SolutionDocument, solutionAssets } from '../engine';
 import { PageControlVersionTable } from './PageControlVersionTable';
 import { MigrationPanel } from './MigrationPanel';
+import { ContentTransferPanel } from './ContentTransferPanel';
+import { ManagedColumnsPanel } from './ManagedColumnsPanel';
 import { InventoryPanel } from './InventoryPanel';
 import { SolutionInventoryReader } from '../solutionInventoryReader';
 import { DataImportDialog } from './DataImportDialog';
@@ -1920,11 +1922,16 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
             compareAssetError = strings.AssetCompareUnavailable + ' ' + (error.message || String(error));
           }
         }
-        this.setState({ plan, queuedResolutions, compareControlVersions, compareControlVersionError, compareAssets, compareAssetError,
+        const securityReview = requiresSolutionSecurity(plan.solution) ?
+          await this.props.store.reviewSolutionSecurity(stored, plan, queuedResolutions, stored.groupMappings || {}, this.state.cleanup) : undefined;
+        this.setState({ plan, queuedResolutions, compareControlVersions, compareControlVersionError, compareAssets, compareAssetError, securityReview,
           status: '', acknowledged: false, report: undefined });
       }), !stored || missingDestination || this.dirty() || !this.editable() || !stored.currentRelease)}
       {this.button(strings.Apply, 'Play', () => this.applyPlan(), !this.canApplyPlan())}</div>
       <p>{strings.ApplyHelp}</p>
+      {this.state.plan && this.state.plan.managedColumns && <p className="sim-note">
+        {strings.ManagedPolicyRevision}: {this.state.plan.managedColumns.revision}. {strings.ManagedReadOnlyHelp}
+      </p>}
       {this.state.plan && this.state.compareControlVersionError &&
         <p className="sim-warning" role="status">{this.state.compareControlVersionError}</p>}
       {this.state.plan && !!(this.state.compareControlVersions || []).length &&
@@ -2306,7 +2313,15 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
           value => this.changeResource(next => next.kind = value === 'library' ? 'library' : 'list'), bound)}
         {this.text(strings.Description, resource.description, value => this.changeResource(next => next.description = value), true)}
         {this.check(strings.Versioning, resource.versioning, value => this.changeResource(next => next.versioning = value), !this.editable())}
+        {this.check(resource.kind === 'list' ? strings.ContentIncludeData : strings.ContentIncludeFiles, resource.includeData === true,
+          value => this.changeResource(next => next.includeData = value), !this.editable() || !resource.contentSource)}
+        {this.check(strings.ContentPreserveMetadata, resource.preserveMetadata === true,
+          value => this.changeResource(next => next.preserveMetadata = value), !this.editable() || !resource.includeData)}
       </div>
+      <p className="sim-note">{strings.ContentOptInHelp}</p>
+      {resource.preserveMetadata && <p className="sim-note">{strings.ContentPreserveHelp}</p>}
+      {resource.contentSource ? <p>{strings.ContentSource}: <code>{resource.contentSource.webUrl}</code> / <code>{resource.contentSource.listId}</code></p> :
+        <p className="sim-warning">{strings.ContentAcquireRequired}</p>}
       {!bound && <div className="sim-note"><p>{strings.ResourceUrlHelp}</p>
         {resource.url !== suggestedUrl && <div>
           <p>{strings.SuggestedUrl}: <code>{suggestedUrl}</code></p>
@@ -2359,6 +2374,7 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
         <ul className="sim-resource-list">{this.state.design.resources.map(value => <li key={value.id} className="sim-item-row" aria-current={value.id === this.state.resourceId ? 'true' : undefined}>
           {this.button(resourceTitle(this.state.design, value), value.kind === 'list' ? 'BulletedList' : 'FabricFolder',
             () => this.selectResource(value.id), this.state.busy)}
+          {value.includeData && <span className="sim-note">{strings.ContentIncluded}</span>}
           {this.removeButton(strings.RemoveResource + ': ' + resourceTitle(this.state.design, value), () => {
             if (this.state.design.security && (this.state.design.security.folders || []).some(folder => folder.resourceId === value.id)) {
               this.setState({ error: strings.SecurityRemoveFoldersBeforeLibrary }); return;
@@ -2383,6 +2399,15 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
           {this.renderViews(resource)}
         </div> : <p>{strings.SelectResource}</p>}
       </div>
+      <ManagedColumnsPanel store={this.props.store} disabled={this.state.busy} readOnly={true}
+        kind={resource ? resource.kind : 'both'} refreshKey={this.state.settingsOpen}
+        renderButton={(label, icon, action, disabled) => this.button(label, icon, action, disabled)} />
+      {this.state.stored && <ContentTransferPanel key={this.state.design.id + ':' + this.props.store.webUrl}
+        store={this.props.store} stored={this.state.stored} busy={this.state.busy}
+        disabled={this.dirty() || !this.state.stored.currentRelease || this.missingCompareDestination() || !!this.state.pendingPackage}
+        buttonDisplayMode={this.props.buttonDisplayMode} execute={action => this.perform(action)}
+        reload={async () => this.setStored(await this.props.store.load(this.state.stored.rowId), '')}
+        download={(name, bytes) => this.downloadBytes(name, bytes, 'application/zip')} progress={report => this.setState({ report })} />}
     </section>;
   }
 
@@ -2981,7 +3006,8 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
           <table className="sim-responsive-table"><thead><tr><th>{strings.SecurityScope}</th><th>{strings.SecurityMode}</th><th>{strings.SecurityDesired}</th></tr></thead><tbody>
             {this.state.securityReview.scopes.map(scope => <tr key={scope.target.kind + ':' + scope.target.objectId}>
               <td data-label={strings.SecurityScope}>{scope.target.title}</td>
-              <td data-label={strings.SecurityMode}>{scope.profile.mode === 'lockdown' ? strings.SecurityLockdown : strings.SecurityAdditive}</td>
+              <td data-label={strings.SecurityMode}>{scope.profile.mode === 'lockdown' ? strings.SecurityLockdown :
+                scope.profile.mode === 'managed' ? strings.SecurityManaged : strings.SecurityAdditive}</td>
               <td data-label={strings.SecurityDesired}><ul>{scope.desired.map(grant => <li key={grant.groupId}>
                 {this.state.securityReview.groups.filter(group => group.logicalId === grant.groupId)[0].name}: {strings['Security' + grant.permission]}
               </li>)}</ul></td>

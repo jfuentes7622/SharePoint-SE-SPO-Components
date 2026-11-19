@@ -1,4 +1,4 @@
-import { Binding, LiveResource, ResourceDefinition, SolutionDefinition, clone, equal, inventoryReviewShape, validateSolution } from './engine';
+import { Binding, LiveResource, ResourceDefinition, SolutionDefinition, clone, equal, inventoryReviewShape, validateSolution, isManagedColumnId } from './engine';
 import { sha256 } from 'js-sha256';
 
 export interface CaptureRegistration {
@@ -45,6 +45,9 @@ export function mergeCapturedResource(original: ResourceDefinition, captured: Re
   const result = clone(captured);
   if (!original) { return result; }
   if (original.management) { result.management = clone(original.management); } else { delete result.management; }
+  if (original.contentSource) { result.contentSource = clone(original.contentSource); }
+  if (original.includeData !== undefined) { result.includeData = original.includeData; }
+  if (original.preserveMetadata !== undefined) { result.preserveMetadata = original.preserveMetadata; }
   result.id = original.id;
   result.fields.forEach(field => {
     const native = live.fields.filter(value => value.internalName === field.internalName)[0];
@@ -69,6 +72,13 @@ export function captureRegistration(resource: ResourceDefinition, live: LiveReso
     if (!actual || actual.protected || actual.type !== field.type) { throw new Error('Captured column identity is unsupported: ' + field.internalName); }
     binding.fields[field.id] = { id: actual.id, name: actual.internalName };
   });
+  if (original) {
+    Object.keys(original.fields).filter(isManagedColumnId).forEach(key => {
+      const field = original.fields[key];
+      if (live.fields.some(actual => actual.id.toLowerCase() === field.id.toLowerCase() &&
+          actual.internalName === field.name && !actual.protected)) { binding.fields[key] = clone(field); }
+    });
+  }
   resource.views.forEach(view => {
     const actual = live.views.filter(value => value.title === view.title)[0];
     if (!actual) { throw new Error('Captured view identity is missing: ' + view.title); }
@@ -84,7 +94,8 @@ export function captureChanges(before: ResourceDefinition, after: ResourceDefini
       after: newValue === undefined ? '' : JSON.stringify(newValue) }); }
   };
   if (!before) { add(after.name, undefined, after); return changes; }
-  const settings: (keyof ResourceDefinition)[] = ['name', 'titleOverride', 'url', 'description', 'versioning', 'builtInOverrides', 'itemPrivacy'];
+  const settings: (keyof ResourceDefinition)[] = ['name', 'titleOverride', 'url', 'description', 'versioning', 'builtInOverrides', 'itemPrivacy',
+    'includeData', 'preserveMetadata', 'contentSource'];
   settings.forEach(key => add(after.name + '/' + key, before[key], after[key]));
   (['fields', 'views'] as ('fields' | 'views')[]).forEach(kind => {
     const oldObjects: { id: string; title?: string; internalName?: string }[] = before[kind];

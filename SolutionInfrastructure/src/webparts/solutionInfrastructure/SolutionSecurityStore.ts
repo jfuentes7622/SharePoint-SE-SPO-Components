@@ -65,6 +65,43 @@ export function securityAssignmentsEqual(left: SecurityAssignment[], right: Secu
     ({ principalId: value.principalId, roleIds: value.roleIds.slice().sort((a, b) => a - b) })).sort((a, b) => a.principalId - b.principalId));
   return normalized(left) === normalized(right);
 }
+export interface SecurityGrantDifference {
+  scope: string; principal: string; current: string; desired: string; action: 'Add' | 'Update' | 'Remove' | 'Preserve' | 'Unchanged';
+}
+export function solutionSecurityDifferences(review: SolutionSecurityReview): SecurityGrantDifference[] {
+  const result: SecurityGrantDifference[] = [];
+  const roleNames = (ids: number[]): string => ids.map(id => {
+    const role = review.roles.filter(value => value.native && value.native.Id === id)[0];
+    return role ? role.native.Name : '#' + id;
+  }).join(', ');
+  review.scopes.forEach(scope => {
+    const managedIds: number[] = [];
+    scope.desired.forEach(grant => {
+      const group = review.groups.filter(value => value.logicalId === grant.groupId)[0];
+      const role = review.roles.filter(value => value.permission === grant.permission)[0];
+      const current = group && group.native && scope.current.filter(value => value.principalId === group.native.Id)[0];
+      if (group && group.native) { managedIds.push(group.native.Id); }
+      const matches = !!current && !!role && !!role.native && current.roleIds.indexOf(role.native.Id) >= 0 &&
+        (scope.profile.mode === 'additive' || current.roleIds.every(id => id === role.native.Id ||
+          review.limitedAccessRole && id === review.limitedAccessRole.Id));
+      result.push({ scope: scope.target.title, principal: group ? group.name : grant.groupId,
+        current: current ? roleNames(current.roleIds) : '', desired: role ? role.name : grant.permission,
+        action: matches ? 'Unchanged' : current ? 'Update' : 'Add' });
+    });
+    scope.current.filter(row => managedIds.indexOf(row.principalId) < 0 && row.principalId !== review.administrator.id).forEach(row =>
+      result.push({ scope: scope.target.title, principal: row.title, current: roleNames(row.roleIds),
+        desired: scope.profile.mode === 'lockdown' ? '' : roleNames(row.roleIds),
+        action: scope.profile.mode === 'lockdown' ? 'Remove' : 'Preserve' }));
+  });
+  return result;
+}
+export function solutionSecurityNeedsApply(review: SolutionSecurityReview): boolean {
+  return review.blockers.length > 0 || review.groups.some(group => group.create) || review.roles.some(role => role.create) ||
+    review.scopes.some(scope => scope.target.missing || !scope.unique) ||
+    solutionSecurityDifferences(review).some(row => row.action !== 'Unchanged' && row.action !== 'Preserve') ||
+    review.itemPrivacy.some(policy => !policy.current || policy.current.read !== policy.desired.read || policy.current.write !== policy.desired.write) ||
+    review.folders.some(folder => !folder.exists || !folder.evidenceComplete || folder.blockers.length > 0);
+}
 function word(value: string | number): number {
   const result = typeof value === 'number' ? value : typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN;
   if (!isFinite(result) || Math.floor(result) !== result || result < 0 || result > 4294967295) { throw new Error('Invalid native role permission mask.'); }
@@ -409,6 +446,7 @@ export class SolutionSecurityStore {
     review.warnings.push('Existing unique child permissions remain exceptions; unique children are never reset.');
     review.scopes.forEach(scope => {
       if (scope.profile.mode === 'additive') { review.warnings.push(scope.target.title + ': additive access preserves existing grants and cannot guarantee lockdown.'); }
+      if (scope.profile.mode === 'managed') { review.warnings.push(scope.target.title + ': managed grants replaces permissions only for groups explicitly granted by this profile; other principals and group memberships are preserved.'); }
       if (scope.children.length) { review.warnings.push(scope.target.title + ': ' + scope.children.length + ' unique child permission exceptions remain.'); }
       if (scope.target.missing) { review.warnings.push(scope.target.title + ': new resource must be provisioned with inherited permissions before security execution.'); }
       if (scope.desired.some(grant => grant.permission === 'FullControl')) { review.warnings.push(scope.target.title + ': administrative Full Control requires explicit approval of this review.'); }
@@ -466,7 +504,9 @@ export class SolutionSecurityStore {
     await progress(action + ' — verified');
   }
   private expected(scope: SecurityScopeReview, review: SolutionSecurityReview): SecurityAssignment[] {
-    const result: SecurityAssignment[] = scope.profile.mode === 'additive' ? copy(scope.current) : [];
+    const managedIds = scope.desired.map(grant => this.lastResult.groups[grant.groupId]);
+    const result: SecurityAssignment[] = scope.profile.mode === 'additive' ? copy(scope.current) :
+      scope.profile.mode === 'managed' ? copy(scope.current.filter(row => managedIds.indexOf(row.principalId) < 0)) : [];
     const add = (principalId: number, roleId: number, title: string): void => {
       let row = result.filter(value => value.principalId === principalId)[0];
       if (!row) { row = { principalId, title, roleIds: [] }; result.push(row); }
@@ -689,7 +729,7 @@ export class SolutionSecurityStore {
             current = next;
           }
         }
-        if (scope.profile.mode === 'lockdown') {
+        if (scope.profile.mode === 'lockdown' || scope.profile.mode === 'managed') {
           for (const row of copy(current)) {
             for (const roleId of row.roleIds) {
               if (expected.some(value => value.principalId === row.principalId && value.roleIds.indexOf(roleId) >= 0)) { continue; }

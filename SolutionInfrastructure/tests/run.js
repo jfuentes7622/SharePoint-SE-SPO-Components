@@ -470,7 +470,11 @@ function liveField(value) {
   return { id: fieldId, internalName: value.internalName, title: value.title, type: value.type, required: value.required,
     indexed: value.indexed, enforceUniqueValues: value.enforceUniqueValues === true, choices: value.choices, defaultValue: value.defaultValue, lookupList: '', lookupField: '', protected: false };
 }
-function store(client = {}) { return new SharePointStore(client, target, 'SIM', 'SIMDefinitions', false); }
+function store(client = {}) {
+  const value = new SharePointStore(client, target, 'SIM', 'SIMDefinitions', false);
+  value.managedColumnPolicy = async () => ({ value: { formatVersion: 1, revision: 0, columns: [] }, etag: '' });
+  return value;
+}
 function rejects(fn, pattern) { return assert.rejects(fn, pattern); }
 
 test('portable solution roundtrips without target GUIDs or deployment data', () => {
@@ -7339,6 +7343,7 @@ test('row merge is idempotent, preserves unmentioned fields and never removes ab
 function dataAdapterHarness(definition = dataDefinition(), environment = 'Dev') {
   definition = e.clone(definition); definition.releaseId = 'release-data';
   const s = new SharePointStore({}, target, 'SIM', 'SIMDefinitions', false, environment);
+  s.managedColumnPolicy = async () => ({ value: { formatVersion: 1, revision: 0, columns: [] }, etag: '' });
   const stored = savedDefinition(definition); stored.currentRelease = definition.releaseId;
   const items = {}; const writes = []; const reports = []; const metadata = {};
   definition.resources.forEach((resource, index) => {
@@ -10179,7 +10184,8 @@ require('./screenshotRegressions.test')({ test, assert, load, e, store, solution
   documentStorageFields, dataAdapterHarness, dataDefinition, managerHarness, buttonByLabel, controlByLabel, htmlOf, uiStrings, accessFixture });
 require('./queuedFixes.test')({ test, assert, load, e, store, solution, binding, listId, fieldId, target,
   managerHarness, savedDefinition, buttonByLabel, controlByLabel, htmlOf, uiStrings, dataDefinition, dataAdapterHarness, pageAdapterHarness });
-require('./migration.test')({ test, assert, load, solution, e });
+require('./migration.test')({ test, assert, load, solution, e, dialogHarness, htmlOf, uiStrings });
+require('./managedColumns.test')({ test, assert, load, e, store, solution, live, binding, liveField, target, executionHarness, newResourcesExecutionHarness });
 require('./deploymentTargets.test')({ test, assert, load, solution, managerHarness, uiStrings, buttonByLabel, htmlOf });
 require('./powerPlatformIntegration.test')({ test, assert, load, solution, managerHarness, uiStrings, htmlOf });
 require('./powerPlatformWorker.test')({ test, assert, load, solution });
