@@ -1,4 +1,14 @@
 declare interface IGridControlWebPartStrings {
+  LookupOrderEnable: string;
+  LookupOrderHelp: string;
+  LookupOrderLayout: string;
+  LookupOrderLayoutStacked: string;
+  LookupOrderLayoutSideBySide: string;
+  LookupSelectedItems: string;
+  LookupOrderEmpty: string;
+  LookupMoveUp: string;
+  LookupMoveDown: string;
+  LookupRemove: string;
   RuntimeRequired: string;
   RuntimeDocumentDrop: string;
   RuntimeDocumentDropHelp: string;

@@ -9,6 +9,34 @@ export interface WorkerTemplateOptions {
   environment: PowerPlatformEnvironment; publisherId: string;
 }
 interface Actions { [name: string]: Object; }
+export const workerImportNotice: string = `PACKAGE FORMAT: LEGACY NON-SOLUTION FLOW
+
+Use My Flows > Import Package (Legacy) only where organizational policy permits.
+This ZIP is NOT a native Dataverse solution. Solutions > Import cannot import it.
+Missing solution.xml, customizations.xml or [Content_Types].xml means the wrong
+package format was submitted, not that empty XML files should be added.
+
+If Create in Dataverse solutions is enabled, legacy flow imports are blocked.
+This generator has not inspected that setting. Do not change tenant policy.
+A solution-only destination needs a genuine native solution export containing
+the worker cloud flow and its four native connection-reference components.
+An authorized maker must author/review that solution in Dataverse and export it.
+Where already permitted, a separate approved authoring environment can import
+this legacy worker, add it to an unmanaged solution, and convert its connections
+to solution connection references before native export. Do not assume Add
+Existing alone converts connections. If no such authoring environment is
+available, native authoring is a prerequisite; this ZIP is not a workaround.
+
+Keep the worker off and retain configuration, authorization, concurrency=1,
+no-retry and durable no-replay guards during authoring and destination setup.
+Local structure checks are not native import acceptance. No native solution
+export or authenticated cloud validation was performed by this generator.
+
+https://learn.microsoft.com/en-us/power-automate/export-import-flow-non-solution
+https://learn.microsoft.com/en-us/power-automate/create-flow-solution
+https://learn.microsoft.com/en-us/power-apps/maker/data-platform/create-connection-reference
+https://learn.microsoft.com/en-us/power-automate/export-flow-solution
+`;
 function guid(): string {
   const id = newId(); return [id.slice(0, 8), id.slice(8, 12), id.slice(12, 16), id.slice(16, 20), id.slice(20)].join('-');
 }
@@ -308,7 +336,7 @@ export async function exportWorkerFlow(options: WorkerTemplateOptions): Promise<
     suggestedCreationType: 'New', creationType: 'New, Update', configurableBy: 'User', hierarchy: 'Root', dependsOn,
     details: { displayName } };
   zip.file('manifest.json', JSON.stringify({ schema: '1.0', details: { displayName,
-    description: 'Shared authorized queue worker. Configure connector sign-ins and validate before enabling; no secrets are included.',
+    description: 'Legacy non-solution flow package; not for Solutions Import. Solution-only environments require a native Dataverse export. See IMPORT-README.txt. Configure and validate before enabling.',
     createdTime: new Date().toISOString(), packageTelemetryId: guid(), creator: 'Solution Manager', sourceEnvironment: '' }, resources }));
   const base = 'Microsoft.Flow/flows/' + id + '/';
   zip.file('Microsoft.Flow/flows/manifest.json', JSON.stringify({ flowAssets: { assetPaths: [id] } }));
@@ -316,5 +344,6 @@ export async function exportWorkerFlow(options: WorkerTemplateOptions): Promise<
     type: 'Microsoft.Flow/flows', properties: { displayName, state: 'Stopped', definition: workerDefinition(options), connectionReferences: references } }));
   zip.file(base + 'apisMap.json', JSON.stringify(apis));
   zip.file(base + 'connectionsMap.json', JSON.stringify(connections));
+  zip.file('IMPORT-README.txt', workerImportNotice);
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }

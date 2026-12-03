@@ -55,6 +55,7 @@ function load(name) {
     document: { createElement: () => { writeAttempts++; throw new Error('Unexpected document/native write'); } },
     require: dependency => {
       if (/\.css$/.test(dependency)) { return {}; }
+      if (dependency.endsWith('/generated-values')) { return require('../../scripts/generated-values'); }
       if (dependency === 'react') { return react; }
       if (dependency === 'SolutionInfrastructureWebPartStrings') { return uiStrings; }
       if (dependency === '@microsoft/sp-http') { return { SPHttpClient: { configurations: { v1: {} } } }; }

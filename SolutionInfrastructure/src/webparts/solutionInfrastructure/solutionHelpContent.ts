@@ -34,20 +34,57 @@ export const enUsSolutionHelp: ISolutionHelpContent = {
   reporterFlow: ['Select the solution', 'Describe the issue or request', 'Save Issue', 'Verify the saved issue and files'],
   sections: [
     {
+      id: 'maker-storage', title: 'Prepare Maker Configuration and Metadata', roles: ['manager'],
+      prerequisites: ['Connect private Manager storage. Use Manage Lists and Manage Permissions for setup. Shared infrastructure does not require a loaded solution.'],
+      steps: [
+        'In web part properties or Global Settings, open Maker Storage. Review Storage Location, Review Storage Setup, acknowledge and Apply Reviewed Setup, then Register Verified Storage Location. Both administration surfaces share one persisted registry.',
+        'Load a saved solution and select its SharePoint destination. Under Power Platform > Configurations, select the complete Configuration Makers and Runtime Readers audience. Review and apply the exact native partition permissions, not blanket list-root access.',
+        'Review Published Metadata and inspect the exact export, including managed columns. Acknowledge schema visibility and Publish Maker Metadata.',
+        'Register New Control Configuration with a resource ID from the metadata. Bind its allocated Configuration ID once. Resource ID identifies its business list; native ID remains numeric. Load before updating; Copy as Independent Configuration allocates a different GUID.',
+        'In Power Apps, connect to the displayed shared lists. Use indexed Configuration ID and Scope Key equality, then read the current metadata manifest and its resource item IDs. Validate the actual SE connector/gateway with a nondelegation row limit of 1 and records beyond 2,000 and 5,000.',
+        'For old hashed-name lists, use Explicit Legacy Migration: pause writers, review, copy/verify, download the mapping report, acknowledge cutover and manually rebind intended apps. Existing apps and native history are never redirected or deleted automatically.'
+      ],
+      limitations: [
+        'Native solution/destination folders isolate shared rows. Makers receive Contribute on configurations and Read on metadata/themes; runtime readers receive Read on all three. Business-data and private Manager permissions are not granted. Native administrators retain their privileges.',
+        'Metadata describes the published design and current managed-column policy, not verified live schema. Read only the resource rows referenced by the current publication; failed exports can leave inactive rows.',
+        'This is AI-independent configuration infrastructure, not app generation. Configuration edits remain live and are not pinned by Publish Snapshot. Retain old lists for their native history; copying records does not reconstruct historical revisions.',
+        'Direct Maker writes are permitted and untrusted: consuming PCFs must validate settings and metadata contracts. Do not store credentials or secrets.'
+      ],
+      related: ['managed-columns', 'power-platform']
+    },
+    {
+      id: 'themes', title: 'Manage and Publish App Themes', roles: ['manager'],
+      prerequisites: ['Use Global Settings for the shared visual catalog. Configure native Maker storage and the solution/destination runtime audience before app publication.'],
+      steps: [
+        'Under Global Settings > Themes, edit the first baseline or create/import a standalone theme JSON definition. Review the visual tokens and acknowledge Save Theme. Import stages either a new identity or an explicit matching-identity replacement.',
+        'Under Power Platform > Theme Manager, import the global base and save visual overrides. Reimport explicitly either preserves or resets overrides; changing global defaults alone never changes a pinned solution base.',
+        'Publish Snapshot pins the resolved solution theme privately. Successful verified infrastructure Apply activates that exact theme in its app-readable Maker Themes partition.',
+        'For a theme-only update after infrastructure is verified, Review Runtime Theme, inspect the destination, exact theme and native audience, acknowledge and Publish Reviewed Theme. No native Apply is replayed.',
+        'Use Export Theme for an independent version-1 JSON definition. From the solution editor it includes saved resolved overrides. Apps/PCFs must explicitly bind to the runtime theme; generated-app variables remain in the separate Generator roadmap.'
+      ],
+      limitations: [
+        'Themes contain visual colors, fonts, sizes and spacing, not control behavior or permissions. Per-control theme selection is not required.',
+        'Partial infrastructure work withholds activation. A runtime publication failure is explicit; inspect uncertain current-manifest writes and retained locks before retrying only the separate theme action.',
+        'Local tests and packages are not farm deployment, Canvas connector delegation or native worker import/runtime acceptance evidence.'
+      ],
+      related: ['maker-storage', 'power-platform']
+    },
+    {
       id: 'managed-columns', title: 'Manage Required Columns Centrally', roles: ['manager'],
       prerequisites: ['Use Global Settings with an account authorized for the shared Manager storage. Policy scope is that storage, not the entire farm.'],
       steps: [
         'Under Managed Columns, add a Manager-defined column, its choices/default and list/library scope, or browse a same-origin reference site and select supported existing site columns.',
-        'Review and acknowledge changes, then Save Policy. No native schema or records change when the policy is saved.',
+        'Use Add Managed Column or Edit Details dialogs; Add Site Columns opens the searchable native browser. Review and acknowledge changes, then Save Managed Columns. Saving the policy does not change native schema or records.',
         'Lists and Libraries displays policy columns separately as read-only. Compare shows the policy revision and reviewed changes; Apply includes the current policy for both new and existing resources.',
         'If the policy changes after Compare, compare again. Internal names/types/source identities cannot be changed after save.',
         'Retire a column to stop managing it without deleting its deployed fields or values, including during cleanup. Re-enable its existing entry to resume management.',
-        'When a native shared site column changes, browse and select that reference again to review its updated settings. Provision matching destination site columns and propagate their native updates separately before Apply.'
+        'Create Site Column separately reviews and confirms an immediate native write at the verified site collection root. It requires Manage Lists and Manage Web there; canceling the staged managed draft does not delete the native column.',
+        'Compare lists supported missing destination site-column creation as explicit operations. Reviewed Apply rechecks root identity, permissions and schema before creating and attaching them. Propagate changes to existing shared native definitions separately.'
       ],
       limitations: [
-        'Missing or incompatible destination site-column identities are blockers. No local substitute, shared-definition modification, implicit adoption, content-type creation or permission change is performed.',
+        'Incompatible destination site-column identities are blockers. No local substitute, existing shared-definition overwrite, implicit adoption, content-type creation or permission change is performed.',
         'Required settings/removal of choices can block on populated content. Default values never silently backfill existing records. Manager protection does not prevent privileged SharePoint edits outside Manager.',
-        'Policies are local to Manager storage and are not bundled in ordinary solution exports. Policy columns are not ordinary data-mapping/view-designer columns. Native site-column inheritance needs test-farm verification.'
+        'Policies are local to Manager storage. Global Settings supports portable settings JSON; ZIP export optionally includes themes and managed columns. Import stages explicit keep/import conflicts and does not provision native fields. Policy columns are not ordinary data-mapping/view-designer columns. Native site-column inheritance needs test-farm verification.'
       ],
       related: ['capture', 'publish', 'compare', 'recovery']
     },
@@ -88,7 +125,7 @@ export const enUsSolutionHelp: ISolutionHelpContent = {
       steps: [
         'Edit the solution and its resources, then Save Draft. Saving definitions does not provision native lists, data, pages or permissions.',
         'Review the complete saved design, optional Snapshot Release Label and Snapshot Release Notes.',
-        'Choose Publish Snapshot to pin the full design and its referenced content as a release.',
+        'Save Draft first; Publish Snapshot requires a clean saved draft and pins the full design and its referenced content as a release.',
         'Compare the published snapshot, not an unsaved draft, before authorizing infrastructure changes. Later draft edits require a new publication to deploy them.'
       ],
       limitations: ['Publication is not deployment. Deploy Solution orchestrates the selected destinations; individual stage controls remain available for Dev authoring and recovery.', 'Do not put secrets in definitions, notes, files, captured properties or exports.'],
@@ -108,7 +145,7 @@ export const enUsSolutionHelp: ISolutionHelpContent = {
       ],
       limitations: ['Pages retain the existing minor-draft behavior; SharePoint publishing/approval is separate. This is not an atomic transaction or a web-part package installer.',
         'ZIP export/import is offline transport between tenants/clouds, not deployment. An imported published snapshot can deploy to locally registered targets without connecting to its original Dev site. Current active-target REST operations remain same-origin.',
-        'Whole-solution deployment handles packaged reference/sample data, not automatic live business-data or library-content copying. Use Deployment Content on Lists / Libraries for separately reviewed selected-content copying, or Current-State Migration for its strict full-scope workflow.'],
+        'Whole-solution deployment handles packaged reference/sample data, not automatic live business-data or library-content copying. Use Content Transfer > Copy Selected Content for separately reviewed selected-content copying, or Advanced Migration for its strict full-scope workflow.'],
       related: ['packages', 'compare', 'data', 'assets', 'pages', 'recovery']
     },
     {
@@ -129,10 +166,11 @@ export const enUsSolutionHelp: ISolutionHelpContent = {
       prerequisites: ['Confirm the destination environment and apply required infrastructure first. Define an indexed, unique supported business-key column; source item IDs and built-in Title are not portable matching keys.'],
       steps: [
         'On Data, define a Reference or Sample dataset and its eligible environments. Sample data defaults to Dev/Test.',
-        'Enter rows, select supported managed-list records, or import CSV/JSON. In Review Data Import Mapping, inspect mapped, ignored and static columns and preview converted values.',
+        'Enter rows, import CSV/JSON or use Import From Existing List to browse a same-origin generic list and select records. The source is read-only; at most 1,000 selected rows / 2 MB JSON are staged. Unsupported people/audit/attachment fields are listed; single lookups use display values, not native IDs. In Review Data Import Mapping, inspect mapped, ignored and static columns and preview converted values.',
         'Resolve ambiguous date order and local/UTC interpretation explicitly; do not assume the browser and SharePoint site timezones match.',
         'Save and publish, then review the destination data plan. Confirm creates or empty-value fills with the review checkbox. Replacing populated values requires the exact solution name because existing data can be overwritten. Including Sample data in Production requires its additional approval.',
-        'Inspect the Data run report independently from infrastructure and page outcomes.'
+        'Review Published Data reads the displayed immutable published release, not newer saved draft rows. Publish a new snapshot when the draft-version warning applies.',
+        'Inspect the Data Run Report dialog independently from infrastructure and page outcomes. Acknowledge sensitive content to enable download; closing preserves the run and never cancels or retries work.'
       ],
       limitations: ['This is supported portable reference/sample data, not arbitrary business-data or full library-content migration. Environment/purpose filters are not confidentiality boundaries.', 'A schema comparison does not deploy rows. Target-farm acceptance is required before production use.'],
       related: ['publish', 'packages', 'recovery']
@@ -144,7 +182,7 @@ export const enUsSolutionHelp: ISolutionHelpContent = {
         'In List / Library Settings, check Include Data for Deployments or Include Files and Metadata for Deployments. This saves the acquired source identity and copy intent only, not rows or file bytes. Existing definitions remain unchecked.',
         'Select every lookup dependency. One transfer uses one acquired source web; split resources from different source webs into separate solutions. Acquisition still reads structure only. Recapturing at another destination retains the original content source.',
         'Optionally check Preserve Created / Modified Metadata. After all content writes, Manager attempts Created, Modified, Created By and Modified By restoration, using existing matching destination logins without ensuring accounts. Missing people do not prevent attempting the dates.',
-        'Use Deployment Content > Capture Live Content. Inspect current rows, attachments, library folders/files, hashes, metadata and source identities. Nothing is written to the destination by capture.',
+        'Open Content Transfer > Copy Selected Content. Use Select Destination to choose an explicit registered destination; none is preselected and source-equivalent destinations are blocked without changing defaults. Capture Live Content reads the acquired source. Inspect rows, attachments, library folders/files, hashes, metadata and source identities. Capture writes nothing to the destination and export remains available without choosing one.',
         'For direct same-origin copying, map people/group business fields to verified destination principal IDs, resolve the mappings, and Review Content Copy. Source numeric IDs are never reused. Empty owned destination containers and current solution-defined security are required.',
         'Review the exact destination and coordination column, acknowledge the copy, type solution name @ destination URL, then Copy Content. Source changes invalidate the review; ordinary infrastructure Apply does not silently copy content.',
         'For another tenant or host, acknowledge download sensitivity and Export Deployment Content. The ZIP extracts into a folder with solution.json, migration.json and named, URL-encoded deployment-files paths. Keep the ZIP unmodified for import.',
@@ -224,7 +262,7 @@ export const enUsSolutionHelp: ISolutionHelpContent = {
       id: 'migration', title: 'Complete Supported Current-State Migration and Recovery', roles: ['manager'],
       prerequisites: ['Use a saved solution with an explicitly registered active destination on the Manager browser origin. Offline ZIPs may originate from another instance/host; restore never fetches archived source URLs. Empty owned destination containers and compatible modern SitePages/minor versions are required. No App Catalog installation or credentials are provided.'],
       steps: [
-        'In Documents > Current-state migration, optionally include central tracker issues/comments/evidence, then capture and preflight. Review the inventory, sizes, sensitivity and limitations before downloading the verified complete ZIP.',
+        'In Content Transfer > Advanced Migration, optionally include central tracker issues/comments/evidence, then capture and preflight from the authoring source. Review the inventory, sizes, sensitivity and limitations before downloading the verified complete ZIP. Explicitly select the registered destination before restore review; Files/Documents is supporting file management, not migration.',
         'Import Solution Package validates and stages the exact migration archive centrally and saves a draft only. After reload, refresh staged migrations and select the archive by its SHA256.',
         'Select/register the destination, publish the exact staged draft, compare/apply infrastructure with cleanup off, and deploy/verify refreshed pages/assets through the existing separate Pages review.',
         'Inspect the staged inventory. Explicitly map every source user/site group to an existing destination principal ID and resolve identities. Separately review/apply additive group memberships; no source account is automatically ensured or granted access.',

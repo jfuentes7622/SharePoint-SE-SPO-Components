@@ -172,6 +172,7 @@ export class ListControlHost extends React.Component<IListControlHostProps, ILis
       var ancestor: HTMLElement | null = host;
       while (ancestor && ancestor !== document.body) {
         var candidateIds = [
+          ancestor.getAttribute('data-spse-instance-id'),
           ancestor.getAttribute('data-sp-webpart-instance-id'),
           ancestor.getAttribute('data-sp-webpart-id'),
           ancestor.id

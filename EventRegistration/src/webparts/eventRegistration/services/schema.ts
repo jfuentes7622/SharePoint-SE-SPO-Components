@@ -5,6 +5,8 @@ export interface IFieldSchema {
   required?: boolean;
   schemaXml: string;
   lookupListKey?: string;
+  unique?: boolean;
+  indexed?: boolean;
 }
 
 export interface IListSchema {
@@ -33,6 +35,13 @@ function note(name: string, displayName: string): IFieldSchema {
     schemaXml: '<Field Type="Note" Name="' + name + '" StaticName="' + name + '" DisplayName="' + displayName
       + '" NumLines="6" RichText="FALSE" AppendOnly="FALSE" />'
   };
+}
+
+function uniqueText(name: string, displayName: string): IFieldSchema {
+  var field = text(name, displayName, true);
+  field.unique = true;
+  field.schemaXml = field.schemaXml.replace(' />', ' Indexed="TRUE" EnforceUniqueValues="TRUE" />');
+  return field;
 }
 
 function numberField(name: string, displayName: string, required?: boolean): IFieldSchema {
@@ -67,14 +76,15 @@ function booleanField(name: string, displayName: string): IFieldSchema {
   };
 }
 
-function person(name: string, displayName: string, required?: boolean): IFieldSchema {
+function person(name: string, displayName: string, required?: boolean, indexed?: boolean): IFieldSchema {
   return {
     internalName: name,
     displayName: displayName,
     type: 'User',
     required: required,
+    indexed: indexed,
     schemaXml: '<Field Type="User" Name="' + name + '" StaticName="' + name + '" DisplayName="' + displayName
-      + '" Required="' + (required ? 'TRUE' : 'FALSE')
+      + '" Required="' + (required ? 'TRUE' : 'FALSE') + (indexed ? '" Indexed="TRUE' : '')
       + '" List="UserInfo" ShowField="ImnName" UserSelectionMode="PeopleOnly" UserSelectionScope="0" />'
   };
 }
@@ -121,7 +131,11 @@ export var listSchemas: IListSchema[] = [
       dateField('ERRecurrenceUntil', 'Recurrence Until'),
       dateField('ERRegistrationOpen', 'Registration Open'),
       dateField('ERRegistrationClose', 'Registration Close'),
-      numberField('ERMaxSeatsPerRegistration', 'Max Seats Per Registration', true)
+      numberField('ERMaxSeatsPerRegistration', 'Max Seats Per Registration', true),
+      choice('ERTiming', 'Timing', ['scheduled', 'anytime'], 'scheduled'),
+      choice('EREnrollment', 'Enrollment', ['open', 'assigned'], 'open'),
+      booleanField('ERTrainingEnabled', 'Track Completion'),
+      dateField('ERCompleteBy', 'Complete By')
     ]
   },
   {
@@ -180,6 +194,30 @@ export var listSchemas: IListSchema[] = [
       text('ERAttendeeKey', 'Attendee Key', true),
       choice('ERStatus', 'Status', ['pending', 'confirmed', 'waitlisted', 'cancelled'], 'pending', true),
       lookup('ERSlot', 'Slot', 'slots')
+    ]
+  },
+  {
+    key: 'policy', suffix: 'Attendee Policy', description: 'Shared attendee selection policy for every page using this prefix.',
+    fields: [
+      uniqueText('ERPolicyKey', 'Policy Key'),
+      choice('ERAttendeeMode', 'Attendee Selection', ['open', 'restricted'], 'open', true)
+    ]
+  },
+  {
+    key: 'eligible', suffix: 'Eligible Attendees', description: 'Managed eligible attendee roster. Deactivate rather than delete historical people.',
+    fields: [
+      uniqueText('ERPersonKey', 'Person Key'), person('ERPerson', 'Person', true), booleanField('ERActive', 'Active')
+    ]
+  },
+  {
+    key: 'assignments', suffix: 'Training Assignments', description: 'Per-event/person requirements and completion records, independent of seat bookings.',
+    fields: [
+      uniqueText('ERAssignmentKey', 'Assignment Key'), lookup('EREvent', 'Event', 'events', true),
+      person('ERPerson', 'Person', true, true), booleanField('ERRequired', 'Required'),
+      choice('ERProgress', 'Progress', ['notStarted', 'inProgress', 'submitted', 'completed', 'withdrawn', 'waived'], 'notStarted', true),
+      dateField('ERCompletedOn', 'Completed On'), dateField('ERConfirmedOn', 'Confirmed On'),
+      person('ERConfirmedBy', 'Confirmed By'), note('ERNotes', 'Notes'), text('EREvidenceUrl', 'Evidence Link'),
+      note('ERHistory', 'Assignment History')
     ]
   },
   {

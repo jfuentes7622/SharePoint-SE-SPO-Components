@@ -2,6 +2,16 @@
 
 SPFx 1.5.1 web part that prints the SharePoint page content area without the site header, navigation, or page chrome.
 
+## Current Version And Deployment
+
+- npm package: `0.0.12`; SharePoint solution/feature: `1.0.0.19`.
+- Package output: `sharepoint/solution/sps-print-control.sppkg`.
+
+Use isolated Node 10.24.1 / npm 6.14.12 and the [SPFx 1.5.1 baseline](../docs/SPFx-Version.md).
+Follow [deployment validation](../docs/Deployment.md) for root checks, fresh package
+inspection, central package copies and authorized SE-farm acceptance. Dated release
+notes below retain historical versions; validation is not deployment.
+
 ## Visual example
 
 ![Configured blue Print button with bold italic white text and rounded corners](docs/images/print-button.png)
@@ -56,9 +66,11 @@ Place one SPS Print Control web part anywhere in the same page canvas as the con
 ## Build And Package
 
 ```powershell
-npm install
-gulp bundle --ship
-gulp package-solution --ship
+npm ci
+npx gulp clean
+npx gulp build
+npx gulp bundle --ship
+npx gulp package-solution --ship
 ```
 
 The deployable package is generated under `sharepoint/solution/`.

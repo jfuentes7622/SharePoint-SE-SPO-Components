@@ -4,12 +4,24 @@ SPFx 1.5.1 web part that makes its containing fixed-width SharePoint section spa
 
 The web part has no configurable properties. While a page is being edited, it renders a compact selectable row that identifies the control and explains that the section is full width. On a published page, it renders no visible UI and collapses its own canvas host so it adds no spacing.
 
+## Current Version And Deployment
+
+- npm package: `1.0.4`; SharePoint solution/feature: `1.0.0.5`.
+- Package output: `sharepoint/solution/sps-full-width-control.sppkg`.
+
+Use isolated Node 10.24.1 / npm 6.14.12 and the [SPFx 1.5.1 baseline](../docs/SPFx-Version.md).
+Follow [deployment validation](../docs/Deployment.md) for root checks, fresh package
+inspection, central package copies and authorized SE-farm acceptance. Verify actual
+page layout after upgrading; local package checks do not prove host compatibility.
+
 ## Build And Package
 
 ```powershell
-npm install
-gulp bundle --ship
-gulp package-solution --ship
+npm ci
+npx gulp clean
+npx gulp build
+npx gulp bundle --ship
+npx gulp package-solution --ship
 ```
 
 The deployable package is generated under `sharepoint/solution/`.

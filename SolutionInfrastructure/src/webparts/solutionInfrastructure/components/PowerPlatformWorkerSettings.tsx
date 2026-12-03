@@ -90,7 +90,7 @@ export class PowerPlatformWorkerSettings extends React.Component<IWorkerSettings
               await this.reload(); if (this.mounted) { this.setState({ status: strings.PPWSaved }); }
             }), disabled || !state.environmentId || !state.workerLogin || !state.publisherId)}
             {button(strings.PPWDownloadFlow, 'Download', () => this.perform(async () => {
-              this.download('solution-manager-worker-' + state.environmentId + '.zip', await this.props.store.exportPowerPlatformWorker(state.environmentId));
+              this.download('solution-manager-worker-legacy-' + state.environmentId + '.zip', await this.props.store.exportPowerPlatformWorker(state.environmentId));
               if (this.mounted) { this.setState({ status: strings.PPWInstallHelp }); }
             }), disabled || !state.endpoints.some(value => value.environmentId === state.environmentId))}
           </div>

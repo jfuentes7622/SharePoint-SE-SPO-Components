@@ -1,4 +1,4 @@
-import { ManagedColumnPolicy, ManagedColumn, SolutionDefinition, blankResource, clone, validateResource, isManagedColumnId } from './engine';
+import { ManagedColumnPolicy, ManagedColumn, SolutionDefinition, blankResource, clone, validateResource, isManagedColumnId, fieldInternalNameIssue } from './engine';
 import { sha256 } from 'js-sha256';
 
 export function emptyManagedColumnPolicy(): ManagedColumnPolicy { return { formatVersion: 1, revision: 0, columns: [] }; }
@@ -20,6 +20,9 @@ export function validateManagedColumnPolicy(value: ManagedColumnPolicy): void {
     check(column.retired === undefined || typeof column.retired === 'boolean', 'Invalid retirement setting.');
     check(!!column.field && isManagedColumnId(column.field.id), 'Column identity is invalid.');
     check(column.field.type !== 'Lookup', 'Global lookup columns require solution-specific dependencies and are not supported.');
+    if (column.source === 'local') {
+      check(fieldInternalNameIssue(column.field.internalName) === '', 'New column internal names must start with a letter and use at most 32 letters, digits or underscores.');
+    }
     const resource = blankResource(); resource.fields = [clone(column.field)]; resource.views = [];
     validateResource(resource);
     check(ids.indexOf(column.field.id) < 0 && names.indexOf(column.field.internalName.toLowerCase()) < 0, 'Duplicate column identity or internal name.');

@@ -34,6 +34,10 @@
 
 .tab,
 .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
   background: var(--er-accent, #0078d4);
   border: 1px solid var(--er-accent, #0067b8);
   color: var(--er-button-text, #fff);
@@ -72,10 +76,27 @@
   padding: 16px;
 }
 
-.grid {
+.grid,
+.sessionSettings {
   display: grid;
   gap: 12px;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.sessionSettings {
+  grid-column: 1 / -1;
+}
+
+.sessionSettings h4 {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.history {
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .field label,

@@ -3,14 +3,14 @@
   "solution": {
     "name": "SPS Solution Manager",
     "id": "5e720e92-c3d8-4355-9f31-1b1152406e07",
-    "version": "1.0.0.94",
+    "version": "1.0.0.104",
     "includeClientSideAssets": true,
     "skipFeatureDeployment": true,
     "features": [{
       "title": "SPS Solution Manager Feature",
       "description": "Browser-based solution design, infrastructure, data and page provisioning.",
       "id": "777bea26-daa8-4125-96b1-c5725acf4096",
-      "version": "1.0.0.94"
+      "version": "1.0.0.104"
     }]
   },
   "paths": { "zippedPackage": "solution/sps-solution-infrastructure.sppkg" }

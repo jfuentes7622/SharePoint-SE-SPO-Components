@@ -2,6 +2,16 @@
 
 SPFx 1.5.1 personnel directory web part for SharePoint Server Subscription Edition.
 
+## Current Version And Deployment
+
+- npm package: `0.0.5`; SharePoint solution/feature: `3.1.0.22`.
+- Package output: `sharepoint/solution/sps-contacts.sppkg`.
+
+Use isolated Node 10.24.1 / npm 6.14.12 and the [SPFx 1.5.1 baseline](../docs/SPFx-Version.md).
+Follow [deployment validation](../docs/Deployment.md) for root checks, fresh package
+inspection, central package copies and authorized SE-farm acceptance. Dated release
+notes below retain historical versions; validation is not deployment.
+
 ## Visual example
 
 ![Leadership contact card with a blue group heading, rounded photograph, title, email address and two phone numbers](docs/images/contacts-card.png)
@@ -67,9 +77,11 @@ Appearance mode supports manual styling, strict SharePoint site-theme colors/fon
 ## Build And Package
 
 ```powershell
-npm install
-gulp bundle --ship
-gulp package-solution --ship
+npm ci
+npx gulp clean
+npx gulp build
+npx gulp bundle --ship
+npx gulp package-solution --ship
 ```
 
 The deployable package is generated under `sharepoint/solution/`.

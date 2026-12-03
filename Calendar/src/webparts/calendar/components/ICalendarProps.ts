@@ -18,6 +18,7 @@ export interface ICalendarProps {
   listName: string;
   dataSources: ICalendarDataSource[];
   defaultView: string;
+  timeDisplayFormat?: '24hour' | '12hour';
   showWeekends: boolean;
   showMonthEventStartTime: boolean;
   showMonthEventDuration: boolean;

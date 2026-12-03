@@ -2,6 +2,16 @@
 
 SPFx 1.5.1 Application Customizer for SharePoint Server Subscription Edition. It injects centrally managed header/footer content and a live multi-timezone clock banner into classic and modern pages.
 
+## Current Version And Deployment
+
+- npm package: `0.0.2`; SharePoint solution: `2.0.24.2`; feature: `2.0.24.1`.
+- Package output: `sharepoint/solution/SPS-BannerClock.sppkg`.
+
+Use isolated Node 10.24.1 / npm 6.14.12 and the [SPFx 1.5.1 baseline](../docs/SPFx-Version.md).
+Follow [deployment validation](../docs/Deployment.md) for root checks, fresh package
+inspection, central package copies and authorized SE-farm acceptance. Register this
+extension at its intended scope; packaging does not activate it.
+
 ## Features
 
 - Render multiple clocks from a SharePoint list.
@@ -36,9 +46,11 @@ SPFx 1.5.1 Application Customizer for SharePoint Server Subscription Edition. It
 ## Build And Package
 
 ```powershell
-npm install
-gulp bundle --ship
-gulp package-solution --ship
+npm ci
+npx gulp clean
+npx gulp build
+npx gulp bundle --ship
+npx gulp package-solution --ship
 ```
 
 The deployable package is generated under `sharepoint/solution/`.

@@ -5,21 +5,21 @@ import { IssueEvidenceReview } from '../IssueStore';
 
 export interface ISolutionExportDialogProps {
   name: string; sources: { key: string; text: string }[]; error: string;
-  onExport: (source: string, format: string) => void; onCancel: () => void;
+  onExport: (source: string, format: string, portable?: boolean) => void; onCancel: () => void;
   renderButton: (label: string, icon: string, action: () => void, disabled?: boolean) => JSX.Element;
   issuesAvailable?: boolean;
   onEvidenceReview?: (mode: 'all' | 'open') => Promise<IssueEvidenceReview[]>;
-  onOperationsExport?: (source: string, format: string, issueMode: 'none' | 'all' | 'open', observation: boolean, history: boolean, evidence?: IssueEvidenceReview[]) => void;
+  onOperationsExport?: (source: string, format: string, issueMode: 'none' | 'all' | 'open', observation: boolean, history: boolean, evidence?: IssueEvidenceReview[], portable?: boolean) => void;
 }
 export interface ISolutionExportDialogState {
   source: string; format: string; reviewed: boolean; issueMode: 'none' | 'all' | 'open'; observation: boolean; history: boolean;
-  includeEvidence: boolean; evidence?: IssueEvidenceReview[]; busy: boolean; error: string;
+  includeEvidence: boolean; evidence?: IssueEvidenceReview[]; busy: boolean; error: string; portable: boolean;
 }
 export class SolutionExportDialog extends React.Component<ISolutionExportDialogProps, ISolutionExportDialogState> {
   private mounted: boolean = false;
   public constructor(props: ISolutionExportDialogProps) {
     super(props); this.state = { source: 'draft', format: 'zip', reviewed: false, issueMode: props.issuesAvailable ? 'all' : 'none',
-      observation: false, history: true, includeEvidence: true, busy: false, error: '' };
+      observation: false, history: true, includeEvidence: true, busy: false, error: '', portable: false };
   }
   public componentDidMount(): void { this.mounted = true; }
   public componentWillUnmount(): void { this.mounted = false; }
@@ -52,6 +52,11 @@ export class SolutionExportDialog extends React.Component<ISolutionExportDialogP
           <option value="json" aria-selected={this.state.format === 'json'}>{strings.TransferJson}</option>
         </select></label>
         {this.state.format === 'json' && <p className="sim-warning">{strings.TransferJsonHelp}</p>}
+        {this.state.format === 'zip' && <div>
+          <label className="sim-check"><input type="checkbox" checked={this.state.portable} aria-checked={this.state.portable} disabled={this.state.busy}
+            onChange={event => this.setState({ portable: event.currentTarget.checked, reviewed: false })} />{strings.PackageIncludePortableSettings}</label>
+          <p className="sim-note">{strings.PackagePortableSettingsHelp}</p>
+        </div>}
         {this.props.onOperationsExport && this.state.format === 'zip' && <fieldset><legend>{strings.OperationsTransfer}</legend>
           <p className="sim-warning">{strings.OperationsSensitivity}</p>
           <label className="sim-input">{strings.Issues}<select value={this.state.issueMode} disabled={!this.props.issuesAvailable || this.state.busy}
@@ -84,8 +89,8 @@ export class SolutionExportDialog extends React.Component<ISolutionExportDialogP
           if (!blocked && this.props.sources.some(source => source.key === this.state.source)) {
             if (this.props.onOperationsExport) {
               this.props.onOperationsExport(this.state.source, this.state.format, this.state.issueMode, this.state.observation, this.state.history,
-                evidenceRequired ? this.state.evidence : undefined);
-            } else { this.props.onExport(this.state.source, this.state.format); }
+                evidenceRequired ? this.state.evidence : undefined, this.state.format === 'zip' && this.state.portable);
+            } else { this.props.onExport(this.state.source, this.state.format, this.state.format === 'zip' && this.state.portable); }
           }
         }, blocked)}
         {this.props.renderButton(strings.ViewCancel, 'Cancel', this.props.onCancel)}

@@ -92,7 +92,7 @@ describe('Event Registration display modes', function(): void {
     assert.include(html, '12 seats; 3 waitlist seats available');
     assert.include(html, 'View / Register');
     assert.notInclude(html, 'Organizer administration');
-    assert.notInclude(html, 'Named attendees');
+    assert.notInclude(html, 'Named Attendees');
     component.state.search = 'room a';
     assert.include(markup(), 'Design workshop');
     component.state.search = 'missing';
@@ -119,7 +119,7 @@ describe('Event Registration display modes', function(): void {
     var html = markup();
     assert.include(html, 'Registration opens:');
     assert.notInclude(html, 'Register for this session');
-    assert.notInclude(html, 'Named attendees');
+    assert.notInclude(html, 'Named Attendees');
   });
 
   it('opens focused inline details and returns to the filtered catalog', function(): void {
@@ -132,7 +132,7 @@ describe('Event Registration display modes', function(): void {
     assert.include(html, 'Register for this session');
     assert.notInclude(html, 'Search events');
     commands['Register for this session']();
-    assert.include(markup(), 'Named attendees');
+    assert.include(markup(), 'Named Attendees');
     component.state.selectedAttendeeIds = [1];
     commands['Back to events']();
     assert.equal(component.state.selectedEventId, 0);
@@ -148,16 +148,16 @@ describe('Event Registration display modes', function(): void {
     component.state.selectedSessionId = 20;
     var html = markup();
     assert.include(html, 'Design workshop');
-    assert.include(html, 'Named attendees');
-    assert.include(html, 'My registrations');
+    assert.include(html, 'Named Attendees');
+    assert.include(html, 'My Registrations');
     assert.notInclude(html, 'Search events');
     assert.notInclude(html, 'Back to events');
     commands['Close']();
     assert.equal(component.state.selectedEventId, 10);
     assert.equal(component.state.selectedSessionId, 0);
     component.state.participantTab = 'mine';
-    assert.include(markup(), 'No registrations found.');
-    assert.notInclude(markup(), 'Named attendees');
+    assert.include(markup(), 'No Registrations Found');
+    assert.notInclude(markup(), 'Named Attendees');
   });
 
   it('reports missing selections and unavailable events without exposing drafts', function(): void {
@@ -174,7 +174,7 @@ describe('Event Registration display modes', function(): void {
     component.props.displayMode = 'registration';
     component.state.selectedEventId = 10;
     component.state.selectedSessionId = 999;
-    assert.notInclude(markup(), 'Named attendees');
+    assert.notInclude(markup(), 'Named Attendees');
   });
 
   it('supports series selection and hides registration after the window closes', function(): void {
@@ -188,7 +188,7 @@ describe('Event Registration display modes', function(): void {
     assert.include(markup(), 'Register for series');
     event.ERRegistrationClose = new Date(Date.now() - 3600000).toISOString();
     assert.notInclude(markup(), 'Select series');
-    assert.notInclude(markup(), 'Named attendees');
+    assert.notInclude(markup(), 'Named Attendees');
   });
 
   it('clears stale attendee/session choices when external selections are removed', function(): void {
@@ -202,33 +202,38 @@ describe('Event Registration display modes', function(): void {
 
   it('loads organizer data only in Combined or management mode', function(): Promise<void> {
     var receivedOrganizer: boolean;
-    var receivedRegistrant: number;
-    var attendeeRequests = 0;
+    var receivedOverview: boolean;
+    var receivedAssignments: boolean;
     component.state.organizer = true;
     component.service = {
       getEvents: function(organizer: boolean): Promise<any[]> { receivedOrganizer = organizer; return Promise.resolve([]); },
       getSessions: function(): Promise<any[]> { return Promise.resolve([]); },
       getSiteUsers: function(): Promise<any[]> { return Promise.resolve([]); },
-      getRegistrations: function(userId: number): Promise<any[]> { receivedRegistrant = userId; return Promise.resolve([]); },
-      getAttendees: function(): Promise<any[]> { attendeeRequests += 1; return Promise.resolve([]); },
-      getAvailability: function(): Promise<any[]> { return Promise.resolve([]); }
+      getRegistrationOverview: function(organizer: boolean): Promise<any> {
+        receivedOverview = organizer;
+        return Promise.resolve({ registrations: [], attendees: [], sessions: [] });
+      },
+      getAvailability: function(): Promise<any[]> { return Promise.resolve([]); },
+      getAttendeePolicy: function(): Promise<any> { return Promise.resolve({ id: 0, mode: 'open', etag: '' }); },
+      getAssignments: function(organizer: boolean): Promise<any[]> { receivedAssignments = organizer; return Promise.resolve([]); },
+      getEligibleAttendees: function(): Promise<any[]> { return Promise.resolve([]); }
     };
     component.props.displayMode = 'catalog';
     return component.reload().then(function(): Promise<void> {
       assert.isFalse(receivedOrganizer);
-      assert.equal(receivedRegistrant, 1);
-      assert.equal(attendeeRequests, 0);
+      assert.isFalse(receivedAssignments);
+      assert.isFalse(receivedOverview);
       component.props.displayMode = 'registration';
       return component.reload();
     }).then(function(): Promise<void> {
       assert.isFalse(receivedOrganizer);
-      assert.equal(attendeeRequests, 0);
+      assert.isFalse(receivedOverview);
       component.props.displayMode = 'organizer';
       return component.reload();
     }).then(function(): void {
       assert.isTrue(receivedOrganizer);
-      assert.isUndefined(receivedRegistrant);
-      assert.equal(attendeeRequests, 1);
+      assert.isTrue(receivedAssignments);
+      assert.isTrue(receivedOverview);
     });
   });
 

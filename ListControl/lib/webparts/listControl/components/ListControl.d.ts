@@ -291,6 +291,7 @@ export declare class ListControl extends React.Component<IListControlProps, ILis
     private goToNextPage(currentPage, pageCount);
     private getRowItemId(row);
     private selectRow(row);
+    private navigateToTarget();
     private renderNavigationCell(isSelected);
     private deleteSelected();
     private logDiagnostic(message);

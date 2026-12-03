@@ -9,7 +9,8 @@ export interface AssetFolderObservation {
 export interface AssetDeploymentPlan {
   target: string; targetScope?: string; solution: SolutionDefinition; folder: string;
   folderObservation?: AssetFolderObservation;
-  assets: { document: SolutionDocument; url: string; exists: boolean; state?: 'verified' | 'not verified' | 'conflict'; reason?: string }[];
+  assets: { document: SolutionDocument; url: string; exists: boolean; state?: 'verified' | 'not verified' | 'conflict'; reason?: string;
+    sourceState?: 'saved' | 'pending' | 'not verified' }[];
   references: AssetReferences[]; blockers: string[]; warnings: string[]; fingerprint: string;
 }
 export function decodeAssetText(bytes: Uint8Array): string {
@@ -74,7 +75,7 @@ export function assetReferenceWarnings(solution: SolutionDefinition, target: str
       const matched = assets.filter(value => reference === value.sourceUrl || reference === value.name ||
         reference === pageAssetTarget(solution, value, target))[0];
       if (!matched || reference !== pageAssetTarget(solution, matched, target)) {
-        warnings.push(document.name + ': review dependency "' + reference + '"' +
+        warnings.push(document.name + (documentExtension(document.name) === 'txt' ? ': review link inside this file "' : ': review potential dependency "') + reference + '"' +
           (matched ? '; use destination-relative asset URL ' + pageAssetTarget(solution, matched, target) : '; not resolved to a solution-owned destination asset') +
           '. Asset contents are not automatically rewritten.');
       }

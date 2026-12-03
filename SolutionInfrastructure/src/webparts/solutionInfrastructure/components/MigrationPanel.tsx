@@ -11,6 +11,7 @@ export interface MigrationPanelProps {
   download(name: string, bytes: Uint8Array): void;
   progress(report: RunReport): void;
   reviewIssues(value: SolutionPackage): void;
+  destinationSelected?: boolean; captureStore?: SharePointStore; captureStored?: StoredSolution;
 }
 export interface MigrationPanelState {
   stages: MigrationStage[]; selected: string; mappingText: string; review?: MigrationReview;
@@ -32,10 +33,11 @@ export class MigrationPanel extends React.Component<MigrationPanelProps, Migrati
   public componentWillReceiveProps(next: MigrationPanelProps): void {
     const key = this.migrationContext(next);
     if (key !== this.contextKey) {
+      const active = !!this.captured || !!this.state.review || !!this.state.stages.length;
       this.contextKey = key; this.captured = undefined;
       this.setState({ stages: [], selected: '', mappingText: '{}', review: undefined, memberships: undefined,
         confirmation: '', acknowledged: false, inventory: undefined, exportReady: false, exportReviewed: false,
-        message: strings.MigrationContextChanged });
+        message: active ? strings.MigrationContextChanged : '' });
     }
   }
   private assertContext(key: string): void {
@@ -74,7 +76,7 @@ export class MigrationPanel extends React.Component<MigrationPanelProps, Migrati
         {this.button(strings.MigrationCapture, 'Download', async () => {
           const context = this.contextKey;
           this.captured = undefined; this.setState({ exportReady: false, exportReviewed: false });
-          const value = await this.props.store.exportMigration(this.props.stored, !!this.state.includeIssues);
+          const value = await (this.props.captureStore || this.props.store).exportMigration(this.props.captureStored || this.props.stored, !!this.state.includeIssues);
           const bytes = await exportPackage(value);
           this.assertContext(context);
           this.captured = { name: value.solution.abbreviation + '-current-state-migration.zip', bytes, context };
@@ -140,6 +142,7 @@ export class MigrationPanel extends React.Component<MigrationPanelProps, Migrati
             this.setState({ memberships, review: undefined, acknowledged: false, confirmation: '' });
           })}
           {this.button(strings.MigrationReviewRestore, 'ReviewSolid', async () => {
+            if (this.props.destinationSelected === false) { throw new Error(strings.ContentChooseDestination); }
             const context = this.contextKey;
             const review = await this.props.store.reviewMigration(this.props.stored, this.stage(), this.mappings());
             this.assertContext(context);

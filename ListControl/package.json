@@ -1,6 +1,6 @@
 {
   "name": "list-control-se",
-  "version": "1.0.133",
+  "version": "1.0.135",
   "author": "Jose Fuentes <josefuentes@modulusse.com>",
   "private": true,
   "main": "lib/index.js",

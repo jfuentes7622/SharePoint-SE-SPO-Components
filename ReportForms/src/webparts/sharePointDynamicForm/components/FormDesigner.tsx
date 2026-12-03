@@ -13,6 +13,7 @@ export interface FormDesignerProps {
   context: SPFxContext;
   listName: string;
   enableDiagnostics?: boolean;
+  timeDisplayFormat?: '24hour' | '12hour';
   onChange: (schema: FormSchema) => void;
 }
 
@@ -2177,6 +2178,27 @@ export class FormDesigner extends React.Component<FormDesignerProps, FormDesigne
               )}
               {(!field.config || field.config.displayFormat !== 'dateOnly') && (
                 <div>
+                  <label className={styles.designerFormLabel}>Time Display Format</label>
+                  <select className={styles.designerInput} value={field.config && field.config.timeDisplayFormat || ''}
+                    disabled={field.config && field.config.displayFormat === 'custom'}
+                    onChange={(ev) => {
+                      var format = ev.currentTarget.value;
+                      this.updateSelectedField(function(nextField) {
+                        nextField.config = nextField.config || {};
+                        nextField.config.timeDisplayFormat = format === '12hour' ? '12hour' : format === '24hour' ? '24hour' : undefined;
+                        return nextField;
+                      });
+                    }}>
+                    <option value="">Inherit Form</option>
+                    <option value="24hour">24-Hour</option>
+                    <option value="12hour">12-Hour</option>
+                  </select>
+                  {(!field.config || field.config.displayFormat !== 'custom') && <div>
+                    {new Date(2000, 0, 1, 13, 30).toLocaleTimeString([], {
+                      hour: '2-digit', minute: '2-digit',
+                      hour12: (field.config && field.config.timeDisplayFormat || this.props.timeDisplayFormat) === '12hour'
+                    })}
+                  </div>}
                   <label className={styles.designerFormLabel}>{strings.PropertyPanelTimeZone}</label>
                   <select
                     className={styles.designerInput}

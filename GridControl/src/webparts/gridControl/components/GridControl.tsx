@@ -4228,8 +4228,17 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
       var lookupOptions = this.state.lookupOptionsByField[metadata.internalName.toLowerCase()] || [];
       if (metadata.allowMultiple) {
         var selectedLookupIds = Array.isArray(value) ? value.map(function(entry: any) { return String(entry); }) : [];
+        var lookupSelectionOrderingEnabled = config.enableSelectionOrdering === true && (metadata.typeAsString === 'Lookup' || metadata.typeAsString === 'LookupMulti');
+        var moveLookupSelection = (index: number, offset: number): void => {
+          var nextIds = selectedLookupIds.slice(0);
+          var movedId = nextIds.splice(index, 1)[0];
+          nextIds.splice(index + offset, 0, movedId);
+          this.updateEditingValue(metadata.internalName, nextIds);
+        };
         control = (
           <div title={metadata.description}>
+            <div className={lookupSelectionOrderingEnabled && config.selectionOrderingLayout === 'sideBySide' ? 'gc-lookup-selection-side-by-side' : undefined}>
+              <div>
             {lookupOptions.map((option: IGridLookupOption) => (
               <label key={String(option.id)} style={{ display: 'block' }}>
                 <input type="checkbox" checked={selectedLookupIds.indexOf(String(option.id)) >= 0} onChange={(ev) => {
@@ -4242,6 +4251,35 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
                 }} /> {option.text}
               </label>
             ))}
+              </div>
+            {lookupSelectionOrderingEnabled && (
+              <div className="gc-ordered-lookup">
+                {selectedLookupIds.length === 0 && <div>{strings.LookupOrderEmpty}</div>}
+                <ol aria-label={metadata.title + ' - ' + strings.LookupSelectedItems} aria-live="polite">
+                  {selectedLookupIds.map((selectedId: string, index: number) => {
+                    var selectedOption = lookupOptions.filter(function(option: IGridLookupOption) { return String(option.id) === selectedId; })[0];
+                    var selectedText = selectedOption ? selectedOption.text : selectedId;
+                    return <li key={selectedId}>
+                      <div>
+                        <span>{selectedText}</span>
+                        <div className="gc-lookup-order-actions">
+                          <button type="button" className={this.getCommandButtonClass(undefined, true)} disabled={this.state.saving || index === 0}
+                            title={strings.LookupMoveUp + ': ' + selectedText} aria-label={strings.LookupMoveUp + ': ' + selectedText}
+                            onClick={() => moveLookupSelection(index, -1)}>{this.renderCommandContent('ChevronUp', strings.LookupMoveUp, true)}</button>
+                          <button type="button" className={this.getCommandButtonClass(undefined, true)} disabled={this.state.saving || index === selectedLookupIds.length - 1}
+                            title={strings.LookupMoveDown + ': ' + selectedText} aria-label={strings.LookupMoveDown + ': ' + selectedText}
+                            onClick={() => moveLookupSelection(index, 1)}>{this.renderCommandContent('ChevronDown', strings.LookupMoveDown, true)}</button>
+                          <button type="button" className={this.getCommandButtonClass(undefined, true)} disabled={this.state.saving}
+                            title={strings.LookupRemove + ': ' + selectedText} aria-label={strings.LookupRemove + ': ' + selectedText}
+                            onClick={() => this.updateEditingValue(metadata.internalName, selectedLookupIds.filter(function(id: string) { return id !== selectedId; }))}>{this.renderCommandContent('Cancel', strings.LookupRemove, true)}</button>
+                        </div>
+                      </div>
+                    </li>;
+                  })}
+                </ol>
+              </div>
+            )}
+            </div>
           </div>
         );
       } else {

@@ -2,9 +2,73 @@
 
 Report Forms is a read-only SharePoint Framework web part for displaying a single SharePoint list item with a configurable form-style layout. It is based on DynamicForms' field renderer and visual layout designer, but it does not create or update list items.
 
+## Current Version And Deployment
+
+- npm package: `1.0.63`; SharePoint solution/feature: `1.0.0.93`.
+- Package output: `sharepoint/solution/sps-report-forms.sppkg`.
+
+Use isolated Node 10.24.1 / npm 6.14.12 and the [SPFx 1.5.1 baseline](../docs/SPFx-Version.md).
+Follow [deployment validation](../docs/Deployment.md) for root checks, fresh package
+inspection, central package copies and authorized SE-farm acceptance. Release-specific
+versions below identify when a change was introduced, not the currently installed app.
+
+## Form and Field Clock Settings
+
+Solution/feature **1.0.0.93** (npm **1.0.63**) adds **Time Display Format** at
+form level, defaulting to **24-Hour**. Time-bearing fields can choose
+**Inherit Form**, **24-Hour**, or **12-Hour** in the designer, with a matching
+sample preview. Explicit custom date-format tokens take precedence over clock
+settings; date-only fields and timezone handling remain unchanged.
+
+Run `node --test tests/uiImprovements.test.js` from the repository root with
+Node 22+ and component dependencies. After authorized test-farm deployment,
+verify inherited/overridden clocks, custom formats, repeated reports and
+timezone display. This release includes both fixes documented below.
+
+## Embedded List Discovery
+
+Solution/feature **1.0.0.92** (npm **1.0.62**) recognizes the stable
+`data-spse-instance-id` published by List Control when locating a list embedded
+as a report field. A list present on the same page no longer incorrectly appears
+missing solely because legacy SharePoint wrapper IDs are absent.
+Legacy IDs, per-field ownership, bounded discovery, runtime filters and
+restoration to the original page position remain unchanged. The deferred-source
+initialization fix below is included.
+
+Run `node tests/listControlHost.test.js` from the repository root. The checks
+cover published-ID-only hosts, multiple controls, ownership, filter forwarding,
+delayed mounting and cleanup for both Report Forms and Dynamic Forms.
+After authorized test-farm deployment, verify the existing same-page list embeds
+without reselection, displays the correctly filtered records, and restores its
+original position when the report unmounts. Check page edit/refresh and Tab
+navigation. Local checks do not certify deployment or authenticated acceptance.
+
+## Deferred Dynamic Sources
+
+Solution/feature **1.0.0.91** (npm **1.0.61**) completes report initialization
+even when its saved List Control, Grid Control or Calendar source registers
+later. Subscriptions wait for that exact source and retry through SPFx's existing
+available-sources event. Source removal retains the saved connection instead of
+throwing during cleanup or silently selecting another control. Dynamic
+diagnostics identify the waiting source.
+
+The change addresses a startup exception associated with an inaccessible
+settings pane and lost designer configuration after page save/refresh. Report
+rendering and designer save behavior otherwise remain unchanged.
+SPFx stays **1.5.1**, with existing IDs and deployment scope.
+
+Run `node --test tests/formTabActivation.test.js` from the repository root with
+Node 22+. These regressions use the installed SPFx dynamic-data lifecycle and
+serializer and preserve the existing Tab checks. After authorized test-farm
+deployment, open the report pencil directly, edit a designer label, save the
+page and refresh to verify label/binding persistence. Check both source/form
+orders, independent sources, selection changes, removal/rebinding and
+standalone/tab-hosted reports. Local validation does not certify App Catalog
+deployment or authenticated page-save acceptance.
+
 ## Default report names
 
-Current release: npm `1.0.60`, solution/feature `1.0.0.90`.
+Current release: npm `1.0.63`, solution/feature `1.0.0.93`.
 **Web part name** (previously **Report name for navigation**) defaults to
 `ReportForm1`, `ReportForm2`, etc. per page. It is the first editable setting,
 in **Web part** directly below the version banner.
@@ -138,7 +202,9 @@ When using several Report Forms instances, configure each instance with its own 
 ## Build
 
 ```powershell
-npm install
+npm ci
+npx gulp clean
+npx gulp build
 npx gulp bundle --ship
 npx gulp package-solution --ship
 ```
@@ -162,10 +228,10 @@ ownership, source changes, and cleanup.
 
 Errors for `e47c4f0e-0f0d-49d5-bcab-7a4d05742037_<version>/SharePointDynamicFormWebPartStrings` or `/PropertyControlStrings` occur before Report Forms reads list data. They indicate that SharePoint could not load an SPFx localization asset, not that the user lacks access to the report list.
 
-Property-pane version `1.0.0.62` and loader component version `1.0.37` identify the same outdated Report Forms package. The current package is solution `1.0.0.85` with component `1.0.58`.
+Property-pane version `1.0.0.62` and loader component version `1.0.37` identify the same outdated Report Forms package. The current source targets solution `1.0.0.93` and component version `1.0.63`; build and inspect the fresh package before deployment.
 
 1. Replace `sps-report-forms.sppkg` in the tenant App Catalog and approve the replacement/deployment.
-2. Confirm the App Catalog displays solution version `1.0.0.85`.
+2. Confirm the App Catalog displays the newly built solution version (`1.0.0.93` for this checkout).
 3. Apply any available Report Forms update under the target site's **Site contents**.
 4. Clear site data for the SharePoint tenant, including its service worker/cache, close all tenant tabs, and retest in a new InPrivate window.
 5. In browser developer tools, inspect the failed localization `.js` request. A `404` indicates a stale manifest requesting a removed hashed filename. A `401` or `403` requires a SharePoint administrator to restore the tenant App Catalog and `ClientSideAssets` library to the organization's standard inherited/read-access configuration.

@@ -15,6 +15,8 @@ import { IssueAccessPane } from './components/IssueAccessPane';
 import { IssuesPanel } from './components/IssuesPanel';
 import { ManagerGroupsResult, ManagerGroupKind } from './ManagerGroups';
 import { ManagerGroupMembers } from './components/ManagerGroupMembers';
+import { MakerStorageSettings } from './components/MakerStorageSettings';
+import { targetManagementButton } from './components/TargetManagement';
 
 const packageSolutionConfig: { solution: { version: string } } = require('../../../config/package-solution.json');
 
@@ -68,14 +70,14 @@ export default class SolutionInfrastructureWebPart extends BaseClientSideWebPart
         this.setupState = { busy: false, dirty: false, connected: false, locked: false, canRepairCreation: false };
         ReactDom.render(React.createElement(IssuesPanel, { key: settings, store: this.store.issues,
           reporterMode: true, useSiteTheme: this.properties.useSiteTheme === true,
-          buttonDisplayMode: this.properties.buttonDisplayMode || 'text' }), this.domElement);
+          buttonDisplayMode: this.properties.buttonDisplayMode || 'iconText' }), this.domElement);
         return;
       }
       const heightError = this.validateMinimumHeight(this.properties.minimumHeight);
       if (heightError) { throw new Error(heightError); }
       const minimumHeight = this.properties.minimumHeight && this.properties.minimumHeight.trim();
       ReactDom.render(React.createElement(Manager, {
-        key: settings, store: this.store, buttonDisplayMode: this.properties.buttonDisplayMode || 'text',
+        key: settings, store: this.store, buttonDisplayMode: this.properties.buttonDisplayMode || 'iconText',
         enableDiagnostics: this.properties.enableDiagnostics !== false,
         useSiteTheme: this.properties.useSiteTheme === true,
         minimumHeight: minimumHeight ? minimumHeight + 'px' : undefined,
@@ -137,7 +139,7 @@ export default class SolutionInfrastructureWebPart extends BaseClientSideWebPart
         ReactDom.render(React.createElement(ManagerGroupMembers, {
           key: this.groupScope() + kind + JSON.stringify(selected), groups: this.store.groups, kind, selected, disabled,
           renderButton: (label: string, icon: string, action: () => void, blocked: boolean = false): JSX.Element => {
-            const mode = this.properties.buttonDisplayMode || 'text';
+            const mode = this.properties.buttonDisplayMode || 'iconText';
             return React.createElement('button', { type: 'button', title: label, 'aria-label': label, onClick: action, disabled: blocked,
               className: 'gc-command-button' + (mode === 'icon' ? ' gc-command-button-icon-only' : '') },
               mode === 'text' ? label : React.createElement('span', { className: 'gc-command-content' },
@@ -160,7 +162,7 @@ export default class SolutionInfrastructureWebPart extends BaseClientSideWebPart
           ReactDom.render(React.createElement(ManagerAccessPane, {
             key: this.settingsKey, access: this.store.access, principals: this.properties.managerAccessPrincipals || [],
             restrictPage: this.properties.managerRestrictPage === true, hostingPage: this.hostingPage(), disabled,
-            connected: this.setupState.connected, buttonDisplayMode: this.properties.buttonDisplayMode || 'text',
+            connected: this.setupState.connected, buttonDisplayMode: this.properties.buttonDisplayMode || 'iconText',
             groups: this.store.groups, groupMappings: this.groupMappings(),
             onGroupsInitialized: (result: ManagerGroupsResult) => this.groupsInitialized(result, changeCallback),
             onChange: (principals: AccessPrincipal[], restrictPage: boolean) => {
@@ -187,7 +189,7 @@ export default class SolutionInfrastructureWebPart extends BaseClientSideWebPart
           store: this.store.issues, operators: this.properties.managerAccessPrincipals || [], reporters: this.properties.issueReporterPrincipals || [],
           restrictPage: this.properties.issueRestrictPage === true,
           hostingPage: this.properties.issueReporterMode ? this.hostingPage() : undefined, disabled,
-          buttonDisplayMode: this.properties.buttonDisplayMode || 'text',
+          buttonDisplayMode: this.properties.buttonDisplayMode || 'iconText',
           groups: this.store.groups, groupMappings: this.groupMappings(),
           onGroupsInitialized: (result: ManagerGroupsResult) => this.groupsInitialized(result, changeCallback),
           onChange: (principals: AccessPrincipal[], restrictPage: boolean) => {
@@ -201,6 +203,21 @@ export default class SolutionInfrastructureWebPart extends BaseClientSideWebPart
     } };
   }
 
+  private makerStorageField(disabled: boolean): IPropertyPaneField<IPropertyPaneCustomFieldProps> {
+    return { type: PropertyPaneFieldType.Custom, targetProperty: 'sharedMakerStorage', properties: {
+      key: 'sharedMakerStorage',
+      onRender: (element: HTMLElement): void => {
+        if (!this.store || !this.manager) { element.textContent = strings.NotInitialized; return; }
+        ReactDom.render(React.createElement(MakerStorageSettings, {
+          key: this.settingsKey, store: this.store, disabled,
+          execute: (action: () => Promise<void>) => this.manager.runStorageSetup(action, false),
+          renderButton: (label: string, icon: string, action: () => void, blocked?: boolean) =>
+            targetManagementButton(label, icon, action, disabled || blocked, this.properties.buttonDisplayMode || 'iconText')
+        }), element);
+      },
+      onDispose: (element: HTMLElement): void => { ReactDom.unmountComponentAtNode(element); }
+    } };
+  }
   protected getPropertyPaneConfiguration(): IPropertyPaneConfiguration {
     const settingsDisabled = this.setupState.busy || this.setupState.dirty || this.setupState.locked;
     const disabled = !this.manager || settingsDisabled;
@@ -235,10 +252,11 @@ export default class SolutionInfrastructureWebPart extends BaseClientSideWebPart
             })
           ] },
           { groupName: strings.AccessSettings, groupFields: [this.groupMembersField('managers', disabled), this.accessField(disabled)] },
+          { groupName: strings.MakerSettingsTitle, groupFields: [this.makerStorageField(disabled || !this.setupState.connected)] },
           { groupName: strings.IssuesSecurity, groupFields: [this.groupMembersField('reporters', settingsDisabled), this.issueAccessField(settingsDisabled)] },
           { groupName: strings.Buttons, groupFields: [
             PropertyPaneCheckbox('useSiteTheme', { text: strings.UseSiteTheme, checked: this.properties.useSiteTheme === true, disabled: settingsDisabled }),
-            PropertyPaneDropdown('buttonDisplayMode', { label: strings.ButtonDisplayMode, selectedKey: this.properties.buttonDisplayMode || 'text',
+            PropertyPaneDropdown('buttonDisplayMode', { label: strings.ButtonDisplayMode, selectedKey: this.properties.buttonDisplayMode || 'iconText',
               options: [{ key: 'text', text: strings.Text }, { key: 'iconText', text: strings.IconText }, { key: 'icon', text: strings.Icon }] })
           ] },
           { groupName: strings.Layout, groupFields: [

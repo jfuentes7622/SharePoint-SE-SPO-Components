@@ -97,7 +97,7 @@ async function createReusableWorkerPackage(templates, targets) {
   flow.properties.displayName = displayName;
   flow.properties.state = 'Stopped';
   manifest.details.displayName = displayName;
-  manifest.details.description = 'Configure the request trigger and Configure Worker action after import. Unconfigured execution is blocked. No credentials included.';
+  manifest.details.description = 'Legacy non-solution flow package; not for Solutions Import. See IMPORT-README.txt. Configure the trigger and Configure Worker action before enabling. No credentials included.';
   manifest.resources[id].details.displayName = displayName;
   const serialized = JSON.stringify(flow, undefined, 2);
   fields.forEach(field => {
@@ -110,8 +110,48 @@ async function createReusableWorkerPackage(templates, targets) {
 
 const setupInstructions = `SOLUTION MANAGER POWER PLATFORM WORKER
 
-Import file: solution-manager-power-platform-worker.zip
+Legacy import file: solution-manager-power-platform-worker.zip
 Compatible contract: Solution Manager 1.0.0.92
+
+PACKAGE FORMAT AND SOLUTION-ONLY ENVIRONMENTS
+This generated ZIP is a legacy non-solution flow package, NOT a Dataverse
+solution. A Solutions import error about missing solution.xml,
+customizations.xml or [Content_Types].xml indicates incompatible package formats.
+Do not add placeholder XML, rename/repack the ZIP as a solution, or change
+tenant policy. Tenant settings have not been inspected.
+
+Microsoft documents that Create in Dataverse solutions blocks legacy imports.
+If that applies, STOP the legacy setup below and use the native solution route:
+1. An authorized maker needs an approved Dataverse authoring environment,
+   solution/publisher privileges and the four permitted Microsoft connections.
+   No such authenticated authoring or native export has been performed here.
+2. Where legacy import is already permitted in that authoring environment,
+   import the worker there, keep it OFF and add it to a new dedicated unmanaged
+   solution using Add Existing > Automation > Cloud Flow > Outside Dataverse.
+   This is not permission to change policy or use an unapproved environment.
+   Otherwise the worker must be authored natively in an approved solution.
+   Microsoft documents authenticated workflow-table authoring via SDK/Web API;
+   the legacy definition is not itself a solution component or native export.
+3. Add/convert all four connections to native solution connection references.
+   Add Existing alone does NOT automatically convert them. Use Flow Checker's
+   Use Connection References migration, then select references in the SAME
+   solution for the trigger and EVERY connector action. Save and review them.
+   Retain all configuration/authorization guards, trigger concurrency=1,
+   disabled retries, exact-revision approval and durable no-replay claims.
+   Leave Configured=false and the worker OFF for a reusable native template.
+4. Export the solution through Solutions > Export to a NEW, distinct native
+   solution ZIP. Include the cloud flow and all four connection references.
+   A maintainer can instead use authenticated pac solution export --name
+   <actual-solution-unique-name> --path <new-native-solution.zip>.
+   pac solution init scaffolds a project; it does not convert this worker.
+   pac solution pack packages native solution sources; it does not convert
+   legacy flow packages or establish native import acceptance.
+5. In the solution-only destination use Solutions > Import with that genuine
+   native export, bind all four references and verify the worker remains OFF.
+   Complete configuration and protected policies below, then the live
+   acceptance checklist. Verify no authoring-site bindings remain.
+If approved native authoring/export cannot be supplied, the solution-only
+delivery is BLOCKED. No fixed native ZIP has been produced by this generator.
 
 ONE WORKER TEMPLATE, ONE COPY PER REGISTERED POWER PLATFORM ENVIRONMENT
 This worker supports Discover Flows, Discover Apps, Reviewed Preparation,
@@ -119,8 +159,8 @@ Native Capture / Recapture and Exact-Revision Deployment. Policies decide which
 operations are allowed. The same package supports SPO storage directly or SE
 storage using your existing SharePoint gateway connection.
 
-No local PowerShell, PAC or custom app registration is required to import this
-package. Microsoft connector sign-ins, Dataverse premium licensing, maker /
+No local PowerShell, PAC or custom app registration is required for the legacy
+browser route where permitted. Microsoft connector sign-ins, premium licensing, maker /
 solution privileges, DLP and a working storage connection are still required.
 
 IMPORT AND CONFIGURE
@@ -135,8 +175,9 @@ IMPORT AND CONFIGURE
      - Power Apps for Makers
      - Microsoft Dataverse
    For SE, select the existing gateway-backed SharePoint connection.
-   If your portal exposes no legacy package import, do not upload this file
-   through Dataverse Solutions > Import: it is not a native Dataverse solution.
+   If legacy import is absent or blocked, do not retry through Solutions >
+   Import. Use the native solution route above, even if the portal offers
+   both import commands.
 3. Keep the imported flow OFF while configuring. Its exported state is Stopped;
    verify actual imported state. The unconfigured guard also blocks native work.
 4. On Request Created, set Site Address to Manager's storage web and List Name
@@ -220,10 +261,19 @@ SAFETY AND ACCEPTANCE
 - If import fails, retain the exact portal error for diagnosis. Do not bypass
   the authorization, configuration or duplicate-protection steps.
 
-Alternative: Global Settings > Configure Workers > Download Worker Flow ZIP
+Legacy alternative: Global Settings > Configure Workers > Download Worker Flow ZIP
 creates an installation-specific package with storage/environment values already
-filled in. Use either that package OR this configurable template, not duplicate
+filled in. It has the SAME legacy format limitation, not a solution-only bypass.
+Use either that package OR this configurable template, not duplicate
 active workers for the same environment unless deliberately planned.
+
+Official format, native authoring, connection-reference and packaging references:
+https://learn.microsoft.com/en-us/power-automate/export-import-flow-non-solution
+https://learn.microsoft.com/en-us/power-automate/create-flow-solution
+https://learn.microsoft.com/en-us/power-automate/manage-flows-with-code
+https://learn.microsoft.com/en-us/power-apps/maker/data-platform/create-connection-reference
+https://learn.microsoft.com/en-us/power-automate/export-flow-solution
+https://learn.microsoft.com/en-us/power-platform/developer/cli/reference/solution
 
 See docs/SolutionInfrastructure.md, Power Automate Workers, for the complete
 security model, migration behavior, limits and installation acceptance checklist.
@@ -246,9 +296,28 @@ function loadTemplates() {
   return { templates: load(path.join(source, 'powerPlatformWorkerTemplate.ts')), targets: load(path.join(source, 'powerPlatformTargets.ts')) };
 }
 
+function parseExportArguments(args) {
+  let directory, format = 'legacy', formatSpecified = false;
+  const usage = 'Usage: node scripts\\export-power-platform-worker.js [output-directory] [--format legacy|solution]';
+  for (let index = 0; index < args.length; index++) {
+    const value = args[index];
+    if (value === '--format') {
+      if (formatSpecified || !args[index + 1] || !/^(legacy|solution)$/.test(args[index + 1])) { throw new Error(usage); }
+      format = args[++index]; formatSpecified = true;
+    } else if (value.charAt(0) === '-' || directory !== undefined) { throw new Error(usage); }
+    else { directory = value; }
+  }
+  if (format === 'solution') {
+    throw new Error('Native solution generation is blocked: an authenticated Dataverse-authored worker with four native connection references and a genuine solution export is required. ' +
+      'This generator only produces legacy flow packages. Do not add placeholder XML or change tenant policy. See docs\\SolutionInfrastructure.md, Native Solution Route. No files were written.');
+  }
+  return { directory, format };
+}
+
 async function main() {
-  if (process.argv.length > 3) { throw new Error('Usage: node scripts\\export-power-platform-worker.js [output-directory]'); }
-  const directory = process.argv[2] ? path.resolve(process.argv[2]) :
+  const args = parseExportArguments(process.argv.slice(2));
+  console.warn('PACKAGE FORMAT: legacy non-solution flow; NOT for Solutions Import. Solution-only environments require a genuine native export. Tenant policy was not inspected.');
+  const directory = args.directory ? path.resolve(args.directory) :
     path.resolve(__dirname, '..', '..', '..', 'SharePoint-SE-Packages');
   const modules = loadTemplates(), bytes = await createReusableWorkerPackage(modules.templates, modules.targets);
   if (!fs.existsSync(directory)) { fs.mkdirSync(directory, { recursive: true }); }
@@ -265,7 +334,7 @@ async function main() {
   console.log('Generated only; no cloud import, configuration or deployment was performed.');
 }
 
-module.exports = { createReusableWorkerPackage, configurationSchema, setupInstructions };
+module.exports = { createReusableWorkerPackage, configurationSchema, setupInstructions, parseExportArguments };
 if (require.main === module) {
   main().catch(error => { console.error('[PowerPlatformWorkerExport]', error); process.exitCode = 1; });
 }

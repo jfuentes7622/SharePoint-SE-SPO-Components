@@ -74,12 +74,13 @@ module.exports = function ({ test, assert, load, e, store, solution, live, bindi
     reads.platformRecord = async () => ({ value: { ...current, unexpected: true }, etag: version });
     await assert.rejects(reads.managedColumnPolicy(), /Unsupported/);
   });
-  test('site-column browsing is same-origin and paged, and missing destination identities are blocking Compare issues', async () => {
+  test('site-column browsing is same-origin and paged, and missing destination definitions require sufficient schema and permissions', async () => {
     const s = store(); const p = policy(); const column = p.columns[0];
     column.source = 'site'; column.site = { webUrl: target, fieldId: nativeId };
     let reads = 0;
-    s.identity = async () => ({ webUrl: target, siteId: 'site', webId: 'web' });
-    s.transportRequest = async () => { reads++; return { results: [native(column)] }; };
+    const root = { url: target, siteId: 'site', webId: 'web' };
+    s.identity = async () => root;
+    s.transportRequest = async (url, path) => { reads++; return path.startsWith('/site/rootweb') ? { Url: target } : { results: [native(column)] }; };
     const choices = await s.managedSiteColumns(target);
     assert.strictEqual(choices[0].fieldId, nativeId);
     assert.strictEqual(choices[0].field.defaultValue, 'Internal');
@@ -90,11 +91,11 @@ module.exports = function ({ test, assert, load, e, store, solution, live, bindi
     const stored = { definition: raw, bindings: [binding()], currentRelease: 'release1' };
     s.preflight = async () => {}; s.release = async () => e.clone(raw); s.inventory = async () => [live()];
     s.managedColumnPolicy = async () => ({ value: p, etag: '"1"' });
-    s.collection = async () => [];
+    s.transportCollection = async () => [];
     const plan = await s.compare(stored, false);
-    assert(plan.blockers.some(message => /Required site column is missing/.test(message)));
+    assert(plan.blockers.some(message => /effective permissions/.test(message)), plan.blockers.join('\n'));
     assert(plan.issues.some(issue => issue.kind === 'global' && issue.code === 'managedSiteColumn'));
-    s.collection = async () => [native(column)];
+    s.transportCollection = async () => [native(column)];
     for (const source of ['{aaaaaaaa-1111-2222-3333-123456789012}', 'incorrect-source']) {
       const actual = live();
       actual.fields = [{ ...liveField(column.field), id: nativeId, siteColumnSource: source }];
@@ -108,7 +109,10 @@ module.exports = function ({ test, assert, load, e, store, solution, live, bindi
       const s = store(); const p = policy(); const column = p.columns[0];
       column.source = 'site'; column.site = { webUrl: target, fieldId: nativeId };
       const row = native(column); const raw = model.managedColumnDefinition(solution(), p); const bindings = [binding()];
-      s.assertClaim = async () => {}; s.collection = async () => [row];
+      s.assertClaim = async () => {};
+      s.managedSiteColumnScope = async () => ({ url: target });
+      s.transportCollection = async () => [row];
+      s.identity = async () => ({ url: target });
       let writes = 0;
       s.request = async (path, method, body) => {
         if (method === 'POST') {

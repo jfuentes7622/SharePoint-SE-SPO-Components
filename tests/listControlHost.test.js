@@ -173,6 +173,47 @@ test('discovers the instance ID even when a different SharePoint ID attribute ex
   assert.strictEqual(target.parentNode, host._mountElement);
 });
 
+test('embeds the matching ListControl using its published identity without legacy wrapper IDs', function(page) {
+  const unrelatedId = '00000000-0000-4000-8000-000000000099';
+  const unrelated = page.target(unrelatedId);
+  unrelated.parentNode.removeAttribute('id');
+  unrelated.setAttribute('data-spse-instance-id', unrelatedId);
+  const unrelatedParent = unrelated.parentNode;
+  const target = page.target(instanceId);
+  target.parentNode.removeAttribute('id');
+  target.setAttribute('data-spse-instance-id', instanceId);
+  const parent = target.parentNode;
+  const host = page.host(instanceId, 'form:field');
+  page.advance(11000);
+  assert.strictEqual(host.state.status, 'embedded');
+  assert.strictEqual(target.parentNode, host._mountElement);
+  assert.strictEqual(unrelated.parentNode, unrelatedParent);
+  assert.strictEqual(page.timers.size, 0);
+  assert.strictEqual(page.configs[0].instanceId, instanceId);
+  assert.strictEqual(page.configs[0].filterJson, host.props.runtimeFilterJson);
+  if (configuration.name === 'DynamicForms') {
+    assert.strictEqual(page.configs[0].defaultField, 'ParentId');
+    assert.strictEqual(page.configs[0].defaultValue, 7);
+  }
+  host.componentWillUnmount();
+  assert.strictEqual(target.parentNode, parent);
+});
+
+test('does not take a ListControl with a published identity already owned by another field', function(page) {
+  const target = page.target(instanceId);
+  target.parentNode.removeAttribute('id');
+  target.setAttribute('data-spse-instance-id', instanceId);
+  target.setAttribute(configuration.ownerAttribute, 'other-form:field');
+  const parent = target.parentNode;
+  const host = page.host(instanceId, 'form:field');
+  page.advance(11000);
+  assert.strictEqual(host.state.status, 'missing');
+  assert.strictEqual(target.parentNode, parent);
+  assert.strictEqual(target.getAttribute(configuration.ownerAttribute), 'other-form:field');
+  assert.strictEqual(page.timers.size, 0);
+  assert.strictEqual(page.configs.filter(function(config) { return config.active; }).length, 0);
+});
+
 test('restarts bounded discovery if readiness arrives before the host is discoverable', function(page) {
   const host = page.host(instanceId, 'report:field');
   page.advance(11000);

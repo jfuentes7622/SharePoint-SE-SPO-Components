@@ -90,6 +90,7 @@ export interface ICalendarState {
   newEventFormError: string;
   newEventFrameHeight: number;
   eventFormMode: string;
+  registrationDialogUrl?: string;
 }
 
 export default class Calendar extends React.Component<ICalendarProps, ICalendarState> {
@@ -106,6 +107,7 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
   private _nativeOperationHandled: boolean = false;
   private _bridgeUnmounted: boolean = false;
   private _newEventLayer: HTMLDivElement;
+  private _registrationTrigger: HTMLElement;
   private _calendarResizeObserver: any;
   private _calendarResizeTimers: number[] = [];
   private _calendarLastWidth: number = 0;
@@ -189,6 +191,11 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
 
   public componentDidUpdate(prevProps: ICalendarProps): void {
     this.updateNewEventLayer();
+    if (this._calendar && prevProps.timeDisplayFormat !== this.props.timeDisplayFormat) {
+      this._calendar.setOption('slotLabelFormat', { hour: '2-digit', minute: '2-digit', hour12: this.props.timeDisplayFormat === '12hour' });
+      this._calendar.setOption('eventTimeFormat', { hour: '2-digit', minute: '2-digit', hour12: this.props.timeDisplayFormat === '12hour' });
+      this._calendar.render();
+    }
     if (!this._calendar) {
       return;
     }
@@ -248,7 +255,21 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
   }
 
   private handleDocumentKeyDown = (keyboardEvent: KeyboardEvent): void => {
-    if (keyboardEvent.key === 'Escape' && this.state.newEventDate) {
+    if (this.state.registrationDialogUrl && keyboardEvent.key === 'Tab' && this._newEventLayer) {
+      var controls = this._newEventLayer.querySelectorAll('button,a[href],iframe');
+      var first = controls[0] as HTMLElement;
+      var last = controls[controls.length - 1] as HTMLElement;
+      if (keyboardEvent.shiftKey && document.activeElement === first) {
+        keyboardEvent.preventDefault();
+        last.focus();
+      } else if (!keyboardEvent.shiftKey && document.activeElement === last) {
+        keyboardEvent.preventDefault();
+        first.focus();
+      }
+    }
+    if (keyboardEvent.key === 'Escape' && this.state.registrationDialogUrl) {
+      this.closeRegistrationDialog();
+    } else if (keyboardEvent.key === 'Escape' && this.state.newEventDate) {
       this.closeNewEventDialog();
     } else if (keyboardEvent.key === 'Escape' && this.state.selectedEvent) {
       this.closeEventDetails();
@@ -422,6 +443,8 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
     this._calendar = new FullCalendarCore.Calendar(this._calendarEl, {
       plugins: [dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin],
       initialView: this.props.defaultView || 'dayGridMonth',
+      slotLabelFormat: { hour: '2-digit', minute: '2-digit', hour12: this.props.timeDisplayFormat === '12hour' },
+      eventTimeFormat: { hour: '2-digit', minute: '2-digit', hour12: this.props.timeDisplayFormat === '12hour' },
       height: 'auto',
       weekends: this.props.showWeekends !== false,
       fixedWeekCount: true,
@@ -599,6 +622,9 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
     }
     var hours = start.getHours();
     var minutes = start.getMinutes();
+    if (this.props.timeDisplayFormat !== '12hour') {
+      return (hours < 10 ? '0' : '') + String(hours) + ':' + (minutes < 10 ? '0' : '') + String(minutes);
+    }
     return String(hours % 12 || 12) + ':' + (minutes < 10 ? '0' : '') + String(minutes)
       + (hours >= 12 ? 'pm' : 'am');
   }
@@ -879,7 +905,7 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
   }
 
   private updateNewEventLayer(): void {
-    if (!this.state.newEventDate) {
+    if (!this.state.newEventDate && !this.state.registrationDialogUrl) {
       this.removeNewEventLayer();
       return;
     }
@@ -891,9 +917,45 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
     // React 15 has no portals; keep the native form outside SharePoint stacking contexts.
     ReactDOM.render(
       <div className={styles.calendar} style={this.getEventDetailsStyle()}>
-        {this.renderNewEventDialog()}
+        {this.state.registrationDialogUrl ? this.renderRegistrationDialog() : this.renderNewEventDialog()}
       </div>,
       this._newEventLayer
+    );
+  }
+
+  private openRegistrationDialog(url: string, trigger: HTMLElement): void {
+    this._registrationTrigger = trigger;
+    this.setState({ registrationDialogUrl: url }, () => {
+      var close = this._newEventLayer && this._newEventLayer.querySelector('button');
+      if (close) { (close as HTMLElement).focus(); }
+    });
+  }
+
+  private closeRegistrationDialog(): void {
+    this.setState({ registrationDialogUrl: '' }, () => {
+      if (this._registrationTrigger && document.body.contains(this._registrationTrigger)) {
+        this._registrationTrigger.focus();
+      }
+      this._registrationTrigger = undefined;
+    });
+  }
+
+  private renderRegistrationDialog(): React.ReactElement<any> {
+    return (
+      <div className={styles.newEventBackdrop} role='presentation'>
+        <section className={styles.newEventPanel} role='dialog' aria-modal='true'
+          aria-label={strings.RegistrationDialogTitle}>
+          <button type='button' className={styles.eventDetailsClose} aria-label={strings.AddEventCloseLabel}
+            title={strings.AddEventCloseLabel} onClick={() => this.closeRegistrationDialog()}>&times;</button>
+          <h2 className={styles.newEventTitle}>{strings.RegistrationDialogTitle}</h2>
+          <a className={styles.eventDetailsOpenButton} href={this.state.registrationDialogUrl}>
+            {strings.RegistrationOpenFullPage}
+          </a>
+          <p>{strings.RegistrationFrameHelp}</p>
+          <iframe className={styles.newEventFrame} src={this.state.registrationDialogUrl}
+            title={strings.RegistrationDialogTitle} style={{ height: '65vh' }} />
+        </section>
+      </div>
     );
   }
 
@@ -1086,9 +1148,10 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
         return dateValue.toLocaleDateString();
       }
       if (format === 'time') {
-        return dateValue.toLocaleTimeString();
+        return dateValue.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: this.props.timeDisplayFormat === '12hour' });
       }
-      return dateValue.toLocaleString();
+      return dateValue.toLocaleString([], { year: 'numeric', month: 'numeric', day: 'numeric',
+        hour: '2-digit', minute: '2-digit', hour12: this.props.timeDisplayFormat === '12hour' });
     }
     if (format === 'yesno' || value === true || value === false) {
       var normalizedValue = String(value).toLowerCase();
@@ -1178,7 +1241,8 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
     var registrationUrl = this.getRegistrationUrl(itemId, event);
     var recurrenceDescription = this.getRecurrenceDescription(event);
     return (
-      <div className={styles.eventDetailsBackdrop} role='presentation' onClick={() => this.closeEventDetails()}>
+      <div className={styles.eventDetailsBackdrop} role='presentation'
+        aria-hidden={this.state.registrationDialogUrl ? true : undefined} onClick={() => this.closeEventDetails()}>
         <section className={styles.eventDetailsPanel} role='dialog' aria-modal='true'
           aria-label={event.title || 'Event details'} onClick={(clickEvent: React.MouseEvent<HTMLElement>) => clickEvent.stopPropagation()}>
           <button type='button' className={styles.eventDetailsClose} aria-label='Close event details'
@@ -1213,8 +1277,9 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
               ? <a className={styles.eventDetailsOpenButton} href={itemUrl}>{strings.OpenEventDetailsButton}</a>
               : <button type='button' className={styles.eventDetailsEditButton}
                 onClick={() => this.openEditEventDialog(itemId, event)}>{strings.EditEventButtonLabel}</button>)}
-            {registrationUrl && <a className={styles.eventDetailsOpenButton} href={registrationUrl}
-              aria-label={strings.RegisterEventButtonLabel}>{strings.RegisterEventButtonLabel}</a>}
+            {registrationUrl && <button type='button' className={styles.eventDetailsOpenButton}
+              onClick={(clickEvent) => this.openRegistrationDialog(registrationUrl, clickEvent.currentTarget)}
+              aria-label={strings.RegisterEventButtonLabel}>{strings.RegisterEventButtonLabel}</button>}
           </div>}
         </section>
       </div>
@@ -1402,11 +1467,7 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
     if (isNaN(start.getTime())) {
       return '';
     }
-    var hours = start.getHours();
-    var minutes = String(start.getMinutes());
-    var suffix = hours >= 12 ? 'PM' : 'AM';
-    var displayHours = hours % 12 || 12;
-    return String(displayHours) + ':' + (minutes.length < 2 ? '0' + minutes : minutes) + ' ' + suffix;
+    return this.formatMonthEventStartTime(start);
   }
 
   private moveLaneRange(direction: number): void {

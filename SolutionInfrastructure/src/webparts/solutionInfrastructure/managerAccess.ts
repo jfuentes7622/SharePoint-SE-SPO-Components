@@ -22,6 +22,8 @@ interface PublicationItem { [name: string]: string | { etag: string }; __metadat
 export interface AccessScope {
   title: string; path: string; id: string; page: boolean; unique: boolean; children: number[]; assignments: AccessAssignment[];
   editRole?: AccessRole;
+  readPrincipalIds?: number[];
+  nativeReadRole?: AccessRole;
   documentProperties?: { [name: string]: string };
   missingFields?: string[];
   sharedDocuments?: { itemId: number; etag: string; publication: string; assignments: AccessAssignment[]; reporters: number[]; readRole: number }[];
@@ -36,6 +38,7 @@ export interface AccessStorageOptions {
   containers: { title: string; template: number; roleName?: string; roleType?: number; readSecurity?: number; writeSecurity?: number; versioning?: boolean }[];
   editRoleName: string; fullPrincipals: AccessPrincipal[];
   marker?: string;
+  nativeScope?: { path: string; title: string; readOnly: boolean; readPrincipalIds?: number[] };
 }
 export interface AccessTransport {
   request<T>(path: string, method?: string, body?: string, etag?: string): Promise<T>;
@@ -177,6 +180,27 @@ export class ManagerAccess {
     const roles = { full: role(5), edit: this.options ? namedRole(this.options.editRoleName) : role(6), read: page ? role(2) : undefined, limited: role(1) };
     this.transport.validateRole(roles.edit, false);
     if (page) { this.transport.validateRole(roles.read, true); }
+    if (this.options && this.options.nativeScope) {
+      const native = this.options.nativeScope;
+      if (mode !== 'storage' || page || native.path && !/^\/web\/lists\(guid'[a-f0-9-]{36}'\)\/items\([1-9][0-9]*\)$/i.test(native.path)) {
+        throw new Error('Invalid native partition access scope.');
+      }
+      roles.read = native.readOnly ? role(2) : roles.edit;
+      this.transport.validateRole(roles.read, native.readOnly);
+      const readPrincipalIds = native.readPrincipalIds || [];
+      if (readPrincipalIds.some((id, index) => !integer(id) || readPrincipalIds.indexOf(id) !== index ||
+          !principals.some(value => value.id === id))) { throw new Error('Invalid read-only native partition audience.'); }
+      const nativeReadRole = role(2); this.transport.validateRole(nativeReadRole, true);
+      if (!native.path) {
+        return { mode, principals, administrator, roles, scopes: [
+          { title: native.title, path: '', id: '', page: true, unique: false, children: [], assignments: [], readPrincipalIds, nativeReadRole }
+        ], fullPrincipalIds: full.map(value => value.id) };
+      }
+      const state = await this.transport.request<{ HasUniqueRoleAssignments: boolean }>(native.path + '?$select=HasUniqueRoleAssignments');
+      const scope = await this.scope(native.title, native.path, native.path, state.HasUniqueRoleAssignments, true);
+      scope.readPrincipalIds = readPrincipalIds; scope.nativeReadRole = nativeReadRole;
+      return { mode, principals, administrator, roles, scopes: [scope], fullPrincipalIds: full.map(value => value.id) };
+    }
     const containers: AccessStorageOptions['containers'] = this.options ? this.options.containers : [{ title: this.prefix + 'Solutions', template: 100 }, { title: this.definitionsName, template: 101 },
       { title: this.prefix + 'Runs', template: 100 }, { title: this.prefix + 'Documents', template: 101 }];
     if (containers.some((value, index) => containers.some((other, before) => before < index && other.title.toLowerCase() === value.title.toLowerCase()))) {
@@ -327,6 +351,7 @@ export class ManagerAccess {
 
   private principalRole(scope: AccessScope, plan: ManagerAccessPlan, id: number): number {
     return id === plan.administrator.id || (plan.fullPrincipalIds || []).indexOf(id) >= 0 ? plan.roles.full.Id :
+      scope.nativeReadRole && (scope.readPrincipalIds || []).indexOf(id) >= 0 ? scope.nativeReadRole.Id :
       scope.page ? plan.roles.read.Id : (scope.editRole || plan.roles.edit).Id;
   }
   private async reconcileDocument(scope: AccessScope, child: number, plan: ManagerAccessPlan): Promise<void> {

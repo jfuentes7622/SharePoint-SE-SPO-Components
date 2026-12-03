@@ -10,6 +10,10 @@ import { powerPlatformDependencyKey } from '../powerPlatformDeployment';
 import { PowerPlatformReceipt } from '../powerPlatformDeployment';
 import { PowerPlatformWorkerPanel } from './PowerPlatformWorkerPanel';
 import { WorkerSubmission } from '../PowerPlatformWorkerStore';
+import { MakerStoragePanel } from './MakerStoragePanel';
+import { MakerSolutionPanel } from './MakerSolutionPanel';
+import { SectionTabs } from './SectionTabs';
+import { ThemeManager } from './ThemeManager';
 
 export interface IPowerPlatformPanelProps {
   store: SharePointStore; stored: StoredSolution; disabled: boolean; targets: TargetContext[];
@@ -29,6 +33,7 @@ export interface IPowerPlatformPanelState {
   pairingEditorDirty: boolean;
   receipt?: PowerPlatformReceipt; receiptReviewed: boolean;
   workerSubmission?: WorkerSubmission;
+  themeDirty?: boolean;
 }
 export class PowerPlatformPanel extends React.Component<IPowerPlatformPanelProps, IPowerPlatformPanelState> {
   private upload: HTMLInputElement;
@@ -51,7 +56,7 @@ export class PowerPlatformPanel extends React.Component<IPowerPlatformPanelProps
     if (this.mounted) {
       this.setState({ environments: environments.value, configuration: configuration.value, etag: configuration.etag,
         dirty: false, acknowledged: false, setupAcknowledged: false, pairingEditorDirty: false, pairingId: '', sharePointId: '', environmentId: '' });
-      this.props.onEditingChange(false);
+      this.props.onEditingChange(!!this.state.themeDirty);
     }
   }
   private run(action: () => Promise<void>): void {
@@ -98,14 +103,31 @@ export class PowerPlatformPanel extends React.Component<IPowerPlatformPanelProps
     const disabled = this.props.disabled || !configuration;
     const configurationDisabled = disabled || !!state.capture || !!state.receipt;
     const artifacts = stored.definition.powerPlatform || [];
-    const artifact = artifacts.filter(value => value.id === state.selected)[0];
-    const pairing = configuration && configuration.pairings.filter(value => value.id === state.pairingId)[0];
     const button = this.props.renderButton;
     return <section><h2>{strings.PowerPlatform}</h2><p>{strings.PPScopeHelp}</p>
       <p className="sim-warning">{strings.PPOperatorHelp}</p>
       {!!state.error && <p className="sim-error" role="alert" style={{ whiteSpace: 'pre-wrap' }}>{state.error}</p>}
       {!!state.status && <p role="status">{state.status}</p>}
       {!this.props.store.powerPlatformReady && <p className="sim-warning">{strings.PPStorageRequired}</p>}
+      <SectionTabs label={strings.PPSections} disabled={this.props.disabled} sections={[
+        { key: 'configurations', title: strings.PPConfigurationsTab, content:
+          <div><MakerSolutionPanel key={stored.definition.id + ':' + this.props.store.webUrl} store={this.props.store} stored={stored}
+            disabled={this.props.disabled || state.dirty} execute={this.props.execute} renderButton={button} />
+          <details><summary>{strings.SharedMakerLegacy}</summary>
+            <MakerStoragePanel key={'legacy:' + stored.definition.id + ':' + this.props.store.webUrl} store={this.props.store} stored={stored}
+              disabled={this.props.disabled || state.dirty} execute={this.props.execute} renderButton={button} />
+          </details></div> },
+        { key: 'themes', title: strings.ThemeManagerTitle, content:
+          <ThemeManager store={this.props.store} stored={stored} disabled={this.props.disabled}
+            execute={action => this.run(action)} onDirtyChange={themeDirty => {
+              this.setState({ themeDirty }); this.props.onEditingChange(this.state.dirty || themeDirty);
+            }} renderButton={button} /> },
+        { key: 'environments', title: strings.PPEnvironmentsTab, content: <div>
+      {configuration && <div>
+        {this.renderEnvironment(configuration, disabled, configurationDisabled)}
+      </div>}
+      </div> },
+        { key: 'worker', title: strings.PPConnectedOperationsTab, content:
       <PowerPlatformWorkerPanel store={this.props.store} stored={stored} configuration={configuration}
         disabled={disabled || state.dirty} previousArtifactId={state.selected} pairingId={state.pairingId}
         activationAcknowledged={state.acknowledged} renderButton={button} execute={this.props.execute} download={this.props.download}
@@ -118,8 +140,20 @@ export class PowerPlatformPanel extends React.Component<IPowerPlatformPanelProps
             this.setState({ capture, captureReviewed: false, dirty: true, selected: previousId, workerSubmission: submission });
             this.props.onEditingChange(true);
           }
-        }} />
-      {configuration && <div>
+        }} /> },
+        { key: 'packages', title: strings.PPPackagesTab, content: <div>
+      {this.renderPackages(disabled, configurationDisabled)}
+      </div> },
+        { key: 'results', title: strings.PPResultsTab, content: <div>
+      {this.renderResults(disabled)}
+      </div> }
+      ]} />
+    </section>;
+  }
+  private renderEnvironment(configuration: PowerPlatformConfiguration, disabled: boolean, configurationDisabled: boolean): JSX.Element {
+    const state = this.state, stored = this.props.stored, button = this.props.renderButton;
+    const pairing = configuration.pairings.filter(value => value.id === state.pairingId)[0];
+    return <div>
         <h3>{strings.PPEnvironmentSetup}</h3>
         <p role="status">{configuration.setupRequired ? strings.PPSetupRequired : strings.PPConfigurationRecorded}</p>
         <label className="sim-input">{strings.PPAuthoringEnvironment}<select value={configuration.authoringEnvironmentId} disabled={configurationDisabled}
@@ -193,7 +227,14 @@ export class PowerPlatformPanel extends React.Component<IPowerPlatformPanelProps
             this.setState({ capture: undefined, captureReviewed: false, receipt: undefined, receiptReviewed: false }); await this.reload();
           }), disabled || !state.dirty)}
         </div>
-      </div>}
+      </div>;
+  }
+  private renderPackages(disabled: boolean, configurationDisabled: boolean): JSX.Element {
+    const state = this.state, stored = this.props.stored, button = this.props.renderButton, configuration = state.configuration;
+    const artifacts = stored.definition.powerPlatform || [];
+    const artifact = artifacts.filter(value => value.id === state.selected)[0];
+    const pairing = configuration && configuration.pairings.filter(value => value.id === state.pairingId)[0];
+    return <div>
       <h3>{strings.PPCapturedPackages}</h3>
       <label className="sim-input">{strings.PPPackage}<select value={state.selected} disabled={disabled || state.dirty}
         onChange={event => this.setState({ selected: event.currentTarget.value, capture: undefined, captureReviewed: false, acknowledged: false })}>
@@ -221,7 +262,7 @@ export class PowerPlatformPanel extends React.Component<IPowerPlatformPanelProps
             await this.props.store.acceptPowerPlatformWorkerCapture(stored, state.workerSubmission, state.captureReviewed) :
             await this.props.store.capturePowerPlatform(stored, state.capture.bytes, artifact ? artifact.id : '');
           await this.props.onSaved(saved, strings.PPCaptureSaved);
-          this.props.onEditingChange(false); this.setState({ dirty: false, capture: undefined, captureReviewed: false, workerSubmission: undefined }); await this.reload();
+          this.props.onEditingChange(!!this.state.themeDirty); this.setState({ dirty: false, capture: undefined, captureReviewed: false, workerSubmission: undefined }); await this.reload();
         }), disabled || !state.captureReviewed)}
       </section>}
       {artifact && <section>
@@ -291,7 +332,11 @@ export class PowerPlatformPanel extends React.Component<IPowerPlatformPanelProps
           this.setState({ acknowledged: false });
         }), disabled || state.dirty || !pairing || !stored.currentRelease || !state.acknowledged)}
       </section>}
-      <h3>{strings.PPRecordResult}</h3><p>{strings.PPReceiptHelp}</p>
+    </div>;
+  }
+  private renderResults(disabled: boolean): JSX.Element {
+    const state = this.state, stored = this.props.stored, button = this.props.renderButton;
+    return <div><h3>{strings.PPRecordResult}</h3><p>{strings.PPReceiptHelp}</p>
       <input type="file" hidden={true} ref={element => this.receiptUpload = element} accept=".json" aria-label={strings.PPReadReceipt}
         disabled={disabled || state.dirty} onChange={event => {
           const file = event.currentTarget.files && event.currentTarget.files[0]; event.currentTarget.value = '';
@@ -310,11 +355,11 @@ export class PowerPlatformPanel extends React.Component<IPowerPlatformPanelProps
           onChange={event => this.setState({ receiptReviewed: event.currentTarget.checked })} />{strings.PPReceiptAcknowledge}</label>
         {button(strings.PPRecordResult, 'Save', () => this.run(async () => {
           await this.props.store.recordPowerPlatformResult(stored, state.receipt, state.receiptReviewed);
-          this.setState({ receipt: undefined, receiptReviewed: false, dirty: false }); this.props.onEditingChange(false);
+          this.setState({ receipt: undefined, receiptReviewed: false, dirty: false }); this.props.onEditingChange(!!this.state.themeDirty);
           await this.props.onSaved(await this.props.store.load(stored.rowId), strings.PPReceiptRecorded);
           await this.reload();
         }), disabled || !state.receiptReviewed)}
       </section>}
-    </section>;
+    </div>;
   }
 }

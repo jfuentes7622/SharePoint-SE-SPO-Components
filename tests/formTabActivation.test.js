@@ -219,6 +219,135 @@ function loadClass(host, project, relativeFile, extraImports) {
   return exports.default;
 }
 
+function createDynamicScenario(project, sourceFirst) {
+  const host = createHost();
+  const projectRoot = path.join(root, project);
+  const ts = require(path.join(projectRoot, 'node_modules', 'typescript'));
+  const events = new Map();
+  const sticky = new Map();
+  const eventManager = {
+    registerEvent(name, observer, callback) {
+      if (!events.has(name)) { events.set(name, new Set()); }
+      events.get(name).add(callback);
+      if (sticky.has(name)) { callback(sticky.get(name)); }
+    },
+    unregisterEvent(name, observer, callback) {
+      if (events.has(name)) { events.get(name).delete(callback); }
+    },
+    raiseEvent(name, value) {
+      Array.from(events.get(name) || []).forEach(callback => callback(value));
+    },
+    raiseStickyEvent(name, value) { sticky.set(name, value); this.raiseEvent(name, value); },
+    removeEvent(name) { events.delete(name); },
+    removeEventsByPrefix(prefix) {
+      Array.from(events.keys()).filter(name => name.startsWith(prefix)).forEach(name => events.delete(name));
+    }
+  };
+  const core = {
+    Validate: {
+      isNonemptyString(value) { assert.ok(typeof value === 'string' && value.length > 0); },
+      isNotNullOrUndefined(value) { assert.ok(value !== undefined && value !== null); },
+      isNotDisposed(value) { assert.ok(!value.isDisposed); }
+    },
+    Text: { format(text, value) { return text.replace('{0}', value); } },
+    Log: { warn() {} },
+    ServiceKey: { create() { return {}; } },
+    _SPEventManager: { instance: eventManager },
+    SPEvent: function(name) {
+      this.add = (observer, callback) => eventManager.registerEvent(name, observer, callback);
+      this.remove = (observer, callback) => eventManager.unregisterEvent(name, observer, callback);
+    }
+  };
+  function loadSdk(relativeFile, imports) {
+    const file = path.join(projectRoot, 'node_modules', '@microsoft', relativeFile);
+    const exports = {};
+    vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES5 }
+    }).outputText, {
+      exports,
+      require(name) {
+        if (name === '@microsoft/sp-core-library') { return core; }
+        assert.ok(Object.prototype.hasOwnProperty.call(imports, name), 'Unexpected SDK import: ' + name);
+        return imports[name];
+      }
+    }, { filename: file });
+    return exports.default;
+  }
+  const Reference = loadSdk('sp-dynamic-data\\lib\\DynamicDataReference.js', {});
+  const Manager = loadSdk('sp-dynamic-data\\lib\\DynamicDataManager.js', {
+    './SPDynamicDataStrings.resx': { default: { dynamicDataManagerSourceDoesntExist: 'No source with id {0} found.' } }
+  });
+  const Provider = loadSdk('sp-component-base\\lib\\DynamicDataProvider.js', {
+    '@microsoft/sp-dynamic-data': { _DynamicDataManager: Manager }
+  });
+  const DynamicProperty = loadSdk('sp-component-base\\lib\\DynamicProperty.js', {
+    '@microsoft/sp-dynamic-data': { DynamicDataReference: Reference }
+  });
+  const manager = new Manager();
+  const provider = new Provider();
+  function BaseClientSideWebPart() {}
+  BaseClientSideWebPart.prototype.onAfterDeserialize = properties => properties;
+  const FormPart = loadClass(host, project, 'sharePointDynamicForm\\SharePointDynamicFormWebPart.ts', {
+    '@microsoft/sp-webpart-base': { BaseClientSideWebPart },
+    '@microsoft/sp-component-base/lib/DynamicProperty': { default: DynamicProperty }
+  });
+  const form = new FormPart();
+  const sourceId = 'WebPart.3fbfa88a-4ac3-4b8e-b7a6-eb5256cc7001.selected-list';
+  function source(id, selectedItemId) {
+    return {
+      id,
+      metadata: { componentId: '3fbfa88a-4ac3-4b8e-b7a6-eb5256cc7001', title: id },
+      getPropertyDefinitions() { return [{ id: 'selectedItemId' }, { id: 'selectedMode' }]; },
+      getPropertyValue(property) { return property === 'selectedItemId' ? selectedItemId : 'view'; }
+    };
+  }
+  const initialSource = source(sourceFirst ? sourceId : 'PageContext', 7);
+  if (!sourceFirst) { initialSource.metadata.componentId = 'PageContext'; }
+  manager.addSource(initialSource);
+  provider._initialize(form, { consume() { return manager; } });
+  form.properties = {
+    listName: 'Test list', formSchemaJson: '{"steps":[]}',
+    dynamicPreferredSourceInstanceId: sourceId, dynamicItemIdReference: sourceId + ':selectedItemId',
+    dynamicItemModeReference: sourceId + ':selectedMode', enableDynamicDiagnostics: false
+  };
+  form.context = { instanceId: 'form', dynamicDataProvider: provider, propertyPane: { refresh() {} } };
+  form.domElement = host.createElement();
+  form.displayMode = 2;
+  form._runtimeInitializationComplete = true;
+  form.ensureDefaultInstanceName = () => Promise.resolve(false);
+  form.initializeDynamicDataSource = () => {};
+  const registrations = [];
+  const registerSourceChanged = provider.registerSourceChanged;
+  provider.registerSourceChanged = function(id, callback) {
+    registerSourceChanged.call(this, id, callback);
+    registrations.push(id);
+  };
+
+  // Execute the installed SPFx serializer, not a JSON-only approximation of DynamicProperty.
+  const sdkFile = path.join(projectRoot, 'node_modules', '@microsoft', 'sp-webpart-base', 'lib', 'core', 'BaseClientSideWebPart.js');
+  const lodash = require(path.join(projectRoot, 'node_modules', '@microsoft', 'sp-lodash-subset', 'lib', 'index.js'));
+  const syntax = ts.createSourceFile(sdkFile, fs.readFileSync(sdkFile, 'utf8'), ts.ScriptTarget.ES5, true);
+  let serializer;
+  function findSerializer(node) {
+    if (node.kind === ts.SyntaxKind.BinaryExpression
+      && node.left.getText(syntax) === 'BaseClientSideWebPart.prototype._serializeDynamicData') {
+      serializer = vm.runInNewContext('(' + node.right.getText(syntax) + ')', {
+        lodash, DynamicProperty
+      });
+    }
+    ts.forEachChild(node, findSerializer);
+  }
+  findSerializer(syntax);
+  assert.ok(serializer, 'Installed SPFx dynamic-data serializer must be exercised');
+  host.serialize = () => {
+    form.onBeforeSerialize();
+    const data = { properties: lodash.cloneDeep(form.properties) };
+    serializer.call(form, data);
+    return JSON.parse(JSON.stringify(data));
+  };
+  return Object.assign(host, { form, provider, manager, source, sourceId, registrations });
+}
+
 function createScenario(project, tabType) {
   const host = createHost();
   const TabControl = loadClass(host, 'Tab', 'tabComponent\\components\\TabComponent.tsx', {
@@ -273,6 +402,73 @@ function createScenario(project, tabType) {
 }
 
 ['DynamicForms', 'ReportForms'].forEach(function(project) {
+  test(project + ' initializes with a missing saved source and retains designer edits across serialization', async function() {
+    const host = createDynamicScenario(project, false);
+    const form = host.form;
+    await form.onInit();
+    form.render();
+    assert.strictEqual(form._activationResolved, true);
+    assert.strictEqual(form._dynamicValueChangedRegistered, false);
+    assert.strictEqual(host.registrations.length, 0);
+    const schema = { steps: [{ id: 'updated', fields: [{ id: 'title', label: 'Updated Title' }] }] };
+    form.domElement.reactElement.props.onSaveSchema(schema);
+    let saved = host.serialize();
+    assert.deepStrictEqual(JSON.parse(saved.properties.formSchemaJson), schema);
+    assert.strictEqual(saved.properties.dynamicItemIdReference, host.sourceId + ':selectedItemId');
+    assert.strictEqual(saved.dynamicDataPaths.dynamicItemId, host.sourceId + ':selectedItemId');
+    assert.strictEqual(saved.dynamicDataPaths.dynamicItemMode, host.sourceId + ':selectedMode');
+    const reloaded = createDynamicScenario(project, false);
+    reloaded.form.properties = reloaded.form.onAfterDeserialize(saved.properties);
+    await reloaded.form.onInit();
+    reloaded.form.render();
+    assert.deepStrictEqual(JSON.parse(reloaded.form.domElement.reactElement.props.formSchemaJson), schema);
+    assert.strictEqual(reloaded.form.properties.dynamicItemIdReference, host.sourceId + ':selectedItemId');
+    host.manager.addSource(host.source(host.sourceId, 23));
+    assert.deepStrictEqual(host.registrations, [host.sourceId]);
+    assert.strictEqual(form.domElement.reactElement.props.linkedFieldValue, 23);
+    assert.strictEqual(form.domElement.reactElement.props.mode, 'view');
+    form.render();
+    assert.strictEqual(host.registrations.length, 1, 'Repeated renders must not duplicate subscriptions');
+    saved = host.serialize();
+    assert.deepStrictEqual(JSON.parse(saved.properties.formSchemaJson), schema);
+    assert.strictEqual(saved.properties.dynamicPreferredSourceInstanceId, host.sourceId);
+    assert.deepStrictEqual(host.errors, []);
+  });
+
+  test(project + ' handles source removal, return, explicit rebinding and disposal', async function() {
+    const host = createDynamicScenario(project, true);
+    const form = host.form;
+    await form.onInit();
+    assert.deepStrictEqual(host.registrations, [host.sourceId]);
+    host.manager.removeSource(host.sourceId);
+    assert.strictEqual(form._dynamicValueChangedRegistered, false);
+    assert.strictEqual(form.properties.dynamicItemIdReference, host.sourceId + ':selectedItemId');
+    host.manager.addSource(host.source('other-list', 31));
+    assert.strictEqual(form.properties.dynamicItemIdReference, host.sourceId + ':selectedItemId');
+    assert.strictEqual(host.registrations.length, 1);
+    host.manager.addSource(host.source(host.sourceId, 42));
+    assert.deepStrictEqual(host.registrations, [host.sourceId, host.sourceId]);
+    assert.strictEqual(form.domElement.reactElement.props.linkedFieldValue, 42);
+    form.properties.dynamicPreferredSourceInstanceId = 'other-list';
+    form.applySelectedListControlSource('other-list');
+    form.render();
+    assert.deepStrictEqual(host.registrations, [host.sourceId, host.sourceId, 'other-list']);
+    host.manager.notifySourceChanged(host.sourceId);
+    assert.strictEqual(form.domElement.reactElement.props.linkedFieldValue, 31);
+    form.unregisterDynamicValueChangeHandler();
+    form.unregisterDynamicSourceChangeHandler();
+    assert.strictEqual(form._dynamicValueChangedRegistered, false);
+    host.manager.removeSource('other-list');
+    assert.deepStrictEqual(host.errors, []);
+  });
+
+  test(project + ' leaves source-provider failures visible rather than swallowing them', async function() {
+    const host = createDynamicScenario(project, false);
+    host.provider.tryGetSource = () => { throw new Error('Provider failure'); };
+    await assert.rejects(host.form.onInit(), /Provider failure/);
+    assert.strictEqual(host.errors.length, 1);
+  });
+
   ['1', '2'].forEach(function(tabType) {
     [true, false].forEach(function(tabFirst) {
       test(project + ' first tab settles and preserves forms (mode ' + tabType + ', Tab first ' + tabFirst + ')', async function() {

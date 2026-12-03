@@ -1,25 +1,37 @@
 import * as React from 'react';
 import * as strings from 'SolutionInfrastructureWebPartStrings';
-import { SolutionDefinition, DataSetDefinition, DataRow, dataFields } from '../engine';
+import { SolutionDefinition, DataSetDefinition, DataRow, dataFields, maxDocumentTotalBytes } from '../engine';
 import {
   DataImportSource, DataColumnMapping, DataImportDateOptions, DataChoiceIssue, DataChoiceResolution, autoDataMapping,
-  dataImportChoiceIssues, reviewMappedDataImport
+  dataImportChoiceIssues, reviewMappedDataImport, DataImportFile
 } from '../dataEngine';
+import { LibraryImportOptions, LibraryImportFilePlan, defaultLibraryImportOptions, libraryImportMode, planLibraryImport, libraryPreviewFiles, readLibraryZip } from '../libraryData';
 import { ManagerDialog } from './ManagerDialog';
+import { ImportExpressionEditor } from './ImportExpressionEditor';
+import { compileExpression } from '../../../../../scripts/generated-values';
 
 export interface IDataImportDialogProps {
   solution: SolutionDefinition; dataset: DataSetDefinition; source: DataImportSource; fileName: string; replace: boolean;
-  onImport: (mappings: DataColumnMapping[], dates: DataImportDateOptions, choices: DataChoiceResolution[]) => void; onCancel: () => void;
+  onImport: (mappings: DataColumnMapping[], dates: DataImportDateOptions, choices: DataChoiceResolution[],
+    library?: LibraryImportOptions, files?: DataImportFile[]) => void | Promise<void>; onCancel: () => void;
+  readFile?: (file: File, maximum: number) => Promise<Uint8Array>;
   renderButton: (label: string, icon: string, action: () => void, disabled?: boolean) => JSX.Element;
 }
-export interface IDataImportDialogState { mappings: DataColumnMapping[]; dates: DataImportDateOptions; choices: DataChoiceResolution[]; error: string; }
+export interface IDataImportDialogState {
+  mappings: DataColumnMapping[]; dates: DataImportDateOptions; choices: DataChoiceResolution[]; error: string;
+  library: LibraryImportOptions; perRowFileMode: boolean; files: DataImportFile[]; busy: boolean;
+}
 
 export class DataImportDialog extends React.Component<IDataImportDialogProps, IDataImportDialogState> {
+  private disposed: boolean = false;
+  public componentWillUnmount(): void { this.disposed = true; }
   public constructor(props: IDataImportDialogProps) {
     super(props); this.state = { mappings: autoDataMapping(props.source, props.solution, props.dataset),
-      dates: { order: 'auto', timezone: 'local' }, choices: [], error: '' };
+      dates: { order: 'auto', timezone: 'local' }, choices: [], error: '',
+      library: { ...defaultLibraryImportOptions(props.source), modeColumn: '' }, perRowFileMode: false,
+      files: props.source.files || [], busy: false };
   }
-  private update(fieldId: string, changes: { mode?: DataColumnMapping['mode']; column?: string; value?: string }): void {
+  private update(fieldId: string, changes: { mode?: DataColumnMapping['mode']; column?: string; value?: string; expression?: string }): void {
     this.setState({ mappings: this.state.mappings.map(mapping => mapping.fieldId === fieldId ? { ...mapping, ...changes } : mapping),
       choices: this.state.choices.filter(choice => choice.fieldId !== fieldId), error: '' });
   }
@@ -37,25 +49,146 @@ export class DataImportDialog extends React.Component<IDataImportDialogProps, ID
       if (!this.props.source.rows.length) { throw new Error(strings.DataImportEmpty); }
       issues = dataImportChoiceIssues(this.props.source, this.state.mappings, this.props.solution, this.props.dataset);
       const review = reviewMappedDataImport(this.props.source, this.state.mappings, this.props.solution, this.props.dataset,
-        this.props.replace, this.state.dates, this.state.choices);
+        this.props.replace, this.state.dates, this.state.choices, this.isLibrary() ?
+          libraryPreviewFiles(planLibraryImport(this.props.source, this.state.library, this.state.files)) : undefined);
       return { rows: review.rows, error: '', issues, additions: review.additions };
     } catch (error) { return { rows: [], error: error.message, issues, additions: [] }; }
   }
-  private commit(): void {
-    try { this.props.onImport(this.state.mappings, this.state.dates, this.state.choices); } catch (error) {
-      console.error('[DataImportDialog] ' + error.message); this.setState({ error: error.message });
-    }
+  private isLibrary(): boolean {
+    return this.props.solution.resources.some(value => value.id === this.props.dataset.resourceId && value.kind === 'library');
+  }
+  private async commit(): Promise<void> {
+    this.setState({ busy: true, error: '' });
+    try { await this.props.onImport(this.state.mappings, this.state.dates, this.state.choices,
+      this.isLibrary() ? this.state.library : undefined, this.state.files); } catch (error) {
+      console.error('[DataImportDialog] ' + error.message);
+      if (!this.disposed) { this.setState({ error: error.message }); }
+    } finally { if (!this.disposed) { this.setState({ busy: false }); } }
+  }
+  private async selectFiles(selected: File[]): Promise<void> {
+    this.setState({ busy: true, error: '' });
+    try {
+      const files = this.state.files.slice();
+      for (const file of selected) {
+        if (/\.zip$/i.test(file.name)) {
+          files.push(...await readLibraryZip(await this.props.readFile(file, maxDocumentTotalBytes + 8000000)));
+        } else {
+          files.push({ path: file.name, size: file.size, read: () => this.props.readFile(file, 20000000) });
+        }
+      }
+      if (files.length > 50 || files.reduce((total, file) => total + file.size, 0) > maxDocumentTotalBytes ||
+        files.some((file, index) => files.slice(0, index).some(other => other.path.toLowerCase() === file.path.toLowerCase()))) {
+        throw new Error(strings.LibraryFilesLimit);
+      }
+      if (!this.disposed) { this.setState({ files }); }
+    } catch (error) {
+      console.error('[DataImportDialog] Supplied library files failed.', error);
+      if (!this.disposed) { this.setState({ error: error.message }); }
+    } finally { if (!this.disposed) { this.setState({ busy: false }); } }
+  }
+  private renderLibraryFiles(): JSX.Element {
+    let plans: LibraryImportFilePlan[] = []; let error = '';
+    let modes: LibraryImportFilePlan['mode'][] = [];
+    const usesDefault = !this.state.library.modeColumn || this.props.source.rows.some(row =>
+      !Object.prototype.hasOwnProperty.call(row, this.state.library.modeColumn) || row[this.state.library.modeColumn] === '');
+    try {
+      modes = this.props.source.rows.map(row => libraryImportMode(row, this.state.library));
+      plans = planLibraryImport(this.props.source, this.state.library, this.state.files);
+    } catch (failure) { error = failure.message; }
+    const upload = modes.indexOf('Upload') >= 0; const generate = modes.indexOf('Generate') >= 0;
+    const metadata = modes.indexOf('Metadata') >= 0;
+    const unused = this.state.files.filter(file => !plans.some(plan => plan.source === file));
+    const settings: { key: 'pathColumn' | 'modeColumn' | 'sourceColumn'; label: string }[] = [
+      { key: 'pathColumn', label: strings.LibraryDestinationPath }, { key: 'modeColumn', label: strings.LibraryFileModeColumn },
+      { key: 'sourceColumn', label: strings.LibrarySourceFile }
+    ];
+    return <details open={true}><summary>{strings.LibraryFileMapping}</summary>
+      <p className="sim-note">{strings.LibraryFileMappingHelp}</p>
+      {this.state.perRowFileMode && <p className="sim-note">{strings.LibraryMixedModesHelp}</p>}
+      {!this.state.perRowFileMode && defaultLibraryImportOptions(this.props.source).modeColumn &&
+        <p className="sim-note">{strings.LibraryDetectedModeColumn}</p>}
+      {upload && <p className="sim-note">{strings.LibraryUploadModeHelp}</p>}
+      {generate && <p className="sim-note">{strings.LibraryGenerateModeHelp}</p>}
+      {metadata && <p className="sim-warning">{strings.LibraryMetadataModeHelp}</p>}
+      <label className="sim-input">{this.state.perRowFileMode ? strings.LibraryDefaultFileMode : strings.LibraryFileAction}
+        <select value={this.state.library.defaultMode} disabled={!usesDefault}
+          title={!usesDefault ? strings.LibraryMixedModesHelp : undefined} onChange={event => this.setState({
+          library: { ...this.state.library, defaultMode: event.currentTarget.value as LibraryImportOptions['defaultMode'] }, error: ''
+        })}>
+          <option value="Upload" aria-selected={this.state.library.defaultMode === 'Upload'}>{strings.LibraryUseSuppliedFile}</option>
+          <option value="Generate" aria-selected={this.state.library.defaultMode === 'Generate'}>{strings.LibraryGenerateFile}</option>
+          <option value="Metadata" aria-selected={this.state.library.defaultMode === 'Metadata'}>{strings.LibraryMetadataOnly}</option>
+        </select>
+      </label>
+      <label className="sim-check"><input type="checkbox" checked={this.state.perRowFileMode}
+        aria-checked={this.state.perRowFileMode} onChange={event => this.setState({
+          perRowFileMode: event.currentTarget.checked,
+          library: { ...this.state.library, modeColumn: event.currentTarget.checked ? defaultLibraryImportOptions(this.props.source).modeColumn : '' },
+          error: ''
+        })} />{strings.LibraryPerRowActions}</label>
+      {settings.map(setting => <label key={setting.key} className="sim-input">{setting.label}
+        <select value={this.state.library[setting.key]}
+          disabled={setting.key === 'modeColumn' && !this.state.perRowFileMode || setting.key === 'sourceColumn' && !upload}
+          title={setting.key === 'modeColumn' && !this.state.perRowFileMode ? strings.LibraryPerRowActionsDisabled :
+            setting.key === 'sourceColumn' && !upload ? strings.LibraryUploadControlsDisabled : undefined} onChange={event => {
+          const library = { ...this.state.library }; library[setting.key] = event.currentTarget.value;
+          this.setState({ library, error: '' });
+        }}>
+          <option value="" aria-selected={!this.state.library[setting.key]}>{strings.DataUnset}</option>
+          {this.props.source.columns.map(column => <option key={column} value={column}
+            aria-selected={this.state.library[setting.key] === column}>{column}</option>)}
+        </select></label>)}
+      <label className="sim-check"><input type="checkbox" checked={this.state.library.includeValues}
+        disabled={!generate} title={!generate ? strings.LibraryGenerateControlsDisabled : undefined}
+        aria-checked={this.state.library.includeValues} onChange={event => this.setState({
+          library: { ...this.state.library, includeValues: event.currentTarget.checked }
+        })} />{strings.LibraryIncludeValues}</label>
+      {generate && <p className="sim-warning">{strings.LibraryGenerationHelp}</p>}
+      {this.props.readFile && <label className="sim-input">{strings.LibrarySelectFiles}
+        <input type="file" multiple={true} disabled={!upload}
+          title={!upload ? strings.LibraryUploadControlsDisabled : undefined} onChange={event => {
+          const selected: File[] = [];
+          for (let index = 0; index < event.currentTarget.files.length; index++) { selected.push(event.currentTarget.files[index]); }
+          event.currentTarget.value = ''; this.selectFiles(selected);
+        }} />
+      </label>}
+      <p>{strings.LibrarySuppliedFiles}: {this.state.files.length}</p>
+      {this.props.renderButton(strings.LibraryClearFiles, 'Cancel', () => this.setState({ files: [], error: '' }),
+        this.state.busy || !upload || !this.state.files.length)}
+      {!!this.state.files.length && <details><summary>{strings.LibrarySuppliedFiles}</summary>
+        <ul>{this.state.files.map(file => <li key={file.path}>{file.path} ({file.size} bytes)</li>)}</ul>
+      </details>}
+      {!error && !!unused.length && <details><summary>{strings.LibraryUnusedFiles} ({unused.length})</summary>
+        <ul>{unused.map(file => <li key={file.path}>{file.path}</li>)}</ul>
+      </details>}
+      {error && <p className="sim-error" role="alert">{error}</p>}
+      {!!plans.length && <div className="sim-import-scroll"><table><thead><tr>
+        <th>{strings.LibraryOriginalPath}</th><th>{strings.LibraryDestinationPath}</th><th>{strings.LibraryFileAction}</th>
+      </tr></thead><tbody>{plans.map((plan, index) => <tr key={index}>
+        <td>{plan.originalPath}</td><td>{plan.path}</td><td>{plan.mode}{plan.source ? ': ' + plan.source.path : ''}</td>
+      </tr>)}</tbody></table></div>}
+    </details>;
   }
   public render(): JSX.Element {
     const resource = this.props.solution.resources.filter(value => value.id === this.props.dataset.resourceId)[0];
     const fields = dataFields(resource).filter(field => field.type !== 'User');
-    const unused = this.props.source.columns.filter(column => !this.state.mappings.some(mapping => mapping.mode === 'column' && mapping.column === column));
+    const used: string[] = [];
+    this.state.mappings.forEach(mapping => {
+      if (mapping.mode === 'column') { used.push(mapping.column); }
+      if (mapping.mode === 'expression') {
+        try { used.push(...compileExpression(this.props.source.columns, mapping.expression).references); } catch (error) { /* Editor shows syntax errors. */ }
+      }
+    });
+    if (this.isLibrary()) { used.push(this.state.library.pathColumn, this.state.library.modeColumn, this.state.library.sourceColumn); }
+    const unused = this.props.source.columns.filter(column => used.indexOf(column) < 0);
     const preview = this.preview();
     return <ManagerDialog title={strings.DataImportMapping} help={strings.DataImportMappingHelp} className="sim-data-import-dialog" onClose={this.props.onCancel}>
       <div className="sim-dialog-body">
+      <fieldset disabled={this.state.busy} className="sim-dialog-fieldset">
       <p><strong>{this.props.solution.name} / {this.props.dataset.name}</strong> - {this.props.fileName} ({this.props.source.rows.length} {strings.DataRows})</p>
       <p className={this.props.replace ? 'sim-warning' : 'sim-note'}>{this.props.replace ? strings.DataImportReplaceHelp : strings.DataImportMergeHelp}</p>
       {!!(this.state.error || preview.error) && <p className="sim-error" role="alert">{this.state.error || preview.error}</p>}
+      {this.isLibrary() && this.renderLibraryFiles()}
       {fields.some(field => field.type === 'DateTime') && <details><summary>{strings.DataImportDateOptions}</summary>
         <div className="sim-grid">
           <label className="sim-input">{strings.DataImportDateOrder}<select value={this.state.dates.order} onChange={event => {
@@ -83,15 +216,18 @@ export class DataImportDialog extends React.Component<IDataImportDialogProps, ID
               <select value={mapping.mode === 'column' ? 'column:' + mapping.column : mapping.mode} onChange={event => {
                 const value = event.currentTarget.value;
                 this.update(field.id, value.indexOf('column:') === 0 ? { mode: 'column', column: value.slice(7) } :
-                  { mode: value === 'static' ? 'static' : 'ignore', column: '' });
+                  { mode: value === 'static' ? 'static' : value === 'expression' ? 'expression' : 'ignore', column: '' });
               }}>
                 <option value="ignore" aria-selected={mapping.mode === 'ignore'}>{strings.DataImportIgnore}</option>
                 <option value="static" aria-selected={mapping.mode === 'static'}>{strings.DataImportStatic}</option>
+                <option value="expression" aria-selected={mapping.mode === 'expression'}>{strings.DataImportExpression}</option>
                 {this.props.source.columns.map(column => <option key={column} value={'column:' + column}
                   aria-selected={mapping.mode === 'column' && mapping.column === column}>{column}</option>)}
               </select></label>
               {mapping.mode === 'static' && <label className="sim-input">{field.title + ' - ' + strings.DataImportStatic}
                 <input type="text" value={mapping.value} onChange={event => this.update(field.id, { value: event.currentTarget.value })} /></label>}
+              {mapping.mode === 'expression' && <ImportExpressionEditor label={field.title} source={this.props.source}
+                expression={mapping.expression} onChange={expression => this.update(field.id, { expression })} renderButton={this.props.renderButton} />}
             </td></tr>;
         })}
       </tbody></table></div>
@@ -131,9 +267,9 @@ export class DataImportDialog extends React.Component<IDataImportDialogProps, ID
       </tr></thead><tbody>{preview.rows.slice(0, 5).map((row, index) => <tr key={index}>
         {fields.map(field => <td key={field.id}>{Object.prototype.hasOwnProperty.call(row.values, field.id) ? JSON.stringify(row.values[field.id]) : strings.DataImportOmitted}</td>)}
       </tr>)}</tbody></table></div></details>}
-      </div>
+      </fieldset></div>
       <footer className="sim-toolbar">
-        {this.props.renderButton(strings.DataImportCommit, 'Upload', () => this.commit(), !!preview.error)}
+        {this.props.renderButton(strings.DataImportCommit, 'Upload', () => this.commit(), !!preview.error || this.state.busy)}
         {this.props.renderButton(strings.ViewCancel, 'Cancel', this.props.onCancel)}
       </footer>
     </ManagerDialog>;

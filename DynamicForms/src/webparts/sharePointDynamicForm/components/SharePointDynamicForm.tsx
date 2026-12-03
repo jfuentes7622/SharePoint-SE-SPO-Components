@@ -4039,11 +4039,20 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
         var isMultiLookupField = !!(field.config && field.config.allowMultiple === true);
         if (isMultiLookupField) {
           var selectedLookupValues = Array.isArray(value) ? value as string[] : [];
+          var lookupSelectionOrderingEnabled = field.config && field.config.enableSelectionOrdering === true;
           var lookupExclusiveChoiceValue = this.getExclusiveChoiceValue(field);
           var lookupExclusiveLocked = this.isExclusiveChoiceLocked(field, selectedLookupValues);
+          var moveLookupSelection = (index: number, offset: number): void => {
+            var nextValues = selectedLookupValues.slice(0);
+            var movedValue = nextValues.splice(index, 1)[0];
+            nextValues.splice(index + offset, 0, movedValue);
+            this.setFieldValue(field.id, nextValues);
+          };
           return (
             <div style={fieldWrapperStyle}>
               <div style={Object.assign({ marginBottom: '10px' }, labelStyle)}>{field.label}{this.renderDescriptionIcon(description)}</div>
+              <div className={lookupSelectionOrderingEnabled && field.config.selectionOrderingLayout === 'sideBySide' ? styles.lookupSelectionSideBySide : undefined}>
+                <div>
               {lookupOptions.map((option) => {
                 var checked = selectedLookupValues.indexOf(option.key) >= 0;
                 var locked = lookupExclusiveLocked && !checked;
@@ -4062,6 +4071,35 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
                   </label>
                 );
               })}
+                </div>
+              {lookupSelectionOrderingEnabled && (
+                <div className={styles.orderedLookup}>
+                  {selectedLookupValues.length === 0 && <div>{strings.LookupOrderEmpty}</div>}
+                  <ol aria-label={field.label + ' - ' + strings.LookupSelectedItems} aria-live="polite">
+                    {selectedLookupValues.map((selectedId, index) => {
+                      var selectedOption = lookupOptions.find(function(option) { return option.key === selectedId; });
+                      var selectedText = selectedOption ? selectedOption.text : selectedId;
+                      return <li key={selectedId}>
+                        <div>
+                          <span>{selectedText}</span>
+                          <div className={styles.lookupOrderActions}>
+                            <button type="button" disabled={disabled || this.state.isSubmitting || index === 0}
+                              title={strings.LookupMoveUp + ': ' + selectedText} aria-label={strings.LookupMoveUp + ': ' + selectedText}
+                              onClick={() => moveLookupSelection(index, -1)}><i className="ms-Icon ms-Icon--ChevronUp" aria-hidden="true"></i></button>
+                            <button type="button" disabled={disabled || this.state.isSubmitting || index === selectedLookupValues.length - 1}
+                              title={strings.LookupMoveDown + ': ' + selectedText} aria-label={strings.LookupMoveDown + ': ' + selectedText}
+                              onClick={() => moveLookupSelection(index, 1)}><i className="ms-Icon ms-Icon--ChevronDown" aria-hidden="true"></i></button>
+                            <button type="button" disabled={disabled || this.state.isSubmitting}
+                              title={strings.LookupRemove + ': ' + selectedText} aria-label={strings.LookupRemove + ': ' + selectedText}
+                              onClick={() => this.setFieldValue(field.id, this.updateExclusiveMultiChoiceSelection(field, selectedLookupValues, selectedId, false))}><i className="ms-Icon ms-Icon--Cancel" aria-hidden="true"></i></button>
+                          </div>
+                        </div>
+                      </li>;
+                    })}
+                  </ol>
+                </div>
+              )}
+              </div>
               {lookupExclusiveChoiceValue && <div style={{ marginTop: '6px', fontSize: '12px', color: '#605e5c' }}>Exclusive value: {lookupExclusiveChoiceValue}</div>}
               {this.renderFieldHelpAndError(description, errorMessage)}
             </div>
@@ -4285,8 +4323,9 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
           <div style={fieldWrapperStyle}>
             <label style={labelWrapperStyle}>
               <div style={labelBlockStyle}>{field.label}{this.renderDescriptionIcon(description)}</div>
-              {this.props.timeDisplayFormat !== '12hour' && !dateOnly ? (
+              {!dateOnly ? (
                 <DateTime24HourInput
+                  timeDisplayFormat={field.config && field.config.timeDisplayFormat || this.props.timeDisplayFormat || '24hour'}
                   value={value === undefined || value === null ? '' : String(value)}
                   displayFormat={dateTimeDisplayFormat}
                   minuteIncrement={this.props.timeMinuteIncrement || 5}

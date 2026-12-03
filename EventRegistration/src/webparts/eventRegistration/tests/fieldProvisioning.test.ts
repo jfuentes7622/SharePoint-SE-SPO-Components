@@ -58,7 +58,7 @@ describe('Event Registration field provisioning', function(): void {
           return Promise.resolve({ data: JSON.parse(JSON.stringify(lookup)) });
         }
         assert.notInclude(url, 'getByInternalNameOrTitle');
-        assert.include(url, '/fields?$select=InternalName,TypeAsString,Required&$filter=');
+        assert.include(url, '/fields?$select=InternalName,TypeAsString,Required,Indexed,EnforceUniqueValues&$filter=');
         if (failure) {
           return Promise.reject(failure);
         }
@@ -105,7 +105,7 @@ describe('Event Registration field provisioning', function(): void {
         }
         var stored = {
           InternalName: name, TypeAsString: type, Required: xml.indexOf('Required="TRUE"') >= 0,
-          Indexed: indexed, RelationshipDeleteBehavior: relationship
+          Indexed: indexed, EnforceUniqueValues: xml.indexOf('EnforceUniqueValues="TRUE"') >= 0, RelationshipDeleteBehavior: relationship
         };
         if (persistFields) {
           fieldsByList[url.split('/fields/')[0]][name] = stored;
@@ -116,7 +116,7 @@ describe('Event Registration field provisioning', function(): void {
     };
   });
 
-  it('creates every missing field across the six existing lists and reuses them on retry', function(): Promise<void> {
+  it('creates every missing field across the configured lists and reuses them on retry', function(): Promise<void> {
     var expectedCount = listSchemas.reduce(function(count: number, schema): number {
       return count + schema.fields.length;
     }, 0);
@@ -234,7 +234,7 @@ describe('Event Registration field provisioning', function(): void {
   it('reports genuine HTTP 400 errors without treating them as missing columns', function(): Promise<void> {
     failure = { status: 400, message: 'Invalid field collection query' };
     return service.provisionFields(0, result).then(function(): void {
-      assert.lengthOf(result.errors, 6);
+      assert.lengthOf(result.errors, listSchemas.length);
       assert.include(result.errors[0], 'Invalid field collection query');
       assert.lengthOf(posts, 0);
     });
@@ -243,7 +243,7 @@ describe('Event Registration field provisioning', function(): void {
   it('keeps permission failures visible without attempting field creation', function(): Promise<void> {
     failure = { status: 403, message: 'Access denied' };
     return service.provisionFields(0, result).then(function(): void {
-      assert.lengthOf(result.errors, 6);
+      assert.lengthOf(result.errors, listSchemas.length);
       assert.include(result.errors[0], 'Access denied');
       assert.lengthOf(posts, 0);
     });
@@ -252,7 +252,7 @@ describe('Event Registration field provisioning', function(): void {
   it('does not convert a missing list into an attempt to create its fields', function(): Promise<void> {
     failure = { status: 404, message: 'List not found' };
     return service.provisionFields(0, result).then(function(): void {
-      assert.lengthOf(result.errors, 6);
+      assert.lengthOf(result.errors, listSchemas.length);
       assert.include(result.errors[0], 'List not found');
       assert.lengthOf(posts, 0);
     });
@@ -298,7 +298,7 @@ describe('Event Registration field provisioning', function(): void {
   it('detects an unexpected stored internal name instead of counting the field as created', function(): Promise<void> {
     createdName = 'Description';
     return service.provisionFields(0, result).then(function(): void {
-      assert.lengthOf(result.errors, 6);
+      assert.lengthOf(result.errors, listSchemas.length);
       assert.include(result.errors[0], 'required internal name');
       assert.lengthOf(result.createdFields, 0);
     });
@@ -307,19 +307,19 @@ describe('Event Registration field provisioning', function(): void {
   it('verifies persisted fields instead of trusting a successful creation response', function(): Promise<void> {
     persistFields = false;
     return service.provisionFields(0, result).then(function(): void {
-      assert.lengthOf(result.errors, 6);
+      assert.lengthOf(result.errors, listSchemas.length);
       assert.include(result.errors[0], 'required internal name');
       assert.lengthOf(result.createdFields, 0);
     });
   });
 
-  it('checks schema readiness even when all six lists exist', function(): Promise<void> {
+  it('checks schema readiness even when all required lists exist', function(): Promise<void> {
     return service.hasRequiredLists().then(function(exists: boolean): Promise<boolean> {
       assert.isTrue(exists);
       return service.hasRequiredSchema();
     }).then(function(ready: boolean): void {
       assert.isFalse(ready);
-      assert.lengthOf(reads.filter(function(url: string): boolean { return url.indexOf('/fields?') >= 0; }), 6);
+      assert.lengthOf(reads.filter(function(url: string): boolean { return url.indexOf('/fields?') >= 0; }), listSchemas.length);
     });
   });
 
@@ -374,12 +374,24 @@ describe('Event Registration field provisioning', function(): void {
         }
       }, 0);
     });
+
+  });
+
+  it('rejects a training key that does not enforce uniqueness', function(): Promise<void> {
+    return service.provisionFields(0, result).then(function(): Promise<boolean> {
+      var schema = listSchemas.filter(function(candidate): boolean { return candidate.key === 'assignments'; })[0];
+      var path = "web/lists/getByTitle('" + listTitle("Organizer's Events", schema.key).replace(/'/g, "''") + "')";
+      fieldsByList[path].ERAssignmentKey.EnforceUniqueValues = false;
+      return service.hasRequiredSchema();
+    }).then(function(): void { assert.fail('Expected unique-key validation failure'); }, function(error: Error): void {
+      assert.include(error.message, 'unique, indexed');
+    });
   });
 
   it('reports field creation failures instead of claiming provisioning succeeded', function(): Promise<void> {
     service.rest.post = function(): Promise<any> { return Promise.reject(new Error('CreateFieldAsXml failed')); };
     return service.provisionFields(0, result).then(function(): void {
-      assert.lengthOf(result.errors, 6);
+      assert.lengthOf(result.errors, listSchemas.length);
       assert.include(result.errors[0], 'CreateFieldAsXml failed');
       assert.lengthOf(result.createdFields, 0);
     });

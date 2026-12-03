@@ -127,16 +127,18 @@ export class ReporterDocumentPublisher extends React.Component<IReporterDocument
     if (this.props.onChanged) { this.props.onChanged(); }
   }
   public render(): JSX.Element {
+    if (this.props.documentId) { return this.renderSharing(); }
+    return <details><summary>{strings.ReporterDocumentsPublishTitle}</summary>{this.renderSharing()}</details>;
+  }
+  private renderSharing(): JSX.Element {
     const pending = !!(this.state.setup || this.state.access || this.state.publication || this.state.withdrawal);
     const documents = this.state.source ? (this.state.source.documents || []).filter(value =>
       !this.props.documentId || value.id === this.props.documentId) : [];
     return <section aria-label={strings.ReporterDocumentsPublishTitle} aria-busy={this.state.busy}>
-      {!this.props.documentId && <div><h3>{strings.ReporterDocumentsPublishTitle}</h3>
-        <p>{strings.ReporterDocumentsPublishHelp}</p></div>}
+      {!this.props.documentId && <p>{strings.ReporterDocumentsPublishHelp}</p>}
       {!!this.state.error && <div role="alert">
         <p className="sim-error">{this.state.error}</p>
-        <p>{strings.ReporterDocumentsStorageRecovery}</p>
-        {this.props.onOpenSettings && this.button(strings.OpenSettings, 'Settings', this.props.onOpenSettings)}
+        <p>{strings.ReporterDocumentsSharingErrorHelp}</p>
       </div>}
       <p role="status">{this.state.status}</p>
       {this.props.documentId && <div>

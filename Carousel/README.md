@@ -2,6 +2,16 @@
 
 SPFx 1.5.1 image carousel backed by a SharePoint document or picture library.
 
+## Current Version And Deployment
+
+- npm package: `0.0.8`; SharePoint solution/feature: `1.0.0.42`.
+- Package output: `sharepoint/solution/sps-carousel.sppkg`.
+
+Use isolated Node 10.24.1 / npm 6.14.12 and the [SPFx 1.5.1 baseline](../docs/SPFx-Version.md).
+Follow [deployment validation](../docs/Deployment.md) for root checks, fresh package
+inspection, central package copies and authorized SE-farm acceptance. Dated release
+notes below retain historical versions; validation is not deployment.
+
 ## Visual example
 
 ![Portrait library image centered in the carousel with previous and next slide arrows and unused space on both sides](docs/images/carousel-slide.png)
@@ -86,10 +96,11 @@ Appearance mode supports manual styling, strict SharePoint site-theme colors/fon
 ## Build And Package
 
 ```powershell
-npm install
-gulp clean --ship
-gulp bundle --ship
-gulp package-solution --ship
+npm ci
+npx gulp clean
+npx gulp build
+npx gulp bundle --ship
+npx gulp package-solution --ship
 ```
 
 The deployable package is generated under `sharepoint/solution/`.

@@ -10,6 +10,7 @@ export interface ContentTransferPanelProps {
   reload(): Promise<void>;
   download(name: string, bytes: Uint8Array): void;
   progress(report: RunReport): void;
+  destinationSelected?: boolean;
 }
 export interface ContentTransferPanelState {
   stages: MigrationStage[]; selected: string; mappingText: string; review?: MigrationReview;
@@ -26,14 +27,15 @@ export class ContentTransferPanel extends React.Component<ContentTransferPanelPr
   }
   private contextKey(props: ContentTransferPanelProps): string {
     return JSON.stringify([props.store.storageWebUrl, props.store.webUrl, props.stored.definition, props.stored.draftEtag,
-      props.stored.currentRelease, props.stored.bindings, props.stored.targetContext, props.stored.targetEtag, props.disabled]);
+      props.stored.currentRelease, props.stored.bindings, props.stored.targetContext, props.stored.targetEtag]);
   }
   public componentWillReceiveProps(next: ContentTransferPanelProps): void {
     const context = this.contextKey(next);
     if (context !== this.transferContext) {
+      const active = !!this.transfer || !!this.state.review || !!this.state.stages.length;
       this.transferContext = context; this.transfer = undefined;
       this.setState({ stages: [], selected: '', mappingText: '{}', review: undefined, inventory: '', acknowledged: false,
-        confirmation: '', exportReviewed: false, message: strings.ContentContextChanged });
+        confirmation: '', exportReviewed: false, message: active ? strings.ContentContextChanged : '' });
     }
   }
   private assertContext(context: string): void {
@@ -80,15 +82,20 @@ export class ContentTransferPanel extends React.Component<ContentTransferPanelPr
     const confirmation = this.props.stored.definition.name + ' @ ' + this.props.store.webUrl;
     return <section className="sim-data" aria-label={strings.ContentTitle}>
       <h3>{strings.ContentTitle}</h3>
-      <p>{strings.ContentHelp}</p><p className="sim-note">{strings.ContentSecurityHelp}</p>
-      <p>{strings.ContentImportHelp}</p><p>{strings.MigrationLimitsHelp}</p>
-      <p><strong>{strings.MigrationDestination} </strong><code>{this.props.store.webUrl}</code></p>
+      <p>{strings.ContentCopyFromSourceHelp}</p>
+      <details><summary>{strings.ContentTechnicalDetails}</summary><p>{strings.ContentSecurityHelp}</p><p>{strings.MigrationLimitsHelp}</p></details>
+      <p><strong>{strings.MigrationDestination} </strong><code>{this.props.destinationSelected === false ?
+        strings.ContentChooseDestination : this.props.store.webUrl}</code></p>
+      <h4>{strings.ContentCopyFromSource}</h4>
       <div className="sim-toolbar">
         {this.button(strings.ContentCapture, 'Copy', async () => {
           const context = this.transferContext;
           const transfer = await this.props.store.captureDeploymentContent(this.props.stored);
           this.assertContext(context); this.setTransfer(transfer);
         }, !!this.props.stored.runId)}
+      </div>
+      <h4>{strings.ContentImportedPackage}</h4><p>{strings.ContentImportHelp}</p>
+      <div className="sim-toolbar">
         {this.button(strings.ContentRefreshImports, 'Refresh', async () => {
           const context = this.transferContext;
           const stages = await this.props.store.migrationStages(this.props.stored.definition.id, true);
@@ -97,11 +104,14 @@ export class ContentTransferPanel extends React.Component<ContentTransferPanelPr
           this.setState({ stages, selected: stages.length ? stages[0].archiveHash : '', review: undefined, inventory: '',
             acknowledged: false, confirmation: '', message: stages.length ? strings.MigrationSelectHelp : strings.MigrationNoStages });
         })}
+      </div>
+      <h4>{strings.ContentRecoverCopy}</h4><p>{strings.ContentRecoverHelp}</p>
+      <div className="sim-toolbar">
         {this.button(strings.ContentLoadLiveRecovery, 'History', async () => {
           const context = this.transferContext;
           const transfer = await this.props.store.liveDeploymentContentRecovery(this.props.stored);
           this.assertContext(context); await this.recover(transfer);
-        })}
+        }, this.props.destinationSelected === false)}
       </div>
       {!!this.state.stages.length && <div>
         <label className="sim-input">{strings.MigrationArchiveHash}<select value={this.state.selected} disabled={this.props.busy}
@@ -136,13 +146,13 @@ export class ContentTransferPanel extends React.Component<ContentTransferPanelPr
             }
             this.assertContext(context);
             this.setState({ mappingText: JSON.stringify(mappings, undefined, 2), review: undefined, acknowledged: false, confirmation: '' });
-          }, !!this.props.stored.runId)}
+          }, !!this.props.stored.runId || this.props.destinationSelected === false)}
           {this.button(strings.ContentReview, 'CheckMark', async () => {
             const context = this.transferContext;
             const review = await this.props.store.reviewDeploymentContent(this.props.stored, this.transfer, this.mappings());
             this.assertContext(context);
             this.setState({ review, acknowledged: false, confirmation: '', message: strings.ContentReviewed });
-          }, !!this.props.stored.runId)}
+          }, !!this.props.stored.runId || this.props.destinationSelected === false)}
         </div>
         <label><input type="checkbox" checked={this.state.exportReviewed} aria-checked={this.state.exportReviewed}
           disabled={this.props.busy} onChange={event => this.setState({ exportReviewed: event.currentTarget.checked })} />{strings.ContentExportAcknowledgment}</label>
@@ -167,7 +177,7 @@ export class ContentTransferPanel extends React.Component<ContentTransferPanelPr
             this.transfer = undefined;
             this.setState({ review: undefined, acknowledged: false, confirmation: '', inventory: '', message: strings.ContentCompleted });
           } finally { await this.props.reload(); }
-        }, !this.state.acknowledged || this.state.confirmation !== confirmation || !!this.state.review.blockers.length)}</div>
+        }, this.props.destinationSelected === false || !this.state.acknowledged || this.state.confirmation !== confirmation || !!this.state.review.blockers.length)}</div>
       </div>}
       <p role="status">{this.state.message}</p>
     </section>;

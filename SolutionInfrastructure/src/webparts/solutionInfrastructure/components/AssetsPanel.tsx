@@ -34,10 +34,11 @@ export function AssetReviewSummary(props: { plan: AssetDeploymentPlan }): JSX.El
     {!!plan.assets.length && !plan.blockers.length && plan.assets.some(asset => !asset.exists) &&
       <p role="status">{strings.VisualFixAssetsPending}</p>}
     {!!plan.assets.length && <div className="sim-table-scroll"><table><thead><tr><th>{strings.DocumentName}</th>
-      <th>{strings.AssetDestinationUrl}</th><th>{strings.Status}</th></tr></thead>
+      <th>{strings.AssetStoredContent}</th><th>{strings.AssetDestinationUrl}</th><th>{strings.AssetDeploymentStatus}</th></tr></thead>
       <tbody>{plan.assets.map(asset => <tr key={asset.document.id} className={asset.state === 'conflict' ? 'sim-asset-alert' :
         asset.state === 'not verified' || !asset.state && !asset.exists ? 'sim-asset-warning' : ''}>
-        <td>{asset.document.name}</td><td><code>{asset.url}</code></td>
+        <td>{asset.document.name}</td><td>{asset.sourceState === 'saved' ? strings.AssetSavedVerified :
+          asset.sourceState === 'pending' ? strings.AssetPendingVerified : strings.AssetSourceNotVerified}</td><td><code>{asset.url}</code></td>
         <td><strong>{asset.state === 'conflict' ? strings.AssetConflict :
           asset.state === 'verified' || !asset.state && asset.exists ? strings.AssetAlreadyPresent : strings.AssetNotVerified}</strong>
           <p>{asset.reason}</p></td>
