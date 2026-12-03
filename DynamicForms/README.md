@@ -1,5 +1,145 @@
 # SharePoint Dynamic Form
 
+## Current Version And Deployment
+
+- npm package: `1.0.58`; SharePoint solution/feature: `1.0.0.128`.
+- Package output: `sharepoint/solution/sps-dynamic-form.sppkg`.
+
+Use isolated Node 10.24.1 / npm 6.14.12 and the [SPFx 1.5.1 baseline](../docs/SPFx-Version.md).
+Follow [deployment validation](../docs/Deployment.md) for root checks, fresh package
+inspection, central package copies and authorized SE-farm acceptance. Release-specific
+versions below identify when a change was introduced, not the currently installed app.
+
+## Compact Ordered Selections
+
+Solution/feature **1.0.0.128** (npm **1.0.58**) removes the redundant visible
+**Selected Items** heading in both layouts. The ordered list keeps its accessible
+name for screen readers. **Selected Items Layout** remains the designer setting;
+compact actions, optional ordering and saved values are unchanged.
+
+## Selected Items Layout
+
+Solution/feature **1.0.0.127** (npm **1.0.57**) adds **Selected Items Layout**
+to multi-value lookup settings when **Enable Selection Ordering** is on:
+**Below Choices (Stacked)** (the default, including existing designs), or
+**Right Of Choices (Side By Side)**. The latter places selected values beside
+the available checkboxes and wraps below when the field is too narrow.
+The per-field setting is retained when ordering is switched off and back on.
+It affects presentation only; selected ID order, compact actions and save behavior
+are unchanged. Run `node --test tests/lookupOrdering.test.js` from the repository
+root. On the target farm, save/reopen each layout and verify normal/narrow fields,
+reordering, removal, disabled states and native list order after save/reload.
+
+## Compact Lookup Ordering Actions
+
+Solution/feature **1.0.0.126** (npm **1.0.56**) condenses **Selected Items**
+to content-width rows with 28px icon buttons beside each value: up/down chevrons
+to reorder and an X icon to remove. Tooltips and accessible names retain
+**Move Up**, **Move Down**, and **Remove** plus the item name. Long labels wrap
+inside narrow containers rather than pushing the actions to the far edge.
+Icons use the existing SharePoint Fabric font; no icon initialization or new
+dependency is added. Selection ordering is still optional and off by default;
+storage, exclusive selections and read-only protections are unchanged.
+
+Run `node --test tests/lookupOrdering.test.js`. Verify rendered icons, compact
+spacing, keyboard/tooltips and long-label wrapping on the target SharePoint page.
+
+## Multi-Value Lookup Discovery Fix
+
+Solution/feature **1.0.0.125** (npm **1.0.55**) recognizes SharePoint's
+`LookupMulti` field type as a lookup instead of falling back to Text. The type
+also establishes multi-selection when a metadata response omits
+`AllowMultipleValues`. Adding the field now exposes the normal lookup controls
+and optional **Enable Selection Ordering** setting.
+
+Existing saved designs are not rewritten. If a lookup was already added as Text,
+note its custom settings, remove that control from the form design, and add it
+again from the SharePoint fields palette. Reapply its custom settings, enable
+selection ordering if wanted, then save the design and page. Do not delete the
+SharePoint column or its data. Run `node --test tests/lookupOrdering.test.js`;
+the discovery regression covers normal and verbose metadata responses through
+adding, configuring, rendering and producing the ordered lookup save payload.
+
+## Optional Lookup Selection Ordering
+
+Solution/feature **1.0.0.124** (npm **1.0.54**) adds **Enable Selection Ordering**
+to Form Designer's multi-value lookup field settings. It defaults to **off**,
+including existing configurations. When enabled, check values as before, then use
+**Move Up**, **Move Down**, or **Remove** in **Selected Items**. New selections
+append to the end. The selected list follows the saved ID order, not the available
+choices' order. Unavailable lookup IDs remain visible and are not silently dropped.
+Read-only/view/linked/conditionally disabled fields cannot be reordered.
+Existing exclusive-value rules and validation still apply.
+
+The existing lookup column stores the ordered IDs through the normal item save;
+no companion column or list schema change is introduced. This is selection ordering,
+not sorting available choices or grid rows. Other applications may change that order.
+SharePoint Online native-form saves and REST readback retained order in a live test;
+this is not a guarantee of SE behavior or a live test of this control's REST writes.
+
+Run `node --test tests/lookupOrdering.test.js` from the repository root.
+After deploying the new package, manually verify on SE: enable the setting and save
+the page, select values in a non-default order, move them in both directions, save
+the item, fully reload and reopen it, and compare the native list column. Repeat for
+new/edit, required, exclusive, disabled/read-only, missing choices, and the default
+off state. Local tests and package validation do not certify farm acceptance.
+
+## Form and Field Clock Settings
+
+Solution/feature **1.0.0.123** (npm **1.0.53**) uses the form's
+**Time Display Format**, defaulting to **24-Hour**. Time-bearing fields can
+choose **Inherit Form**, **24-Hour**, or **12-Hour** in the designer.
+Both formats use deterministic selectors; 12-hour entry includes AM/PM.
+Date-only fields, stored values, timezone conversion and minute increments
+are unchanged. Existing off-increment minutes remain selectable.
+
+Run `node --test tests/uiImprovements.test.js` from the repository root with
+Node 22+ and component dependencies. On an authorized test farm, verify
+inheritance, field overrides, midnight/noon, saving and reloading values.
+This release includes the embedded-grid and deferred-source fixes below.
+
+## Embedded Grid Discovery
+
+Solution/feature **1.0.0.122** (npm **1.0.52**) recognizes the stable
+`data-spse-instance-id` published by Grid Control when locating a grid embedded
+as a form field. Previously, a grid present on the same page could incorrectly
+show **was not found on this page** when legacy SharePoint wrapper IDs were absent.
+Legacy IDs, per-field ownership, bounded discovery and restoration of the grid
+to its original position remain supported. Parent/child column mappings are
+unchanged. The deferred-source initialization fix below is included.
+
+Run `node tests/listControlHost.test.js` from the repository root. The checks
+cover published-ID-only hosts, multiple independent grids, ownership, runtime
+filter/default forwarding, delayed mounting and cleanup. After authorized
+test-farm deployment, verify the existing same-page grid embeds without
+reselection, its mapped parent value filters child rows and defaults new rows,
+and page edit/refresh and Tab navigation preserve the correct grid instance.
+Local validation does not certify deployment or authenticated page acceptance.
+
+## Deferred Dynamic Sources
+
+Solution/feature **1.0.0.121** (npm **1.0.51**) keeps form initialization
+functional when a saved List Control, Grid Control or Calendar connection
+registers later than the form. Source subscriptions wait for the exact saved
+source and retry through SPFx's available-sources event. Missing or removed
+sources retain their references; another available control is never selected
+automatically. Dynamic diagnostics identify the waiting source.
+
+This addresses an initialization exception that can leave a visible form outside
+SPFx's completed first-render lifecycle, blocking its settings pane and page
+configuration persistence. Existing designer saves and record operations are
+unchanged. SPFx remains **1.5.1**; IDs and deployment scope are preserved.
+
+Run `node --test tests/formTabActivation.test.js` from the repository root with
+Node 22+. The regressions exercise the installed SPFx provider, manager,
+DynamicProperty and dynamic-data serializer, plus existing Tab activation checks.
+After authorized test-farm deployment, verify the form pencil opens directly,
+change a designer label, save the page, refresh and confirm that label and its
+source binding persist. Test source-before-form and form-before-source layouts,
+multiple independent sources, selection changes, source removal/rebinding,
+and both standalone and tab-hosted forms. Local tests/packages are not evidence
+of App Catalog deployment or authenticated page-save acceptance.
+
 ## Generated Values
 
 Solution/feature **1.0.0.120** (npm **1.0.50**) adds **Generated Value** to
@@ -43,7 +183,7 @@ and unchanged forms without Generated Value.
 
 ## Default form names
 
-Current release: npm `1.0.50`, solution/feature `1.0.0.120`.
+Current release: npm `1.0.58`, solution/feature `1.0.0.128`.
 **Web part name** (previously **Form name for linking**) defaults to
 `DynamicForm1`, `DynamicForm2`, etc. per page. It is the first editable setting,
 in **Web part** directly below the version banner.
@@ -298,7 +438,8 @@ For a document library, add the synthetic **Document** field from the designer p
 
 ## Migration Status
 
-This repository is targeted to the SPFx line supported by SharePoint Server Subscription Edition.
+This repository retains the maintainer's tested SPFx 1.5.1 deployment baseline
+for SharePoint Server Subscription Edition; this is not a new Microsoft support guarantee.
 
 Current status:
 - Dependency and build baselines are aligned to SPFx 1.5.1 (on-prem profile).
@@ -310,20 +451,20 @@ Current status:
 
 | Requirement | Version |
 |-------------|---------|
-| Node.js | 10.24.x |
-| npm | 6.x |
+| Node.js | 10.24.1 (isolated legacy builds) |
+| npm | 6.14.12 |
 | SharePoint Server | SharePoint Server Subscription Edition |
 | SPFx target | 1.5.1 (on-prem) |
 
 ### Installation
 
-```bash
-# Clone the repository
-git clone <repository-url>
-cd SharePointDForm
+From the repository root, using the legacy build toolchain:
 
-# Install dependencies
-npm install
+```powershell
+Set-Location DynamicForms
+
+# Restore only when dependencies are missing or manifests have changed
+npm ci
 
 # Start development server
 npm start
@@ -331,8 +472,12 @@ npm start
 
 ### Build for Production
 
-```bash
-npm run build
+```powershell
+npm run test:unit
+npx gulp clean
+npx gulp build
+npx gulp bundle --ship
+npx gulp package-solution --ship
 ```
 
 The solution package (`.sppkg`) will be generated in `sharepoint/solution/`.

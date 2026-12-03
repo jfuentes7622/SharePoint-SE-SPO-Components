@@ -40,6 +40,7 @@ export interface SharePointDynamicFormContainerProps {
   context: SPFxContext;
   onSaveSchema: (schema: FormSchema) => void;
   labelPosition?: 'top' | 'left';
+  timeDisplayFormat?: '24hour' | '12hour';
   isPageEditMode: boolean;
   showFieldDescription?: boolean;
   containerWidth?: number;
@@ -3439,7 +3440,7 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
     );
   }
 
-  private formatReportDateTime(value: any, displayFormat?: string, customFormat?: string, customFormatCase?: string): string {
+  private formatReportDateTime(value: any, displayFormat?: string, customFormat?: string, customFormatCase?: string, timeDisplayFormat?: string): string {
     var rawValue = value === undefined || value === null ? '' : String(value).trim();
     if (!rawValue) {
       return '-';
@@ -3483,7 +3484,9 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
       if (timeParts.length >= 2) {
         var timeValue = new Date(2000, 0, 1, parseInt(timeParts[0], 10), parseInt(timeParts[1], 10), timeParts.length > 2 ? parseInt(timeParts[2], 10) : 0);
         if (!isNaN(timeValue.getTime())) {
-          return timeValue.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+          return timeValue.toLocaleTimeString([], {
+            hour: '2-digit', minute: '2-digit', hour12: (timeDisplayFormat || this.props.timeDisplayFormat) === '12hour'
+          });
         }
       }
       return rawValue;
@@ -3501,7 +3504,10 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
     }
 
     var dateTimeValue = new Date(rawValue);
-    return isNaN(dateTimeValue.getTime()) ? rawValue : dateTimeValue.toLocaleString();
+    return isNaN(dateTimeValue.getTime()) ? rawValue : dateTimeValue.toLocaleString([], {
+      year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit',
+      hour12: (timeDisplayFormat || this.props.timeDisplayFormat) === '12hour'
+    });
   }
 
   private formatReportSelection(value: any, options: ISelectOption[], fallbackDisplayValues?: string[]): string {
@@ -4302,7 +4308,7 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
           <div style={fieldWrapperStyle}>
             <label style={labelWrapperStyle}>
               <div style={labelBlockStyle}>{field.label}{this.renderDescriptionIcon(description)}</div>
-              <div style={reportValueStyle}>{this.formatReportDateTime(value, field.config && field.config.displayFormat, field.config && field.config.customDateFormat, field.config && field.config.customDateFormatCase)}</div>
+              <div style={reportValueStyle}>{this.formatReportDateTime(value, field.config && field.config.displayFormat, field.config && field.config.customDateFormat, field.config && field.config.customDateFormatCase, field.config && field.config.timeDisplayFormat)}</div>
             </label>
             {this.renderFieldHelpAndError(description, errorMessage, labelPosition)}
           </div>
@@ -4373,6 +4379,7 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
               context={this.props.context}
               listName={this.state.schema.listName || this.props.listName}
               enableDiagnostics={this.props.enableDynamicDiagnostics !== false}
+              timeDisplayFormat={this.props.timeDisplayFormat || '24hour'}
               onChange={this.handleDesignerChange}
             />
           )}

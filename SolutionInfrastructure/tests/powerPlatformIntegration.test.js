@@ -404,15 +404,17 @@ module.exports = function ({ test, assert, load, solution, managerHarness, uiStr
   });
   test('Power Platform tab and global registration render localized SharePoint scope and explicit external execution boundaries', () => {
     const Panel = load('components/PowerPlatformPanel').PowerPlatformPanel;
-    const panel = new Panel({ store: { powerPlatformReady: false }, stored: { definition: solution() }, disabled: false, targets: [],
+    const panel = new Panel({ store: { powerPlatformReady: false, makerStorage: () => ({ configurationsTitle: 'MakerConfigurations', metadataTitle: 'MakerMetadata' }) }, stored: { definition: solution() }, disabled: false, targets: [],
       renderButton: (label, icon, onClick, disabled) => require('react').createElement('button', { type: 'button', onClick, disabled }, label) });
     const html = htmlOf(panel.render());
     assert(html.includes(uiStrings.PPScopeHelp)); assert(html.includes(uiStrings.PPStorageRequired));
     assert(html.includes(uiStrings.PPOperatorHelp));
+    assert(html.includes(uiStrings.MakerStorageTitle));
+    assert(!new RegExp('<button[^>]*disabled[^>]*>' + uiStrings.MakerReviewAccess).test(html));
   });
   test('pending native capture or operator receipt cannot silently discard simultaneous pairing edits', () => {
     const Panel = load('components/PowerPlatformPanel').PowerPlatformPanel;
-    const panel = new Panel({ store: { powerPlatformReady: true }, stored: { definition: solution() }, disabled: false, targets: [],
+    const panel = new Panel({ store: { powerPlatformReady: true, makerStorage: () => ({ configurationsTitle: 'MakerConfigurations', metadataTitle: 'MakerMetadata' }) }, stored: { definition: solution() }, disabled: false, targets: [],
       renderButton: (label, icon, onClick, disabled) => require('react').createElement('button', { type: 'button', onClick, disabled }, label) });
     panel.state.configuration = targets.emptyPowerPlatformConfiguration(panel.props.stored.definition.id);
     panel.state.dirty = true;

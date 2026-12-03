@@ -95,10 +95,10 @@ module.exports = function ({ test, assert, load, solution, managerHarness, htmlO
     assert.strictEqual(component.state.historyReport, value);
     assert.strictEqual(component.state.historyReportExportReviewed, false);
     assert.strictEqual(component.state.reportExportFormat, 'html');
-    const modal = find(component.renderRuns(), node => node.type === Modal);
+    const modal = find(component.renderRunReportDialog(), node => node.type === Modal);
     assert(modal); assert.strictEqual(modal.props.title, uiStrings.RunViewReport);
     assert(!htmlOf(component.renderRuns()).includes('Access denied'));
-    const download = () => find(component.renderRuns(), node => node.type === 'button' && node.props.title === uiStrings.DownloadReport);
+    const download = () => find(component.renderRunReportDialog(), node => node.type === 'button' && node.props.title === uiStrings.DownloadReport);
     assert.strictEqual(download().props.disabled, true);
     const checkbox = find(modal, node => node.type === 'input' && node.props.type === 'checkbox');
     const reportMarkup = htmlOf(React.createElement('div', undefined, modal.props.children));
@@ -106,7 +106,7 @@ module.exports = function ({ test, assert, load, solution, managerHarness, htmlO
     assert(!reportMarkup.includes(uiStrings.ExportReview));
     checkbox.props.onChange({ currentTarget: { checked: true }, target: { checked: true } });
     assert.strictEqual(download().props.disabled, false);
-    const selector = find(component.renderRuns(), node => node.type === 'select' && node.props['aria-label'] === uiStrings.RunReportFormat);
+    const selector = find(component.renderRunReportDialog(), node => node.type === 'select' && node.props['aria-label'] === uiStrings.RunReportFormat);
     assert.strictEqual(selector.props.value, 'html');
     selector.props.onChange({ currentTarget: { value: 'json' } });
     assert.strictEqual(component.state.reportExportFormat, 'json');
@@ -215,7 +215,7 @@ module.exports = function ({ test, assert, load, solution, managerHarness, htmlO
     const unload = { preventDefault: () => { prevented = true; }, returnValue: undefined };
     component.unload(unload);
     assert.strictEqual(prevented, true); assert(unload.returnValue);
-    find(component.renderRuns(), node => node.type === Modal).props.onClose();
+    find(component.renderRunReportDialog(), node => node.type === Modal).props.onClose();
     assert.strictEqual(background().props.disabled, false);
     assert.strictEqual(background().props['aria-hidden'], undefined);
     assert.strictEqual(states[states.length - 1].dirty, false);

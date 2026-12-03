@@ -8,9 +8,11 @@ import { OperationsPackage, validateOperations } from './operationsModel';
 import { IssueAttachmentContent, attachmentEntry, verifyAttachment, maxPackageAttachmentFiles } from './issueEvidence';
 import { MigrationManifest, MigrationFile, MigrationFileContent, maxMigrationFiles, validateMigration } from './migrationModel';
 import { PowerPlatformContent, verifyPowerPlatformContent, maxPowerPlatformArtifacts, inspectPowerPlatformPackage } from './powerPlatform';
+import { PortableSettings, validatePortableSettings, importPortableSettings, exportPortableSettings, maxPortableSettingsBytes } from './portableSettings';
 
 export interface DocumentContent { document: SolutionDocument; bytes: Uint8Array; }
 export interface SolutionPackage {
+  portableSettings?: PortableSettings;
   powerPlatformContents?: PowerPlatformContent[];
   solution: SolutionDefinition; contents: DocumentContent[]; operations?: OperationsPackage; issueAttachments?: IssueAttachmentContent[];
   migration?: MigrationManifest; migrationFiles?: MigrationFileContent[];
@@ -35,6 +37,7 @@ export function verifyDocumentContent(document: SolutionDocument, bytes: Uint8Ar
 
 export function verifyPackage(value: SolutionPackage): void {
   validateSolution(value.solution);
+  if (value.portableSettings !== undefined) { validatePortableSettings(value.portableSettings, value.solution.id); }
   const platform = value.powerPlatformContents || [];
   const artifacts = value.solution.powerPlatform || [];
   if (!Array.isArray(platform) || platform.length !== artifacts.length) { throw new Error('Power Platform package contents do not match the definition.'); }
@@ -83,7 +86,7 @@ function inspectArchive(bytes: Uint8Array): string[] {
   const directorySize = view.getUint32(end + 12, true);
   const directoryStart = view.getUint32(end + 16, true);
   if (view.getUint16(end + 4, true) || view.getUint16(end + 6, true) ||
-      view.getUint16(end + 8, true) !== count || !count || count > maxDocuments + maxPackageAttachmentFiles + maxMigrationFiles + maxPowerPlatformArtifacts + 3 || directoryStart + directorySize !== end) {
+      view.getUint16(end + 8, true) !== count || !count || count > maxDocuments + maxPackageAttachmentFiles + maxMigrationFiles + maxPowerPlatformArtifacts + 4 || directoryStart + directorySize !== end) {
     throw new Error('Split, ZIP64 or oversized ZIP directories are not supported.');
   }
   const names: string[] = [];
@@ -102,10 +105,10 @@ function inspectArchive(bytes: Uint8Array): string[] {
         local !== localEnd || local + 30 + nameLength > directoryStart) { throw new Error('Use an unmodified STORE-format solution package; encryption, compression and overlapping entries are not supported.'); }
     let name = '';
     for (let char = 0; char < nameLength; char++) { name += String.fromCharCode(bytes[position + 46 + char]); }
-    if (!/^(solution\.json|operations\.json|migration\.json|migration-files\/[a-f0-9]{32}\.bin|deployment-files\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}\/[1-9][0-9]{0,9}\/[A-Za-z0-9_%!'().~*-]+(?:\/[A-Za-z0-9_%!'().~*-]+)*|power-platform\/pp-[a-f0-9]{32}-pp-[a-f0-9]{32}\.zip|documents\/[a-f0-9]{32}-[a-f0-9]{32}\.(docx|xlsx|pptx|pdf|txt|png|jpg|jpeg|gif|webp|svg|ico|html|htm|css|json|xml)|issue-attachments\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/[a-f0-9]{32}-[a-f0-9]{64}\.(docx|xlsx|pptx|pdf|txt|png|jpg|jpeg))$/.test(name) || /(?:^|\/)\.\.?(?:\/|$)/.test(name) || names.indexOf(name) >= 0) {
+    if (!/^(solution\.json|operations\.json|migration\.json|portable-settings\.json|migration-files\/[a-f0-9]{32}\.bin|deployment-files\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}\/[1-9][0-9]{0,9}\/[A-Za-z0-9_%!'().~*-]+(?:\/[A-Za-z0-9_%!'().~*-]+)*|power-platform\/pp-[a-f0-9]{32}-pp-[a-f0-9]{32}\.zip|documents\/[a-f0-9]{32}-[a-f0-9]{32}\.(docx|xlsx|pptx|pdf|txt|png|jpg|jpeg|gif|webp|svg|ico|html|htm|css|json|xml)|issue-attachments\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/[a-f0-9]{32}-[a-f0-9]{64}\.(docx|xlsx|pptx|pdf|txt|png|jpg|jpeg))$/.test(name) || /(?:^|\/)\.\.?(?:\/|$)/.test(name) || names.indexOf(name) >= 0) {
       throw new Error('Unexpected, duplicate or unsafe ZIP path.');
     }
-    if (size > (name === 'solution.json' || name === 'migration.json' ? 5000000 : name === 'operations.json' ? 2000000 : maxDocumentBytes)) { throw new Error('ZIP entry exceeds its size limit.'); }
+    if (size > (name === 'portable-settings.json' ? maxPortableSettingsBytes : name === 'solution.json' || name === 'migration.json' ? 5000000 : name === 'operations.json' ? 2000000 : maxDocumentBytes)) { throw new Error('ZIP entry exceeds its size limit.'); }
     total += size;
     if (total > maxDocumentTotalBytes + 7000000) { throw new Error('ZIP contents exceed the package limit.'); }
     if (view.getUint32(local, true) !== 0x04034b50 || view.getUint16(local + 6, true) !== flags ||
@@ -129,6 +132,7 @@ export async function exportPackage(value: SolutionPackage): Promise<Uint8Array>
   for (const content of value.powerPlatformContents || []) { await verifyPowerPlatformInventory(content); }
   const zip = new JSZip();
   zip.file('solution.json', JSON.stringify(value.solution, undefined, 2), { createFolders: false });
+  if (value.portableSettings) { zip.file('portable-settings.json', exportPortableSettings(value.portableSettings), { createFolders: false }); }
   if (value.operations) { zip.file('operations.json', JSON.stringify(value.operations), { createFolders: false }); }
   if (value.migration) { zip.file('migration.json', JSON.stringify(value.migration), { createFolders: false }); }
   (value.migrationFiles || []).forEach(content => zip.file(migrationFileEntry(value.migration,
@@ -159,6 +163,8 @@ export async function importPackage(bytes: Uint8Array): Promise<SolutionPackage>
   const names = inspectArchive(bytes);
   const zip = await JSZip.loadAsync(bytes, { checkCRC32: true, createFolders: false });
   const solution = parseSolution(await zip.file('solution.json').async('string'));
+  const portableSettings = names.indexOf('portable-settings.json') >= 0 ?
+    importPortableSettings(await zip.file('portable-settings.json').async('string'), solution.id) : undefined;
   const documents = solution.documents || [];
   const powerPlatformContents: PowerPlatformContent[] = [];
   for (const artifact of solution.powerPlatform || []) {
@@ -192,7 +198,7 @@ export async function importPackage(bytes: Uint8Array): Promise<SolutionPackage>
       }
     }
   }
-  if (names.length !== documents.length + powerPlatformContents.length + issueAttachments.length + migrationFiles.length + 1 + (operations ? 1 : 0) + (migration ? 1 : 0)) {
+  if (names.length !== documents.length + powerPlatformContents.length + issueAttachments.length + migrationFiles.length + 1 + (operations ? 1 : 0) + (migration ? 1 : 0) + (portableSettings ? 1 : 0)) {
     throw new Error('ZIP file count does not match the document/evidence/migration manifest.');
   }
   const contents: DocumentContent[] = [];
@@ -203,7 +209,7 @@ export async function importPackage(bytes: Uint8Array): Promise<SolutionPackage>
     verifyDocumentContent(document, data);
     contents.push({ document, bytes: data });
   }
-  const result: SolutionPackage = { solution, contents, ...(operations ? { operations } : {}), ...(issueAttachments.length ? { issueAttachments } : {}),
+  const result: SolutionPackage = { solution, contents, ...(portableSettings ? { portableSettings } : {}), ...(operations ? { operations } : {}), ...(issueAttachments.length ? { issueAttachments } : {}),
     ...(migration ? { migration, migrationFiles } : {}), ...(powerPlatformContents.length ? { powerPlatformContents } : {}) };
   verifyPackage(result);
   return result;

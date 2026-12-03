@@ -60,3 +60,34 @@ test('Generated Value field insertion supports caret/selection and schema round 
   assert.deepEqual(engine.rulesFromFields(JSON.parse(JSON.stringify([{ fieldName: 'Title', generatedValue: { formula: '[FirstName]' } }]))),
     [{ fieldName: 'Title', formula: '[FirstName]', maxLength: undefined, required: false }]);
 });
+test('Source expressions preserve arbitrary exact names, prototype keys and quoted bracket names', () => {
+  const names = ['Part [Code]', ' Name ', 'a"b\\c', 'line\nbreak', '__proto__', 'Code', 'code'];
+  const values = JSON.parse(JSON.stringify(Object.fromEntries(names.map((name, index) => [name, String(index)]))));
+  for (const [index, name] of names.entries()) {
+    const expression = engine.insertField('', name, 0, 0, true);
+    assert.equal(engine.evaluateExpression(engine.compileExpression(names, expression), values), String(index));
+  }
+  assert.equal(engine.evaluateExpression(engine.compileExpression(['Display Name'], '[Display Name]'), { 'Display Name': 'Ana' }), 'Ana');
+  assert.throws(() => engine.compileExpression(['Code'], '[code]'), /Unknown source/);
+  assert.throws(() => engine.compileExpression([], '[constructor]'), /Unknown source/);
+});
+test('Source expressions define blanks, scalars and unavailable or composite values without implicit object coercion', () => {
+  const p = engine.compileExpression(['Value'], 'COALESCE(TRIM([Value]), "fallback")');
+  for (const value of ['', ' ', null]) { assert.equal(engine.evaluateExpression(p, { Value: value }), 'fallback'); }
+  assert.equal(engine.evaluateExpression(p, { Value: 0 }), '0');
+  assert.equal(engine.evaluateExpression(p, { Value: false }), 'false');
+  for (const value of [{}, [], Infinity, NaN, undefined]) { assert.throws(() => engine.evaluateExpression(p, { Value: value }), /Source/); }
+  assert.throws(() => engine.evaluateExpression(p, {}), /not loaded/);
+  assert.throws(() => engine.evaluateExpression(p, Object.create({ Value: 'inherited' })), /not loaded/);
+});
+test('REPLACE is literal, replaces all matches and bounds growth while COALESCE preserves selected text', () => {
+  assert.equal(engine.evaluateExpression(engine.compileExpression([], 'REPLACE("a.a.", ".", "$&")'), {}), 'a$&a$&');
+  assert.equal(engine.evaluateExpression(engine.compileExpression([], 'COALESCE(" ", " Keep ", "Other")'), {}), ' Keep ');
+  assert.throws(() => engine.evaluateExpression(engine.compileExpression([], 'REPLACE("a", "", "x")'), {}), /nonempty/);
+  const p = engine.compileExpression(['Value', 'Replacement'], 'REPLACE([Value], "a", [Replacement])');
+  assert.throws(() => engine.evaluateExpression(p, { Value: 'a'.repeat(500), Replacement: 'b'.repeat(500) }), /too long/);
+  for (const expression of ['REPLACE("a","b")', 'COALESCE("a")', 'window.alert("x")', 'eval("x")', '[Value].constructor']) {
+    assert.throws(() => engine.compileExpression(['Value'], expression), /Generated Value/);
+  }
+  assert.equal(engine.evaluate(plan('REPLACE(COALESCE([FirstName], "Unknown"), "Jose", "José")'), person).Title, 'José');
+});

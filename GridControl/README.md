@@ -2,6 +2,70 @@
 
 SPFx 1.5.1 editable SharePoint grid for SharePoint Server Subscription Edition.
 
+## Current Version And Deployment
+
+- npm package: `1.0.138`; SharePoint solution/feature: `1.0.0.138`.
+- Package output: `sharepoint/solution/sps-grid-control.sppkg`.
+
+Use isolated Node 10.24.1 / npm 6.14.12 and the [SPFx 1.5.1 baseline](../docs/SPFx-Version.md).
+Follow [deployment validation](../docs/Deployment.md) for root checks, fresh package
+inspection, central package copies and authorized SE-farm acceptance. Release-specific
+versions below identify when a change was introduced, not the currently installed app.
+
+## Compact Ordered Selections
+
+Solution/feature **1.0.0.138** (npm **1.0.138**) removes the visible
+**Selected Items** heading from both layouts while retaining the ordered list's
+accessible name. The **Selected Items Layout** designer setting, compact actions,
+default-off ordering and saved values are unchanged.
+
+## Selected Items Layout
+
+Solution/feature **1.0.0.137** (npm **1.0.137**) adds **Selected Items Layout**
+to multi-value lookup column settings while **Enable Selection Ordering** is on.
+Choose **Below Choices (Stacked)** (the default for new and existing designs) or
+**Right Of Choices (Side By Side)**. Side-by-side wraps below in narrow cells.
+The per-column choice survives switching ordering off and back on; it changes
+only presentation, not compact actions, ID order, payloads or save protections.
+Run `node --test tests/lookupOrdering.test.js` from the repository root.
+Manual farm acceptance should save/reopen both settings, exercise normal/narrow
+row and document-metadata editors, and confirm saved/native lookup order.
+
+## Compact Lookup Ordering Actions
+
+Solution/feature **1.0.0.136** (npm **1.0.136**) condenses ordered lookup
+selections into content-width rows with 28px up/down chevrons and an X remove
+icon beside each value. These small field actions stay icon-only regardless of
+the toolbar's Button Display setting; other command buttons are unchanged.
+Tooltips and accessible names retain the action and item name. Long labels
+wrap within narrow cells. The existing command helpers and SharePoint Fabric
+icons are reused, without icon initialization or new dependencies.
+Optional/default-off behavior, item payload order and edit/save protections
+are unchanged. Run `node --test tests/lookupOrdering.test.js` and verify actual
+icons, keyboard access, spacing and narrow-column wrapping on the target farm.
+
+## Optional Lookup Selection Ordering
+
+Solution/feature **1.0.0.135** (npm **1.0.135**) adds **Enable Selection Ordering**
+to Grid Designer's multi-value lookup column settings. It defaults to **off**,
+including existing designs. When enabled, check values as before, then use
+**Move Up**, **Move Down**, or **Remove** in **Selected Items** while editing
+a row or document's metadata. New selections append; saved selections display
+in ID-array order. Unavailable selected IDs remain visible and are not dropped.
+Single-value lookups and people fields are unchanged. Read-only/disabled columns
+retain their normal non-editable presentation, and reordering is disabled during save.
+
+The existing lookup column and normal REST item save carry the ordered IDs; no
+companion column or list schema change is added. This does not sort lookup choices
+or grid rows. Other applications may change the saved order.
+
+Run `node --test tests/lookupOrdering.test.js` from the repository root.
+Manual SE acceptance remains required: enable and persist the setting, reorder new
+and existing rows, save, fully reload/reopen, and compare the native list column.
+Also check document metadata, required values, unavailable choices, read-only
+columns, and default-off designs. The Online native-form/REST-readback investigation
+does not certify this control's live REST writes or SE farm behavior.
+
 ## Immediate Default-Filter Preview
 
 Solution/feature **1.0.0.134** (npm **1.0.134**) reloads records when default
@@ -205,7 +269,7 @@ It is not SharePoint SE deployment verification.
 
 ## Matching document folders
 
-Current release: npm `1.0.132`, solution/feature `1.0.0.132`.
+Current release: npm `1.0.138`, solution/feature `1.0.0.138`.
 
 **Web part name** defaults to `GridControl1`, `GridControl2`, etc. on the page.
 It is the first editable setting, in **Web part** directly below the version banner.
@@ -568,9 +632,11 @@ When embedded in Dynamic Forms, GridControl accepts a transient parent filter an
 ## Commands
 
 ```powershell
-npm install
-gulp bundle --ship
-gulp package-solution --ship
+npm ci
+npx gulp clean
+npx gulp build
+npx gulp bundle --ship
+npx gulp package-solution --ship
 ```
 
 The deployable package is generated under `sharepoint/solution/`.

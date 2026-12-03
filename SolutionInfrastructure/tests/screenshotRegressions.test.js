@@ -143,12 +143,13 @@ module.exports = function ({ test, assert, load, e, store, solution, savedDefini
     const h = dataAdapterHarness(), review = await h.s.reviewData(h.stored);
     const component = managerHarness(h.stored.definition, { environmentReady: true, environment: 'Dev' });
     component.state.stored = h.stored; component.state.dataReview = review;
-    const before = htmlOf(component.renderData());
+    component.state.dataReviewOpen = true; component.state.dataReviewContext = component.dataContextKey();
+    const before = htmlOf(require('react').createElement('div', undefined, component.renderDataReviewDialog().props.children));
     assert(!before.includes(uiStrings.DataConfirmName));
     assert(before.includes(uiStrings.DataConfirmReviewed));
     assert(buttonByLabel(component.renderData(), uiStrings.DataDeploy).props.disabled);
     await assert.rejects(() => h.s.deployData(h.stored, review, false, false, () => {}), /explicit confirmation/);
-    controlByLabel(component.renderData(), uiStrings.DataConfirmReviewed, 'input').props.onChange({ currentTarget: { checked: true } });
+    controlByLabel(component.renderDataReviewDialog(), uiStrings.DataConfirmReviewed, 'input').props.onChange({ currentTarget: { checked: true } });
     assert(!buttonByLabel(component.renderData(), uiStrings.DataDeploy).props.disabled);
     assert(htmlOf(component.renderData()).includes('sim-deploy-guidance'));
     const report = await h.s.deployData(h.stored, review, false, true, () => {});
@@ -161,7 +162,8 @@ module.exports = function ({ test, assert, load, e, store, solution, savedDefini
     assert(requiresName(review));
     const component = managerHarness(h.stored.definition, { environmentReady: true, environment: 'Dev' });
     component.state.stored = h.stored; component.state.dataReview = review; component.state.dataAcknowledged = true;
-    assert(htmlOf(component.renderData()).includes(uiStrings.DataOverwriteWarning));
+    component.state.dataReviewOpen = true; component.state.dataReviewContext = component.dataContextKey();
+    assert(htmlOf(require('react').createElement('div', undefined, component.renderDataReviewDialog().props.children)).includes(uiStrings.DataOverwriteWarning));
     assert(buttonByLabel(component.renderData(), uiStrings.DataDeploy).props.disabled);
     await assert.rejects(() => h.s.deployData(h.stored, review, false, true, () => {}), /exact solution name/);
     assert.strictEqual(h.writes.length, 0);

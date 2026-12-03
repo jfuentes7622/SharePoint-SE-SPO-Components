@@ -2,6 +2,16 @@
 
 SPFx 1.5.1 SharePoint events calendar powered by the free, MIT-licensed FullCalendar library.
 
+## Current Version And Deployment
+
+- npm package: `1.1.11`; SharePoint solution/feature: `1.1.0.45`.
+- Package output: `sharepoint/solution/sps-calendar.sppkg`.
+
+Use isolated Node 10.24.1 / npm 6.14.12 and the [SPFx 1.5.1 baseline](../docs/SPFx-Version.md).
+Follow [deployment validation](../docs/Deployment.md) for root checks, fresh package
+inspection, central package copies and authorized SE-farm acceptance. Dated release
+notes below retain historical versions; validation is not deployment.
+
 ## Visual example
 
 ![Calendar month view with recurring Monday events, date navigation, and Month, Week, Day and List view buttons](docs/images/calendar-month.png)
@@ -17,6 +27,24 @@ can also supply non-recurring items.
 
 This is a SharePoint Online demo screenshot, not evidence of deployment to
 SharePoint SE. The image is stored locally so readers need no tenant access.
+
+## Registration Dialog and Clock Settings
+
+Solution/feature **1.1.0.45** (npm **1.1.11**) selects the registration
+destination from the current site's pages instead of requiring a typed URL.
+Existing saved destinations remain selectable. Register opens the destination
+in a dialog, retaining event/session/return parameters. **Open Full Page** is
+always available, including when the destination's framing policy blocks the
+embedded page. Escape or Close returns focus to the registration button.
+
+**Time Display Format** defaults to **24-Hour** and also supports **12-Hour**.
+It applies to calendar labels, event times and details without changing stored
+dates or recurrence rules.
+
+Run `node --test tests/uiImprovements.test.js` at the repository root with Node
+22+ and the affected components' dependencies. After authorized deployment,
+check existing saved pages, dialog/full-page registration, framing policy and
+both clock formats on the target farm. Local checks are not deployment evidence.
 
 ## EventRegistration integration update
 
@@ -198,9 +226,11 @@ Supported style values are `backgroundColor`, `borderColor`, `textColor` (or `co
 ## Build And Package
 
 ```powershell
-npm install
-gulp bundle --ship
-gulp package-solution --ship
+npm ci
+npx gulp clean
+npx gulp build
+npx gulp bundle --ship
+npx gulp package-solution --ship
 ```
 
 The deployable package is generated under `sharepoint/solution/`.

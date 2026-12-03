@@ -145,6 +145,7 @@ function mapSPFieldType(type: string): SPFieldType {
     case 'MultiChoice':
       return SPFieldType.MultiChoice;
     case 'Lookup':
+    case 'LookupMulti':
       return SPFieldType.Lookup;
     case 'User':
       return SPFieldType.User;
@@ -432,7 +433,7 @@ export class FormDesigner extends React.Component<FormDesignerProps, FormDesigne
             choices: parseChoices(field.Choices),
             lookupList: field.LookupList || undefined,
             lookupField: field.LookupField || undefined,
-            allowMultipleValues: field.AllowMultipleValues || false,
+            allowMultipleValues: field.AllowMultipleValues === true || field.TypeAsString === 'LookupMulti',
             maxLength: field.MaxLength || undefined,
             textField: field.TextField || undefined,
             termSetId: field.TermSetId || undefined,
@@ -2253,6 +2254,20 @@ export class FormDesigner extends React.Component<FormDesignerProps, FormDesigne
               </select>
               {(!field.config || field.config.displayFormat !== 'dateOnly') && (
                 <div>
+                  <label className={styles.designerFormLabel}>Time Display Format</label>
+                  <select className={styles.designerInput} value={field.config && field.config.timeDisplayFormat || ''}
+                    onChange={(ev) => {
+                      var format = ev.currentTarget.value;
+                      this.updateSelectedField(function(nextField) {
+                        nextField.config = nextField.config || {};
+                        nextField.config.timeDisplayFormat = format === '12hour' ? '12hour' : format === '24hour' ? '24hour' : undefined;
+                        return nextField;
+                      });
+                    }}>
+                    <option value="">Inherit Form</option>
+                    <option value="24hour">24-Hour</option>
+                    <option value="12hour">12-Hour</option>
+                  </select>
                   <label className={styles.designerFormLabel}>{strings.PropertyPanelTimeZone}</label>
                   <select
                     className={styles.designerInput}
@@ -2271,8 +2286,9 @@ export class FormDesigner extends React.Component<FormDesignerProps, FormDesigne
                 </div>
               )}
               <label className={styles.designerFormLabel}>{strings.PropertyPanelDefaultDateTime}</label>
-              {this.props.timeDisplayFormat !== '12hour' && (!field.config || field.config.displayFormat !== 'dateOnly') ? (
+              {(!field.config || field.config.displayFormat !== 'dateOnly') ? (
                 <DateTime24HourInput
+                  timeDisplayFormat={field.config && field.config.timeDisplayFormat || this.props.timeDisplayFormat || '24hour'}
                   value={scalarDefault}
                   displayFormat={field.config && field.config.displayFormat === 'timeOnly' ? 'timeOnly' : 'dateTime'}
                   minuteIncrement={this.props.timeMinuteIncrement}
@@ -2285,7 +2301,7 @@ export class FormDesigner extends React.Component<FormDesignerProps, FormDesigne
               ) : (
                 <input
                   className={styles.designerInput}
-                  type={field.config && field.config.displayFormat === 'dateOnly' ? 'date' : field.config && field.config.displayFormat === 'timeOnly' ? 'time' : 'datetime-local'}
+                  type="date"
                   value={scalarDefault}
                   title={strings.PropertyPanelDefaultDateTime}
                   lang={this.props.timeDisplayFormat === '12hour' ? 'en-US' : 'en-GB'}
@@ -2422,6 +2438,37 @@ export class FormDesigner extends React.Component<FormDesignerProps, FormDesigne
               )}
               {field.config && field.config.allowMultiple && (
                 <div>
+                  <label className={styles.designerCheckboxRow}>
+                    <input type="checkbox" checked={field.config.enableSelectionOrdering === true}
+                      onChange={(ev) => {
+                        var enabled = ev.currentTarget.checked;
+                        this.updateSelectedField(function(nextField) {
+                          nextField.config = nextField.config || {};
+                          nextField.config.enableSelectionOrdering = enabled;
+                          return nextField;
+                        });
+                      }} /> {strings.LookupOrderEnable}
+                  </label>
+                  <div className={styles.designerPanelHint}>{strings.LookupOrderHelp}</div>
+                  {field.config.enableSelectionOrdering === true && (
+                    <div>
+                      <label className={styles.designerFormLabel}>{strings.LookupOrderLayout}</label>
+                      <select className={styles.designerInput}
+                        value={field.config.selectionOrderingLayout === 'sideBySide' ? 'sideBySide' : 'stacked'}
+                        title={strings.LookupOrderLayout}
+                        onChange={(ev) => {
+                          var layout: 'stacked' | 'sideBySide' = ev.currentTarget.value === 'sideBySide' ? 'sideBySide' : 'stacked';
+                          this.updateSelectedField(function(nextField) {
+                            nextField.config = nextField.config || {};
+                            nextField.config.selectionOrderingLayout = layout;
+                            return nextField;
+                          });
+                        }}>
+                        <option value="stacked">{strings.LookupOrderLayoutStacked}</option>
+                        <option value="sideBySide">{strings.LookupOrderLayoutSideBySide}</option>
+                      </select>
+                    </div>
+                  )}
                   <label className={styles.designerFormLabel}>{strings.PropertyPanelExclusiveChoiceValue}</label>
                   <input
                     className={styles.designerInput}

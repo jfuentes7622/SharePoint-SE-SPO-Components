@@ -1,9 +1,11 @@
 import {
   SolutionDefinition, DataSetDefinition, DataRow, DataValue, DeploymentEnvironment, FieldDefinition,
-  dataFields, dataKey, newId, clone, validateDataSets, validateResource
+  dataFields, dataKey, newId, clone, validateDataSets, validateResource, DataRowFile
 } from './engine';
+import { compileExpression, evaluateExpression } from '../../../../scripts/generated-values';
 
 export interface DataOperation {
+  file?: { path: string; sha256: string; etag: string };
   datasetId: string; rowId: string; key: string; label: string; listId: string; itemId: number; etag: string;
   action: 'Create' | 'Update' | 'Skip'; values: { [fieldId: string]: DataValue };
   before: { [fieldId: string]: DataValue };
@@ -24,8 +26,9 @@ export function dataDeploymentRequiresName(plan: DataDeploymentPlan): boolean {
   }));
 }
 export interface DataCandidate { id: number; title: string; key: string; }
-export interface DataImportSource { columns: string[]; rows: { [name: string]: DataValue }[]; csv: boolean; }
-export interface DataColumnMapping { fieldId: string; mode: 'column' | 'ignore' | 'static'; column: string; value: string; }
+export interface DataImportFile { path: string; size: number; bytes?: Uint8Array; read?: () => Promise<Uint8Array>; }
+export interface DataImportSource { columns: string[]; rows: { [name: string]: DataValue }[]; csv: boolean; files?: DataImportFile[]; }
+export interface DataColumnMapping { fieldId: string; mode: 'column' | 'ignore' | 'static' | 'expression'; column: string; value: string; expression?: string; }
 export interface DataImportDateOptions { order: 'auto' | 'mdy' | 'dmy'; timezone: 'local' | 'utc'; }
 export interface DataChoiceIssue { fieldId: string; value: string; rows: number[]; }
 export interface DataChoiceResolution { fieldId: string; value: string; mode: 'map' | 'add' | 'ignore'; target: string; }
@@ -208,8 +211,8 @@ function mappedImportFields(source: DataImportSource, mappings: DataColumnMappin
     throw new Error('Every supported destination column needs exactly one mapping.');
   }
   mappings.forEach(mapping => {
-    if (['column', 'ignore', 'static'].indexOf(mapping.mode) < 0 || mapping.mode === 'column' && source.columns.indexOf(mapping.column) < 0) {
-      throw new Error('Choose a valid source column, Ignore or Static Value.');
+    if (['column', 'ignore', 'static', 'expression'].indexOf(mapping.mode) < 0 || mapping.mode === 'column' && source.columns.indexOf(mapping.column) < 0) {
+      throw new Error('Choose a valid source column, Ignore, Static Value or Expression.');
     }
     if (mapping.fieldId === dataset.keyFieldId && mapping.mode === 'ignore') { throw new Error('The dataset matching-key column cannot be ignored.'); }
   });
@@ -221,6 +224,10 @@ function mappedImportValue(source: DataImportSource, mapping: DataColumnMapping,
   dates: DataImportDateOptions = { order: 'auto', timezone: 'local' }): DataValue {
   if (mapping.mode === 'ignore' || mapping.mode === 'column' &&
     (!Object.prototype.hasOwnProperty.call(object, mapping.column) || source.csv && object[mapping.column] === '')) { return undefined; }
+  if (mapping.mode === 'expression') {
+    const result = evaluateExpression(compileExpression(source.columns, mapping.expression), object);
+    return importValue(result, field, dataset, solution, true, dates);
+  }
   return importValue(mapping.mode === 'static' ? mapping.value : object[mapping.column], field, dataset, solution,
     source.csv || mapping.mode === 'static', dates);
 }
@@ -231,7 +238,10 @@ export function dataImportChoiceIssues(source: DataImportSource, mappings: DataC
   mappedImportFields(source, mappings, solution, dataset).filter(field => field.type === 'Choice' || field.type === 'MultiChoice').forEach(field => {
     const mapping = mappings.filter(value => value.fieldId === field.id)[0];
     source.rows.forEach((object, index) => {
-      const value = mappedImportValue(source, mapping, field, object, solution, dataset);
+      let value: DataValue;
+      try { value = mappedImportValue(source, mapping, field, object, solution, dataset); } catch (error) {
+        throw new Error('Imported row ' + (index + 1) + ', column "' + field.title + '" (' + field.internalName + '): ' + error.message);
+      }
       const choices = field.type === 'Choice' ? typeof value === 'string' && value !== '' ? [value] : [] :
         Array.isArray(value) ? value.filter(choice => typeof choice === 'string') : [];
       choices.filter(choice => field.choices.indexOf(choice) < 0).forEach(choice => {
@@ -286,7 +296,7 @@ export function mappedDataRows(source: DataImportSource, mappings: DataColumnMap
 
 export function reviewMappedDataImport(source: DataImportSource, mappings: DataColumnMapping[], solution: SolutionDefinition,
   dataset: DataSetDefinition, replace: boolean, dates: DataImportDateOptions = { order: 'auto', timezone: 'local' },
-  resolutions: DataChoiceResolution[] = []): DataImportReview {
+  resolutions: DataChoiceResolution[] = [], rowFiles?: DataRowFile[]): DataImportReview {
   const issues = dataImportChoiceIssues(source, mappings, solution, dataset);
   if (!Array.isArray(resolutions)) { throw new Error('Choice resolutions must be a reviewed list.'); }
   resolutions.forEach((resolution, index) => {
@@ -320,6 +330,10 @@ export function reviewMappedDataImport(source: DataImportSource, mappings: DataC
   const target = (next.dataSets || []).filter(candidate => candidate.id === dataset.id)[0];
   if (!target) { throw new Error('The imported dataset must be part of this solution.'); }
   const rows = buildMappedDataRows(source, mappings, next, target, dates, resolutions);
+  if (rowFiles) {
+    if (rowFiles.length !== rows.length) { throw new Error('Every imported library row requires exactly one file mapping.'); }
+    rows.forEach((row, index) => row.file = clone(rowFiles[index]));
+  }
   target.rows = replace ? rows : mergeDataRows(target.rows, rows, target.keyFieldId);
   validateDataSets(next);
   return { solution: next, rows, additions };
@@ -366,7 +380,10 @@ export function mergeDataRows(existing: DataRow[], incoming: DataRow[], keyField
     if (keys.indexOf(key) >= 0) { throw new Error('Imported rows contain duplicate matching keys.'); }
     keys.push(key);
     const previous = result.filter(candidate => dataKey(candidate.values[keyFieldId]) === key)[0];
-    if (previous) { previous.values = { ...previous.values, ...row.values }; } else { result.push(clone(row)); }
+    if (previous) {
+      previous.values = { ...previous.values, ...row.values };
+      if (row.file) { previous.file = clone(row.file); }
+    } else { result.push(clone(row)); }
   });
   return result;
 }
@@ -377,6 +394,13 @@ export function dataFileRows(solution: SolutionDefinition, dataset: DataSetDefin
     const result: { [name: string]: DataValue } = {};
     Object.keys(row.values).forEach(id => Object.defineProperty(result, fields.filter(field => field.id === id)[0].internalName,
       { value: row.values[id], enumerable: true }));
+    if (row.file) {
+      if (['FilePath', 'FileMode', 'SourceFile'].some(name => Object.prototype.hasOwnProperty.call(result, name))) {
+        throw new Error('Library export column names conflict with FilePath, FileMode or SourceFile. Export the complete solution package instead.');
+      }
+      result.FilePath = row.file.path; result.FileMode = row.file.mode === 'metadata' ? 'Metadata' : 'Upload';
+      if (row.file.mode === 'create') { result.SourceFile = row.file.path; }
+    }
     return result;
   }), undefined, 2);
 }

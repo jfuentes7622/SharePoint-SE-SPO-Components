@@ -4,20 +4,15 @@ SPFx 1.5.1 web part for rendering custom HTML and JavaScript on a SharePoint pag
 
 HTML code can be entered directly in the property pane or loaded from a local `.html`, `.htm`, `.txt`, or `.js` file. Selecting a file replaces the current HTML Code value.
 
-### Building the code
+## Current Version And Deployment
 
-```bash
-git clone the repo
-npm i
-npm i -g gulp
-gulp
-```
+- npm package: `0.0.4`; SharePoint solution/feature: `1.0.1.14`.
+- Package output: `sharepoint/solution/sps-script-editor-web-part.sppkg`.
 
-This package produces the following:
-
-* lib/* - intermediate-stage commonjs build artifacts
-* dist/* - the bundled script, along with other resources
-* deploy/* - all resources which should be uploaded to a CDN.
+Use isolated Node 10.24.1 / npm 6.14.12 and the [SPFx 1.5.1 baseline](../docs/SPFx-Version.md).
+Follow [deployment validation](../docs/Deployment.md) for root checks, fresh package
+inspection, central package copies and authorized SE-farm acceptance. Intermediate
+`lib/` and `dist/` output alone is not a deployable production package.
 
 ## Usage
 
@@ -46,10 +41,11 @@ The control deliberately executes unsanitized code and therefore has `requiresCu
 ## Build and package
 
 ```powershell
-npm install
-gulp clean
-gulp bundle --ship
-gulp package-solution --ship
+npm ci
+npx gulp clean
+npx gulp build
+npx gulp bundle --ship
+npx gulp package-solution --ship
 ```
 
 The deployable package is generated under `sharepoint/solution/`.

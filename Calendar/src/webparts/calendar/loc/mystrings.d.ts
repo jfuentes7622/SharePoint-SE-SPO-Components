@@ -130,6 +130,13 @@ declare interface ICalendarWebPartStrings {
   RegistrationGroupName: string;
   EnableRegistrationLabel: string;
   RegistrationPageUrlLabel: string;
+  RegistrationPagePlaceholder: string;
+  RegistrationDialogTitle: string;
+  TimeDisplayFormatLabel: string;
+  TimeDisplayFormat24: string;
+  TimeDisplayFormat12: string;
+  RegistrationOpenFullPage: string;
+  RegistrationFrameHelp: string;
   RegistrationPageUrlPlaceholder: string;
   RegistrationSessionIdParamLabel: string;
   RegistrationEventIdParamLabel: string;

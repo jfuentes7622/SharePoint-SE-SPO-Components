@@ -178,6 +178,11 @@ module.exports = function ({ test, assert, load, solution }) {
   });
   test('generated worker ZIP has resolvable connector resources, scoped action dependencies and durable no-replay guards', async () => {
     const JSZip = require('jszip'), zip = await JSZip.loadAsync(await templates.exportWorkerFlow(options()));
+    assert(!zip.file('solution.xml') && !zip.file('customizations.xml') && !zip.file('[Content_Types].xml'),
+      'Never disguise the legacy definition as a native Dataverse solution');
+    const notice = await zip.file('IMPORT-README.txt').async('string');
+    assert(notice.includes('LEGACY NON-SOLUTION FLOW') && notice.includes('Do not change tenant policy'));
+    assert(notice.includes('native connection-reference components'));
     const manifest = JSON.parse(await zip.file('manifest.json').async('string'));
     const resource = Object.keys(manifest.resources).find(key => manifest.resources[key].type === 'Microsoft.Flow/flows');
     const definition = JSON.parse(await zip.file('Microsoft.Flow/flows/' + resource + '/definition.json').async('string')).properties;
@@ -219,6 +224,8 @@ module.exports = function ({ test, assert, load, solution }) {
     const reusable = require('../scripts/export-power-platform-worker'), JSZip = require('jszip');
     const bytes = await reusable.createReusableWorkerPackage(templates, load('powerPlatformTargets'));
     const zip = await JSZip.loadAsync(bytes), manifest = JSON.parse(await zip.file('manifest.json').async('string'));
+    assert((await zip.file('IMPORT-README.txt').async('string')).includes('NOT a native Dataverse solution'));
+    assert(manifest.details.description.includes('Legacy non-solution flow package'));
     const flowId = Object.keys(manifest.resources).find(id => manifest.resources[id].type === 'Microsoft.Flow/flows');
     const flow = JSON.parse(await zip.file('Microsoft.Flow/flows/' + flowId + '/definition.json').async('string')).properties;
     const actions = flow.definition.actions;
@@ -262,6 +269,22 @@ module.exports = function ({ test, assert, load, solution }) {
       });
     }
     checkActions(actions);
+  });
+  test('solution-only export fails before creating files instead of manufacturing a native ZIP', () => {
+    const fs = require('fs'), path = require('path'), child = require('child_process');
+    const script = path.join(__dirname, '..', 'scripts', 'export-power-platform-worker.js');
+    const directory = path.join(__dirname, '..', 'worker-solution-must-not-be-created');
+    assert.strictEqual(fs.existsSync(directory), false, 'The regression output path must not already exist');
+    const execution = child.spawnSync(process.execPath, [script, directory, '--format', 'solution'], { encoding: 'utf8' });
+    assert.strictEqual(execution.status, 1, execution.stderr);
+    assert(execution.stderr.includes('authenticated Dataverse-authored worker'));
+    assert(execution.stderr.includes('genuine solution export is required'));
+    assert(!execution.stdout.includes('Worker ZIP:') && !execution.stdout.includes('SHA256:'));
+    assert.strictEqual(fs.existsSync(directory), false);
+    const reusable = require('../scripts/export-power-platform-worker');
+    for (const args of [['--format'], ['--format', 'other'], ['--format', 'legacy', '--format', 'solution'], ['--solution']]) {
+      assert.throws(() => reusable.parseExportArguments(args), /Usage:/);
+    }
   });
   test('reusable worker configuration fails closed for placeholders, unsafe endpoints and traversal paths', () => {
     const reusable = require('../scripts/export-power-platform-worker');

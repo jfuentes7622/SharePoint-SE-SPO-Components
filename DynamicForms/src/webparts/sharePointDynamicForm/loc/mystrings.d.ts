@@ -1,4 +1,14 @@
 declare interface ISharePointDynamicFormWebPartStrings {
+  LookupOrderEnable: string;
+  LookupOrderHelp: string;
+  LookupOrderLayout: string;
+  LookupOrderLayoutStacked: string;
+  LookupOrderLayoutSideBySide: string;
+  LookupSelectedItems: string;
+  LookupOrderEmpty: string;
+  LookupMoveUp: string;
+  LookupMoveDown: string;
+  LookupRemove: string;
   GeneratedValueTitle: string;
   GeneratedValueEnable: string;
   GeneratedValueFormula: string;

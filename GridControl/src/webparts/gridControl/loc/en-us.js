@@ -1,5 +1,15 @@
 define([], function() {
   return {
+    "LookupOrderEnable": "Enable Selection Ordering",
+    "LookupOrderHelp": "Show selected lookup values in their saved order and use Move Up or Move Down to change that order. Off by default. This changes selection order, not how lookup choices are sorted.",
+    "LookupOrderLayout": "Selected Items Layout",
+    "LookupOrderLayoutStacked": "Below Choices (Stacked)",
+    "LookupOrderLayoutSideBySide": "Right Of Choices (Side By Side)",
+    "LookupSelectedItems": "Selected Items",
+    "LookupOrderEmpty": "Select lookup values to arrange them here.",
+    "LookupMoveUp": "Move Up",
+    "LookupMoveDown": "Move Down",
+    "LookupRemove": "Remove",
     "RuntimeRequired": "Required",
     "RuntimeDocumentDrop": "Drop files here to add documents",
     "RuntimeDocumentDropHelp": "Files are reviewed separately before upload. This does not attach files to a selected row or replace existing documents. You can also use Add document.",

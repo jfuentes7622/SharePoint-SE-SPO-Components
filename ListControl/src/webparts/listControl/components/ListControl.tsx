@@ -2783,6 +2783,17 @@ export class ListControl extends React.Component<IListControlProps, IListControl
     this.props.onSelectionChange(itemId, 'view');
   }
 
+  private navigateToTarget(): void {
+    try {
+      if (!this.props.onNavigateToTarget) { throw new Error(strings.RuntimeNavigationFailed); }
+      this.props.onNavigateToTarget();
+      this.setState({ navigationError: '' });
+    } catch (error) {
+      console.error('[ListControl] Unable to navigate to the configured target.', error);
+      this.setState({ navigationError: error && error.message ? error.message : strings.RuntimeNavigationFailed });
+    }
+  }
+
   private renderNavigationCell(isSelected: boolean): JSX.Element {
     return (
       <td className="lc-navigation-cell">
@@ -2793,14 +2804,7 @@ export class ListControl extends React.Component<IListControlProps, IListControl
           onClick={(event) => {
             event.stopPropagation();
             if (!isSelected) { return; }
-            try {
-              if (!this.props.onNavigateToTarget) { throw new Error(strings.RuntimeNavigationFailed); }
-              this.props.onNavigateToTarget();
-              this.setState({ navigationError: '' });
-            } catch (error) {
-              console.error('[ListControl] Unable to navigate to details.', error);
-              this.setState({ navigationError: error && error.message ? error.message : strings.RuntimeNavigationFailed });
-            }
+            this.navigateToTarget();
           }}>{this.renderCommandContent('Forward', strings.RuntimeGoToDetails)}</button>
         {isSelected && !!this.state.navigationError && <div className="lc-navigation-error" role="alert">{this.state.navigationError}</div>}
       </td>
@@ -4515,13 +4519,16 @@ export class ListControl extends React.Component<IListControlProps, IListControl
               title={strings.RuntimeNew}
               aria-label={strings.RuntimeNew}
               onClick={() => {
-                this.setState({ selectedItemId: 0, selectedMode: 'new' });
+                this.setState({ selectedItemId: 0, selectedMode: 'new', navigationError: '' });
                 this.props.onSelectionChange(0, 'new');
+                if (this.props.navigationTargetInstanceId) { this.navigateToTarget(); }
               }}
             >
               {this.renderCommandContent('Add', strings.RuntimeNew)}
             </button>
           )}
+          {this.state.selectedMode === 'new' && !!this.state.navigationError &&
+            <div className="lc-navigation-error" role="alert">{this.state.navigationError}</div>}
           {this.props.showEdit && !this.state.embeddedByReportForms && (
             <button
               type="button"
@@ -4530,8 +4537,9 @@ export class ListControl extends React.Component<IListControlProps, IListControl
               title={strings.RuntimeEdit}
               aria-label={strings.RuntimeEdit}
               onClick={() => {
-                this.setState({ selectedMode: 'edit' });
+                this.setState({ selectedMode: 'edit', navigationError: '' });
                 this.props.onSelectionChange(this.state.selectedItemId, 'edit');
+                if (this.props.navigationTargetInstanceId) { this.navigateToTarget(); }
               }}
             >
               {this.renderCommandContent('Edit', strings.RuntimeEdit)}
@@ -4545,8 +4553,9 @@ export class ListControl extends React.Component<IListControlProps, IListControl
               title={strings.RuntimeView}
               aria-label={strings.RuntimeView}
               onClick={() => {
-                this.setState({ selectedMode: 'view' });
+                this.setState({ selectedMode: 'view', navigationError: '' });
                 this.props.onSelectionChange(this.state.selectedItemId, 'view');
+                if (this.props.navigationTargetInstanceId) { this.navigateToTarget(); }
               }}
             >
               {this.renderCommandContent('View', strings.RuntimeView)}

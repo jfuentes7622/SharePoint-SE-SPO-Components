@@ -9,6 +9,432 @@ used by the web part. PowerShell supports developer package validation and the
 separately authenticated, operator-run Power Platform companion described below;
 the browser never runs it.
 
+## Administration And Content Workspaces (.97)
+
+New instances and missing button preferences default to **Icon And Name**.
+Explicit saved Text Only or Icon Only preferences remain unchanged.
+
+Portable-settings export inclusion checkboxes and import/export buttons occupy
+separate wrapping toolbar rows, with consistent spacing between controls.
+
+- **Global Settings > Managed Columns** shows a compact summary. **Add Managed
+  Column** and **Edit Details** open dialogs. **Add Site Columns** opens a
+  searchable reference-site browser; supported native underscore names are
+  preserved. **Loading Site Columns** shows a progress spinner until both the
+  site collection root and column results are ready, including automatic URL
+  queries and refreshes. The reference URL remains editable while loading.
+  Failures show an explicit error with **Refresh Site Columns** available to
+  retry; Cancel/X dismiss the browser and ignore late read results.
+  **Delete Unsaved Entry** removes only an unpersisted entry;
+  **Retire Entry** preserves saved ownership history, native fields and data.
+- **Create Site Column** is a separate, explicitly confirmed immediate native
+  write at the verified site collection root. It requires Manager editing
+  authorization and native Manage Lists / Manage Web permissions. Canceling
+  the subsequent managed draft does not delete the created native column.
+  Each browser/editor/confirmation screen opens at the top. **Back** returns
+  from creation to the browser with its search/selections intact, or from
+  confirmation to the entered creation details; it never creates a column.
+  Infrastructure Compare also includes explicit missing-site-column creation
+  operations before attachment; reviewed Apply rechecks scope, permissions,
+  identities and schema. Conflicts block rather than silently replacing fields.
+- **Content Transfer > Copy Selected Content** owns live site-to-site copying
+  and offline content archives. **Advanced Migration** owns strict broader
+  current-state capture/restore. Lists and Libraries retains per-resource
+  inclusion/metadata settings and an **Open Content Transfer** shortcut.
+  Files/Documents manages supporting documents; Data manages packaged rows.
+- Content transfer requires an explicit registered **Select Destination** choice.
+  Nothing is preselected, including the default authoring target. Destinations
+  with the source's native web identity or equivalent URL cannot receive a copy.
+  Selecting a destination does not change global/solution defaults. Capture and
+  export read the acquired source; review/copy uses the selected destination.
+- **Data > Import From Existing List** browses a same-origin site and generic
+  list, pages through records and stages selected rows into the existing import
+  mapping dialog. It is read-only at the source, supports at most 1,000 selected
+  rows / 2 MB JSON, and lists unsupported fields explicitly. Single lookups use
+  their configured display values, never native IDs. People, audit fields,
+  attachments and library file contents are excluded.
+- Data shows its published release identity and warns when the saved draft
+  version differs. **Save Draft** retains edits; **Publish Snapshot** requires
+  a clean saved draft and pins it. **Review Published Data** reads that immutable
+  snapshot, not newer draft edits.
+- Completed Infrastructure, Data and Pages reports open in the shared **Run
+  Report** dialog. Compact **View Report** actions remain in the matching
+  workflow and Run History. Download requires the visible sensitive-content
+  acknowledgment. Closing the dialog preserves the recorded run and locks;
+  it does not cancel, retry or replay native work.
+- Operation errors retain their originating solution, destination and workflow.
+  They do not appear on unrelated tabs; global storage/access failures remain
+  visible. Returning to the original context retains the recorded failure.
+- File/asset status distinguishes saved solution bytes from destination
+  deployment. Source URLs are provenance; links inside text documents are not
+  automatically packaged dependencies. **Check Definition** is read-only.
+  File editing still requires saved clean state, ready storage, no competing
+  editor and no retained native run; the UI explains these restrictions.
+  The reported live disablement trigger remains unconfirmed; local regressions
+  verify successful and failed checks do not dirty or lock a clean draft.
+- **Optional Participant Document Sharing** is collapsed and separate from
+  saving files, deploying assets and granting Manager access. Sharing failures
+  remain local to that optional workflow and do not imply lost saved bytes.
+
+### Portable Themes And Managed Columns
+
+Global Settings can export/import a standalone validated settings JSON.
+Solution ZIP export optionally includes `portable-settings.json`; ordinary
+exports remain unchanged. Draft export uses saved theme settings; current or
+historical snapshot export uses that exact snapshot's pinned appearance.
+
+Import stages settings for explicit conflict review. Keep/import choices are
+required; importing a solution ZIP alone never applies global settings.
+Verified ETags, monotonic revisions and readbacks guard each saved record.
+Only selected themes, managed columns and solution theme settings are portable:
+environment bindings, credentials, permissions and native provisioning are not.
+Importing a managed definition does not create its native site column.
+
+Local tests, rendered mock checks and fresh packages do not establish deployment
+to an on-premises App Catalog. Native creation/attachment, permissions,
+concurrency, content copying and metadata preservation still require authorized
+SE test-farm acceptance.
+
+## Themes and Power Platform Sections
+
+**Global Settings > Themes** owns the versioned visual catalog shared by all
+solutions using this Manager registry. The first baseline supplies colors,
+fonts, font sizes, control height, spacing and border radius. Global saves do
+not change existing apps. Select an active baseline, edit the supported tokens,
+review the preview and acknowledge before **Save Theme**. Settings use exact
+ETags and verified readback; conflicts require reload, not last-writer-wins.
+
+**Power Platform > Theme Manager** pins a copy of the active global revision for
+the selected solution. Its JSON overrides contain visual tokens only, not
+control behavior, data sources, columns or permission settings. **Reimport Global
+Theme and Keep Overrides** stages a fresh global baseline while retaining local
+visual differences. **Reimport Global Theme and Reset Overrides** explicitly
+clears them. Both require a subsequent reviewed save. Changing the global active
+theme alone does not affect a previously imported solution theme.
+
+**Export Theme** downloads a standalone version-1 JSON definition. From the
+solution editor it exports the resolved tokens, including saved overrides.
+**Import Theme** in Global Settings validates a file before offering **Import as
+New Theme** (new identity) or **Replace Matching Theme** (existing matching
+identity only); neither persists until the catalog is explicitly saved.
+Files are limited to 16,000 bytes in the UI. Unsupported tokens, versions,
+fonts, executable color values and out-of-range numbers fail explicitly.
+Arbitrary custom palettes still require contrast and app-accessibility review.
+
+When a solution theme has been explicitly saved, **Publish Snapshot** pins its
+resolved tokens and fingerprint in a separate immutable, release-bound private
+snapshot before advancing Current Release. Older snapshots without a configured
+theme remain readable. Capturing that private snapshot is **not** runtime
+publication and does not grant app readers private Manager access.
+
+Power Platform is divided into **Configurations**, **Theme Manager**,
+**Environments and Pairings**, **Connected Operations**, **Packages and
+Deployment**, and **Results**. Subtabs preserve mounted content, unsaved edits
+and ongoing work. Arrow keys, Home and End move focus; Enter or Space activates.
+The separate **Generator** roadmap still owns setting generated-app
+`SolutionId` and app-wide theme variables. This Review work does not generate
+an app or automatically bind existing native/PCF controls to a theme.
+
+## Shared Maker Storage (.96; Review)
+
+This infrastructure is shared across solutions, not configured inside one
+loaded solution. Open **Maker Storage** in web part properties or **Global
+Settings > Maker Storage**; both use the same private registry record.
+
+1. Initialize/connect private Manager storage first. No solution needs to be
+   loaded to configure shared Maker infrastructure.
+2. Enter the same-origin **Maker Storage Web**, then **Review Storage Location**.
+   Review the three readable-name lists:
+   `<Prefix>MakerConfigurations`, `<Prefix>MakerMetadata`, `<Prefix>MakerThemes`.
+3. **Review Storage Setup**, inspect exact native permissions/schema, acknowledge
+   and **Apply Reviewed Setup**. Existing incompatible/unowned lists are not
+   adopted; repair preserves existing partition permissions and native records.
+4. **Register Verified Storage Location** persists the native site/web identities
+   only after setup verifies successfully. Another web part using this Manager
+   registry reads the same location. Changing an existing registration to another
+   native web is blocked rather than silently redirecting apps.
+5. Load a saved solution and select its SharePoint destination. Open **Power
+   Platform > Configurations**. Find/select the complete desired **Configuration
+   Makers** and **Runtime Readers**, review exact solution access, acknowledge
+   and apply. These are native principals at the Maker storage web.
+6. Review/publish the solution's metadata. Register each control instance against
+   a resource in that published metadata, then retain the displayed binding
+   values. No business records or private Manager documents are published.
+
+### Permissions and Identity
+
+Shared list roots are administrative, apart from native Limited Access needed
+for secured folders. Each solution/native-destination pair has separate folder
+partitions; its **Scope Key** is a deterministic internal hash, not the physical
+list title. Configuration Makers receive native Contribute on their configuration
+partition and Read on its metadata/themes. Runtime Readers receive Read on all
+three partitions. Metadata/themes are written only by authorized administrators.
+Do not grant all app users Read/Contribute on the list roots, and do not replace
+native ACLs with client-side Solution ID filters. Native administrators, group
+membership and independently granted permissions remain SharePoint concerns.
+
+**Register New Control Configuration** allocates a canonical GUID once.
+**Copy as Independent Configuration** allocates a new GUID and independent
+settings; it does not create live sharing. The identities have distinct roles:
+
+| Value | Meaning |
+| --- | --- |
+| `SolutionId` | Existing logical Manager solution ID; do not generate on app launch |
+| `ScopeKey` | Displayed solution/native-destination partition identity |
+| `ConfigurationId` | Stable GUID for one configured control instance |
+| `ResourceId` | Logical business list/library identity |
+| Native `ID` | Numeric SharePoint item ID; never replace it with a GUID |
+
+Manual PCF/app bindings use those displayed values and the registered Maker
+storage web/list, not private Manager storage. Load before changing an existing
+configuration; saving uses its exact ETag and validated readback. Settings are
+plain JSON in `PayloadJson`, with a positive `SchemaVersion`; they are not
+executable code or an authorization source. Manager registers rows in the
+secured folder before apps edit them: app code must not try creating replacement
+rows at the administrative list root.
+
+### Delegation and Large Lists
+
+The Canvas nondelegation row limit is not a total datasource size limit.
+Configuration lookup uses unique indexed Text `ConfigurationId` plus indexed
+`ScopeKey`; a manual Canvas formula follows this shape (substitute the actual
+connection name and the displayed constant binding values):
+
+```powerfx
+LookUp(
+    SIMMakerConfigurations,
+    ConfigurationId = varConfigurationId And ScopeKey = varMakerScopeKey
+)
+```
+
+Keep constants as Text, filter on native indexed columns before parsing JSON,
+and do not wrap the column in `Text`, `Lower` or JSON parsing. Do not
+`ClearCollect` the entire shared datasource. The scoped metadata/theme current
+record uses unique indexed `LookupKey = varMakerScopeKey & ":current"` in its
+respective list. Payloads contain publication/release identity; validate them
+before binding. Resource metadata is read using the manifest's native numeric
+item IDs, not an unbounded client-side enumeration.
+
+Local regression tests exercise indexed lookup shapes beyond 5,000 records,
+native permission isolation, complete transport paging, CAS conflicts and
+readback failure. They **do not prove Canvas delegation through an SE gateway**.
+Before app acceptance, set the Canvas nondelegation limit to 1, use records
+beyond 2,000 and 5,000, check delegation warnings/Monitor/server behavior, and
+test as Maker, runtime reader and an unauthorized other-solution user. Verify
+the actual farm threshold and that the connector can discover/query/edit
+folder-secured list rows under native Limited Access. Do not raise row limits
+or broaden root ACLs as a workaround for an unproven connector path.
+
+### Runtime Themes
+
+A saved solution theme is pinned privately by **Publish Snapshot**. Successful
+verified infrastructure Apply then publishes that exact pinned theme to its
+Maker Themes partition; failed/partial infrastructure does not activate it.
+Combined Apply that changes the design and requires a new snapshot also
+withholds activation. Legacy snapshots without a theme retain existing behavior.
+
+Theme-only updates use **Theme Manager > Review Runtime Theme > Publish Reviewed
+Theme** after the current infrastructure release has been verified applied.
+Review includes destination, native reader grants, resolved tokens and current
+runtime ETag. The solution lock and exact-current-manifest precondition prevent
+stale overwrites. This action never invokes native infrastructure Apply.
+Apps need only their read-only Maker Themes partition, not private Manager
+permissions; a control does not select an independent theme.
+
+Theme payloads are validated and reread before current-manifest advancement.
+Pre-activation failure leaves the prior valid runtime publication active.
+An uncertain final native write/readback must be inspected; it may already have
+activated the reviewed valid theme. Infrastructure success plus theme failure
+is reported explicitly as partial, with successful native operations retained.
+Recover any retained lock only after inspection, then use the separate reviewed
+theme action rather than replaying native work. No farm deployment or native
+Power Apps/worker acceptance is implied by local validation.
+
+### Explicit Legacy Migration
+
+The old hashed-name list pairs remain available under **Legacy Per-Solution
+Storage**. They are never automatically renamed, repointed or deleted.
+Configure/review the new shared destination partition and its complete audiences
+first, then open **Explicit Legacy Migration** in Configurations:
+
+1. Pause legacy writers and **Review Legacy Migration**. Inspect the complete
+   source snapshot, native ETags, target manifest/access and history-retention
+   statement. Unproven or incompatible input blocks copying.
+2. Acknowledge the review and **Copy and Verify Legacy Records**. The resumable
+   copy records verified source/target native IDs and ETags, allocates/maps
+   canonical configuration GUIDs, retains `LegacyConfigurationId` where needed,
+   and remaps metadata item IDs. Old rows are not modified.
+3. **Download Migration Mapping Report** and review each binding before
+   acknowledging again and **Acknowledge Verified Cutover**. The target manifest
+   advances with exact native CAS; source or target drift blocks stale cutover.
+   The downloadable report includes the cutover receipt after acknowledgment.
+4. Manually rebind only intended apps/PCFs to the registered shared lists and
+   mapped IDs, then verify as the real Maker/runtime reader. An acknowledgment
+   does not redirect an app or generate one.
+
+Old lists preserve their original SharePoint version history. Copying verified
+current rows does not recreate historical revisions in the new lists. Retain
+the old source and exported mapping/receipt as the cutover evidence; do not
+delete them as a post-copy cleanup shortcut.
+
+## Legacy Maker Configuration and Metadata Storage (.95; Stage 1A)
+
+This independently useful foundation precedes app generation: create storage,
+build your PCF example, and test native SharePoint reads/writes first. **No AI
+service, authoring agent, Power Automate worker, installed PCF or generator is
+required.** It does not generate an app or establish GCC High connectivity.
+
+### Operator Setup
+
+1. Save and **Publish Snapshot** for the solution. Select the intended registered
+   SharePoint destination. With central Manager storage, Maker lists are created
+   at that **destination**, not in the private central storage site.
+2. Open **Power Platform > Maker Configuration and Metadata**. The displayed
+   destination and configuration/metadata list titles identify the SharePoint
+   connector site and lists.
+3. **Find Makers**, then select explicitly authorized native users/groups.
+   **Review Maker Storage Access** shows existing grants, unique item scopes,
+   the applying administrator and the published snapshot.
+4. Acknowledge the review and **Initialize / Repair and Apply Maker Access**.
+   This creates two versioned custom lists if missing, adds missing owned fields
+   without deleting records, and replaces their ACLs. It does not adopt unrelated
+   lists or silently repair incompatible field definitions. Uniquely secured
+   items are reset to inherit these reviewed list permissions.
+5. **Review Published Metadata**, inspect **Review Exact Metadata**, acknowledge
+   the audience, then **Publish Maker Metadata**. Repeat after publishing schema
+   changes or changing managed-column policy; publication is intentionally
+   explicit rather than an unreviewed side effect of deploying business lists.
+6. Test with **Configuration Read / Save Test**: enter a stable configuration ID,
+   a resource ID from the metadata preview, a control type (for example `Grid`)
+   and settings JSON. **Save and Verify Configuration** saves real shared data
+   and rereads it. **Load Configuration** reads persisted JSON and its exact ETag;
+   load before changing an existing record. Reload again after saving to confirm
+   your test from an independent read.
+
+These actions do not deploy/modify business resources. Metadata can be prepared
+before those resources exist at the destination. Missing live list IDs remain
+unspecified; resource IDs and desired URLs do not prove deployment.
+
+### Permissions and Visibility
+
+Selected Makers receive built-in **Contribute** on configurations (read, add,
+edit **and delete** any shared configuration), and **Read** on metadata. The
+applying administrator retains Full Control. Re-review with the complete desired
+audience when adding/removing Makers; the picker does not infer the previous
+approved audience automatically. Removing a Maker may not remove access gained
+through another selected group.
+
+All published list/library metadata is disclosed to that audience, even where
+business-data access differs. Review field descriptions, choice values and
+defaults for sensitive content. Business rows/files, private Manager documents,
+solution notes, datasets, pages, security membership and acquired-source
+provenance are **not** copied into these lists. This does not grant business-data,
+private Manager storage or site-wide access. Site collection administrators
+retain their native privileges; privileged out-of-band SharePoint ACL changes
+can change access and must be reviewed separately.
+
+### Connector and PCF Contract
+
+The two list titles use a stable, solution-specific name:
+`<StoragePrefix>Maker<First20OfSolutionIdSHA256>Configurations` and
+`<StoragePrefix>Maker<First20OfSolutionIdSHA256>Metadata`. Same-solution deployments
+in different webs have separate records and audiences. Connect to the displayed
+site/list titles through the normal SharePoint connector under each Maker's
+authorized identity. On-premises connector/gateway availability, tenant policy,
+licensing and business-list permissions remain separate acceptance prerequisites.
+
+Configuration list columns:
+
+| Column | Contract |
+| --- | --- |
+| `ConfigurationId` | Indexed unique Text; stable configuration key |
+| `ResourceId` | Indexed Text; solution logical list/library ID |
+| `ControlType` | Text; control contract name such as `Grid` |
+| `MetadataPublicationId` | Text; metadata publication used when saving |
+| `SchemaVersion` | Number; positive settings-contract version |
+| `SettingsJson` | Plain multiline Text; one JSON object |
+
+Keys/control names accept 1–64 letters, digits, hyphens or underscores, beginning
+with a letter/digit. Reserved prototype names are rejected by the Manager helper.
+JSON is limited to **55,000 characters** per settings or resource payload: errors
+are explicit and nothing is truncated. Do not store secrets, credentials, tokens
+or business records. Direct native writes are allowed by the selected permission
+level: PCFs must validate settings and cannot treat them as trusted authority or
+executable code.
+
+Metadata list columns:
+
+| Column | Contract |
+| --- | --- |
+| `MetadataKey` | Indexed unique Text; `current` manifest or `<PublicationId>:<ResourceId>` |
+| `PublicationId` | Indexed Text; immutable export identity |
+| `ResourceId` | Indexed Text; logical resource ID (empty for manifest) |
+| `ReleaseId` | Text; immutable published snapshot ID |
+| `RecordType` | Indexed Text; `manifest` or `resource` |
+| `PayloadJson` | Plain multiline Text; JSON manifest or resource schema |
+
+Read `MetadataKey = "current"` first and parse its `PayloadJson`. The manifest
+contains `formatVersion`, `solutionId`, `webUrl`, `policyRevision`,
+`publicationId`, `releaseId`, `fingerprint`, `resourceCount` and `resourceItemIds`.
+Read only resource rows for that `publicationId` and verify their native item IDs
+are in `resourceItemIds` and their count matches `resourceCount`. Never select
+arbitrary latest rows. Resource payloads include logical ID, name, kind, desired
+URL, optional destination list ID, supported field definitions and view field
+lists. Supported system fields include ID, Title, Created, Modified, Author,
+Editor and library FileLeafRef. Native Title-required state is unspecified.
+
+For an initial Canvas connector experiment, name the connected data sources
+`MakerConfigurations` and `MakerMetadata`, then read:
+
+```powerfx
+Set(varConfiguration, LookUp(MakerConfigurations, 'Configuration ID' = "grid-example"));
+Set(varSettings, ParseJSON(varConfiguration.'Settings JSON'));
+Set(varManifest, ParseJSON(LookUp(MakerMetadata, 'Metadata Key' = "current").'Payload JSON'))
+```
+
+Tables above show fixed internal names; the example uses their spaced display
+names as exposed by modern Canvas connectors. Use the names actually offered
+by your connected data-source schema.
+
+For a button's save behavior, use native `Patch` with those **actual connected
+SharePoint columns**, updating the record loaded by `LookUp` (or `Defaults` for
+creation). Serialize your typed settings with `JSON(..., JSONFormat.Compact)`,
+set the current manifest's `publicationId`, and preserve the configuration key,
+resource ID, control type and settings schema version. Handle connector errors
+visibly, then refresh/reread the record. Test shared-edit conflicts separately:
+the Manager helper explicitly requires exact ETags; this is **not** a guarantee
+that every Canvas/PCF connector implementation provides the same protection.
+
+### Publication, Portability and Acceptance Limits
+
+Metadata is **published desired schema**, including the current managed-column
+policy overlay, not live schema verification. It may contain unapplied fields.
+Each resource is appended and reread before an exact-ETag update advances the
+single current manifest. Failed publications can leave inactive rows; previous
+publications remain readable. Concurrent changes require a new review; no
+automatic overwrite/replay or cleanup of history occurs.
+
+Configuration saves verify membership in the current publication, use unique
+keys for creation and exact ETags for updates, and reread saved values. Metadata
+and configurations are separate lists, not a cross-list transaction: an old
+publication reference can remain after a later metadata publication. Load the
+current manifest and reconcile explicitly; existing configurations are not
+rewritten automatically.
+
+This slice is editable shared storage, not a managed configuration release/editor,
+app-blueprint designer or PCF implementation. Settings are associated with the
+solution but are **not embedded in solution snapshots/ZIP exports**, automatically
+copied between deployments, or cleaned up with private Manager storage. Retain
+or explicitly migrate these lists until the later portability/versioning stage.
+Non-AI app-generation feasibility remains a separate unresolved Stage 1 gate.
+
+Before production acceptance, use an authorized test-site operator to verify:
+both lists provision/repair correctly; a selected Maker can load/save/reread JSON;
+that same Maker cannot add/edit/delete metadata natively; an unselected user is
+denied both lists; business/private access remains unchanged; and your intended
+SharePoint connector/gateway works in the target cloud. Local tests/package
+inspection are not evidence of App Catalog deployment or live tenant acceptance.
+
 ## Managed Column Policy (.94)
 
 Use **Global Settings > Managed Columns** to define a centrally governed baseline
@@ -25,7 +451,7 @@ ordinary solution editors cannot opt out or edit/delete policy columns.
    Columns**. Their verified GUIDs and supported definitions are retained as
    site-column references, not converted to ordinary local columns. Selecting an
    already-configured reference refreshes its supported definition for review.
-3. Review the policy, acknowledge its deployment impact and **Save Policy**.
+3. Review the policy, acknowledge its deployment impact and **Save Managed Columns**.
    Existing central storage permissions/preflight govern this operation. Saving
    only versions the central policy; it does not change deployed lists or records.
 4. On **Lists and Libraries**, review the separate read-only **Managed Columns**
@@ -48,14 +474,14 @@ Acquisition/recapture recognizes known policy identities instead of copying them
 into editable columns. Views using columns excluded by capture still require
 review of the existing capture warnings.
 
-Site-column requirements are destination-local: the required GUID must exist in
-the destination web's available site columns with matching supported settings.
-Missing columns, incompatible definitions, same-name/different-GUID columns and
-incorrect list-column SourceID are blockers. Attachment uses the destination's
-exact schema, retaining its GUID/SourceID, and verifies the resulting identity.
-Manager never creates or updates the shared site-column definition and never
-falls back to a newly invented local field. Provision/update the native site
-column separately, including its propagation to existing lists, then compare
+Site-column requirements are destination-local. Compare can review creation of
+supported missing definitions at the verified destination site collection root;
+Apply creates them before attachment after permission and identity rechecks.
+Incompatible definitions, same-name/different-GUID columns and incorrect
+list-column SourceID are blockers. Attachment uses the destination's exact
+schema, retaining its GUID/SourceID, and verifies the resulting identity.
+Manager never silently updates an existing shared definition or substitutes a
+new local field. Propagate native definition updates separately, then compare
 again. Real inheritance and update propagation require SE test-farm acceptance.
 
 Internal names, types and source identities cannot be changed after policy save.
@@ -185,7 +611,7 @@ file/folder creates without verifiable markers still require investigation; no
 blind retries, adoption or deletion are added. Inspect final counts, bytes,
 metadata warnings and real destination permissions.
 
-The existing **Documents > Current-State Migration** retains its strict full
+The existing **Content Transfer > Advanced Migration** retains its strict full
 resource/page inventory, mapped ACL/membership verification and restore behavior.
 Deployment-content archives use an explicit manifest scope and separate listing/
 review; they cannot enter that strict restoration path.
@@ -202,8 +628,10 @@ The web part cannot install cloud flows or provision a gateway.
 
 ### Standalone Configurable Import Package
 
-The reusable `solution-manager-power-platform-worker.zip` can be imported before
-installation-specific values are known. Import a new copy **per registered Power
+The reusable `solution-manager-power-platform-worker.zip` is a **legacy
+non-solution flow package**, not a native Dataverse solution. Where legacy import
+is permitted, it can be imported before installation-specific values are known.
+Import a new copy **per registered Power
 Platform environment**; one copy supports all five operations, controlled by
 protected policies. SE and SPO use the same ZIP, with different SharePoint
 connection bindings.
@@ -224,13 +652,85 @@ dependencies, without rebuilding or changing the SPFx web part:
 ```powershell
 Set-Location SolutionInfrastructure
 node scripts\export-power-platform-worker.js
+# Explicit legacy format; choose a NEW directory to preserve existing files:
+node scripts\export-power-platform-worker.js .\worker-legacy-export --format legacy
 ```
 
 By default, output goes to the sibling `SharePoint-SE-Packages` directory. An
 optional output-directory argument is accepted. Existing output files are not
 overwritten. End users need only the ZIP and setup guide, not this developer
-command, Node, PowerShell or PAC. For an already configured installation, the
-existing **Download Worker Flow ZIP** button remains the simpler prefilled option.
+command, Node, PowerShell or PAC for the permitted legacy route. For an already
+configured installation, **Download Worker Flow ZIP** is the prefilled legacy
+option; it has the **same format restriction**, not a solution-only workaround.
+Both ZIP variants include `IMPORT-README.txt` with format diagnostics.
+
+### Native Solution Route
+
+Microsoft documents that **Create in Dataverse solutions** blocks imports of
+non-solution flow packages. This environment's tenant setting has **not** been
+inspected; the observed legacy-import redirect is consistent with that documented
+restriction, not proof of its configuration. A subsequent Solutions import error
+about missing `solution.xml`, `customizations.xml` or `[Content_Types].xml` is a
+package-format mismatch. It is not a request to insert empty XML. Do not retry
+the same legacy file through the other importer, rename/repack it as a solution,
+or change organizational policy.
+
+For solution-only destinations, an authorized maker must supply a **genuine
+native Dataverse solution export**:
+
+1. Use an approved Dataverse authoring environment with solution/publisher
+   privileges, required licensing and the four permitted Microsoft connector
+   connections. Create a dedicated unmanaged solution for the worker itself
+   (separate from Manager's per-design capture/packaging solutions).
+2. Where legacy import is already permitted in that authoring environment,
+   import the worker there, keep it **Off**, and use **Add Existing > Automation >
+   Cloud Flow > Outside Dataverse** in the solution. This does not authorize
+   another environment or a policy change. If no approved environment permits
+   this, the worker must instead be authored natively in the solution.
+   Microsoft's supported SDK/Web API authoring route creates a `workflow` row
+   (`category=5`, `type=1`, `primaryentity=none`, draft/off state), with
+   string-encoded `clientdata` containing `properties.definition` and
+   `properties.connectionReferences`; it requires authenticated Dataverse access.
+   The legacy manifest/resources are not a native solution schema.
+3. **Add Existing does not automatically convert embedded connections.** Use
+   Flow Checker's **Use Connection References** migration, create/select native
+   references in the **same solution** for SharePoint, Power Automate Management,
+   Power Apps for Makers and Microsoft Dataverse, and bind the trigger and every
+   connector action. Native clientdata references identify real
+   `connectionReferenceLogicalName` values and their connector API; the legacy
+   `source: Embedded` objects, API maps and connection maps are not substitutes.
+   Save and review in the native designer. Include all four connection-reference
+   components and required dependencies in the solution.
+4. Preserve the complete generated worker logic: configuration guard,
+   native **Created By** authorization, owner policies, environment checks,
+   concurrency **1**, disabled retries, exact-revision approval and durable
+   create-only claims. For a reusable native template, leave `Configured=false`
+   and the flow **Off**. No AI service is needed to author or execute the worker.
+5. Export through **Solutions > Export** to a **new, distinct** native solution
+   ZIP, retaining the actual workflow and reference identities. An operator
+   already authenticated to the intended authoring environment may alternatively
+   use `pac solution export --name <actual-unique-name> --path <new-native.zip>`.
+   Do not overwrite the delivered legacy archive or claim this command was run.
+6. Import that native export using **Solutions > Import** in the solution-only
+   destination. Bind all four references and verify the imported worker is
+   **Off**. Configure its trigger and **Configure Worker**, remove authoring-site
+   bindings, apply protected policies, and complete the live acceptance checklist
+   below before enabling.
+
+**Current blocker:** no authenticated native authoring environment, reviewed
+native worker component/connection references or genuine native export is
+available to this session, and PAC is not installed. No corrected native ZIP has
+been produced or accepted. The exporter rejects `--format solution` **before
+writing files**, rather than emitting a success-shaped archive. Existing
+deliverables remain unchanged.
+
+`pac solution init` scaffolds a solution project; it does not convert legacy
+flow JSON. `pac solution pack`/SolutionPackager package native solution sources;
+they are not legacy-flow converters. With a reviewed native export/source tree,
+official `pac solution unpack`/`pack` can support repeatable structural packaging,
+but tool success, required XML entries and local JSON checks alone do **not**
+establish native import acceptance, correct connector binding or execution.
+Do not use the Logic Apps schema as a substitute Power Automate solution schema.
 
 ### Browser Setup
 
@@ -257,6 +757,8 @@ existing **Download Worker Flow ZIP** button remains the simpler prefilled optio
    Automate Management, Power Apps for Makers and Microsoft Dataverse. For SE,
    every SharePoint action must use the existing gateway-backed connection.
    Review the definition and keep the flow disabled until acceptance below.
+   If legacy import is blocked (even when its menu is visible), stop and use
+   **Native Solution Route** above with a genuine native export.
 5. In Manager, **Refresh Worker Requests**, then **Download Source Policy
    Template**. A worker owner reviews it, adds explicitly approved flow/app GUIDs
    to `resources`, and creates the protected `PPPolicies` row. Set **Title** to
@@ -364,7 +866,8 @@ importability, connector action binding, licensing, SE gateway support or deploy
 No authenticated Power Platform or live farm validation is available in this
 development session. Before enabling production workers, an authorized maker must:
 
-- Import the generated ZIP in the actual cloud; verify all connector action
+- Import the appropriate package in the actual cloud (genuine native solution
+  for solution-only environments, legacy only where permitted); verify all connector action
   parameters, OAuth connections, selected environment and fixed storage endpoints.
   Dataverse is premium and requires suitable solution/publisher privileges.
 - On SE, test **Send An HTTP Request To SharePoint**, list trigger, native
@@ -394,7 +897,14 @@ References: [SharePoint connector](https://learn.microsoft.com/en-us/connectors/
 [Power Apps for Makers](https://learn.microsoft.com/en-us/connectors/powerappsforappmakers/),
 [Dataverse connector](https://learn.microsoft.com/en-us/connectors/commondataserviceforapps/),
 [AddSolutionComponent](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/addsolutioncomponent),
-[Import component parameters](https://learn.microsoft.com/en-us/power-platform/alm/solution-async).
+[Import component parameters](https://learn.microsoft.com/en-us/power-platform/alm/solution-async),
+[Legacy format and solutions-by-default restriction](https://learn.microsoft.com/en-us/power-automate/export-import-flow-non-solution),
+[Native authoring and Add Existing](https://learn.microsoft.com/en-us/power-automate/create-flow-solution),
+[Workflow SDK/Web API authoring](https://learn.microsoft.com/en-us/power-automate/manage-flows-with-code),
+[Connection references and conversion](https://learn.microsoft.com/en-us/power-apps/maker/data-platform/create-connection-reference),
+[Native solution export](https://learn.microsoft.com/en-us/power-automate/export-flow-solution),
+[Native solution import and state](https://learn.microsoft.com/en-us/power-automate/import-flow-solution),
+[Official PAC solution tooling](https://learn.microsoft.com/en-us/power-platform/developer/cli/reference/solution).
 
 ## Target Management, Update Imports and Inventory (.91)
 
@@ -904,6 +1414,9 @@ incoming-dependency blockers. Malformed relevant schemas still fail with list/fi
 context; unrelated list schemas do not block review. Native computed-field display
 patterns may legitimately contain nested `Field` rendering expressions.
 Missing selected containers fail explicitly before schema reads.
+Progress labels distinguish site-wide collision metadata from solution-scoped
+field/view reads, with separate totals for cleanup lookup-dependency checks.
+Repeated acceptance rechecks remain in place to detect drift before native writes.
 
 Routine protected/system-column exclusions are available in collapsed technical
 details. General copy limitations are ordinary informational text; unsupported
@@ -2014,12 +2527,16 @@ lifecycle label, chooses eligible datasets when data is reviewed/deployed.
 The same ZIP can move from Dev to Test to Production; existing solution naming
 conventions remain unchanged, with no environment prefixes/suffixes added.
 
-1. Define the solution lists/columns. Give each data-bearing list a Text, Choice or
+1. Define the solution lists/libraries and columns. Give each data-bearing container a Text, Choice or
    Number business-key column with **Enforce Unique Values** and **Indexed** enabled.
    Built-in Title and source SharePoint item IDs are not portable matching keys.
+   SharePoint's built-in **ID** is unique only within one list, read-only and
+   regenerated on the destination; uniqueness alone does not make it portable.
+   A custom column displayed as **ID** remains eligible if its actual solution
+   column is Text, Choice or Number with **Enforce Unique Values** enabled.
    Text keys are trimmed/nonempty and compared case-insensitively; numeric keys are
    safe integers. Datasets targeting one list must share a matching key column.
-2. Add a dataset on **Data**, choose its list, purpose and key. Reference datasets
+2. Add a dataset on **Data**, choose its list/library, purpose and key. Reference datasets
    start in all three environments. Choosing Sample resets its audience to Dev/Test.
    **All Environments** is a shortcut for the three checkboxes, not a fourth value.
    Including sample data in Production is deliberate and requires another approval
@@ -2027,10 +2544,20 @@ conventions remain unchanged, with no environment prefixes/suffixes added.
 3. Edit rows, import CSV/JSON, or browse a managed list and explicitly select records.
    File upload opens **Review Data Import Mapping** before changing the draft.
    For each supported destination column, choose a source header, **Ignore** or
-   **Static Value**. Unambiguous internal/display-name matches are selected
+   **Static Value** or **Expression**. Unambiguous internal/display-name matches are selected
    automatically; unknown/ambiguous headers are never guessed. Unused source
    columns are listed explicitly as ignored. Static values apply to every imported
-   row and use the same CSV conversion rules (true/false, numeric values,
+   row. Expressions work for both file and Existing List imports, using source
+   fields such as `"Ranking-" + [FieldNameHere] + "-Test"`. The editor inserts
+   source fields at the cursor (including safely quoted unusual header names),
+   offers function examples and previews five source records. Supported functions
+   are `TRIM`, `UPPER`, `LOWER`, `JOINNONEMPTY`, literal all-occurrence `REPLACE`
+   and first-nonblank `COALESCE`. This is a bounded string-expression language,
+   not JavaScript or Power Fx: it cannot execute code, read other destination rows
+   or access the network. Missing/null source values become empty strings;
+   unsupported structured values and invalid formulas block import with the row
+   and destination column identified. Only evaluated values are stored, never
+   executable formulas. Expression results and static values use the same CSV conversion rules (true/false, numeric values,
    semicolon-separated multichoices, calendar dates/ISO timestamps, URLs, or lookup
    business keys); JSON source values retain native types except normalized date
    text. CSV, JSON and static date values accept month/day/year, day/month/year and
@@ -2082,8 +2609,21 @@ conventions remain unchanged, with no environment prefixes/suffixes added.
    with only horizontal table scrolling when needed, and a visible action footer.
    Validation errors stay outside collapsed sections and collapsing never enables
    an otherwise invalid import. Keyboard focus includes the disclosure summaries.
-   Nothing automatically captures production/business data. Capture is limited to
-   50 selected records per page; it stores only supported solution fields and Title,
+   Nothing automatically captures production/business data. **Capture Existing List Records**
+   opens a bounded comparison dialog identifying the current bound site/list and
+   its native item count, completed readable-record count and packaged row count.
+   The comparison reads every accessible record in ordered batches, including
+   previously deployed records and records later added or edited through apps.
+   It groups **New**, **Changed**, **Unchanged** and **Dataset Only** by the portable
+   business key. Unchanged and dataset-only groups start collapsed; dataset-only
+   rows are retained, never deleted. Native counts can include folders or records
+   hidden by item permissions and are not a transactional snapshot. A nonzero
+   native count with zero readable records is an explicit binding/permissions
+   diagnostic, not an empty-list success. Comparisons are capped at 10,000 readable
+   records and never accept a truncated result. Explicitly select up to 50 records
+   per capture; their live values are re-read and rejected if changed since review.
+   Capture stores only supported solution fields and Title (including explicit
+   optional clears),
    never source item IDs, user identities, audit metadata, attachments or history.
    Imported rows merge by key, preserving unmentioned values and row identities.
    **Replace Draft Rows on File Import** changes only packaged draft rows, not live items.
@@ -2098,10 +2638,22 @@ conventions remain unchanged, with no environment prefixes/suffixes added.
    create a dataset targeting that column's referenced list and configure its
    matching-key column, then return to select it. Save the draft and retry the
    import with matching keys, not native item IDs; no deployment is required.
-5. Save, validate and publish. Apply list/library infrastructure first. On **Data**,
-   review the published release: environment, excluded datasets, Create/Update/Skip
-   actions, conflicts and current/packaged values. Enter the exact solution name
-   before **Deploy Reviewed Data**. Draft edits invalidate the review. Review is
+5. Follow the ordered readiness checklist: save the draft, publish the latest saved
+   snapshot, confirm the destination/environment, compare/apply infrastructure,
+   review data, approve actionable writes, then deploy. Review stays disabled while
+   the latest draft is unsaved or unpublished; its reason explains the next step.
+   Infrastructure verification happens during the read-only review and reports
+   unapplied changes rather than requiring a previously cached comparison.
+   **Review Published Data (Read Only)** opens a bounded dialog showing the
+   environment, snapshot, excluded datasets, conflicts and Create/Update/Skip
+   operations with current/packaged values. Create/Update sections start expanded
+   when nonempty; unchanged rows start collapsed. The visible X/Close dismisses
+   the dialog without deploying; **Show Data Review** reopens the same review.
+   Approval is disabled for blockers or zero writes, with explicit guidance when
+   all eligible rows are already unchanged. Exact solution-name confirmation is
+   required when overwriting nonempty fields; Production sample approval remains
+   separate. Draft, snapshot, binding, destination or environment changes invalidate
+   the review and its approvals. Review is
    read-only and never seeds data automatically. **Review Published Data (Read Only)**
    makes that distinction explicit. **Deploy Reviewed Data** remains visible but
    disabled until a successful current review, with the missing prerequisite shown.
@@ -2118,7 +2670,11 @@ CA,Canada,true
 
 Equivalent row JSON is an array, for example
 `[{"Code":"US","Title":"United States","Active":true}]`.
-Dataset-row exports require the sensitive-content acknowledgement, use internal
+Dataset-row exports open a dataset-specific confirmation naming the dataset and
+row count. No file downloads until its sensitive-content acknowledgement is
+checked and **Export Dataset Rows JSON** is confirmed; changes to the draft, selected
+dataset or destination invalidate that acknowledgement. Whole-solution export
+retains its separate confirmation. Dataset exports use internal
 column names and can be reimported into a dataset
 with the same columns. Complete JSON/ZIP exports also preserve dataset metadata,
 logical column IDs, lookup mappings and audiences.
@@ -2147,6 +2703,93 @@ approved infrastructure cleanup from recycling a whole list or deleting a column
 **Every dataset remains inside the complete release and exported ZIP, including
 datasets excluded at the destination.** Review the entire package before transfer;
 environment filtering does not conceal sensitive values.
+
+### Document Library Sample Datasets
+
+Library datasets use the same mapping, static values, expressions, choices,
+business keys and environment approvals as list datasets. They default to
+**Sample**, **Dev** and **Test**. Import rows rather than adding an empty library
+row: each document needs an explicit relative destination path and file mode.
+
+```csv
+Code,Title,FilePath,FileMode,SourceFile
+WORD,Sample Document,Examples/Welcome.doc,Generate,
+SHEET,Sample Workbook,Examples/Budget.xls,Generate,
+PDF,Sample PDF,Examples/Guide.pdf,Generate,
+FILE,Provided Document,Examples/Original.docx,Upload,Provided/Original.docx
+META,Existing Document,Existing/Native.doc,Metadata,
+```
+
+In **Library File Mapping**, choose one **File Action** for all rows, then map
+the destination path and optional source-file columns. **Optional Per-Row Action
+Column** is disabled in this normal single-action mode, including when generating
+sample files. To mix actions, explicitly enable **Use Different File Actions Per
+Row (Advanced)** and select the source column containing Upload, Generate or
+Metadata. A detected `FileMode` header does not enable mixed actions automatically;
+the dialog identifies it as unused until you opt in. Match supplied
+files by exact relative path, case-insensitively; selecting individual files uses
+their filenames, while a supplied ZIP retains its folders. Unused supplied files
+are identified and are not packaged. Missing/ambiguous files, unsafe paths,
+unsupported types and duplicate destination paths block import.
+
+Controls follow the modes actually used by the imported rows, not just the
+default dropdown. Source-file mapping and file selection/clearing are disabled
+when no row uses Upload; the mapped-values checkbox is disabled when no row uses
+Generate. In advanced per-row mode, **Default File Action** is disabled when every
+row has its own action. Turn off **Use Different File Actions Per Row (Advanced)**
+to clear that mapping and apply one File Action to every row. Other file settings
+and selected files are retained when actions change, but settings/files that do
+not apply are not used. Destination path stays available in every mode.
+
+- **Upload** pins the selected original bytes and mapped metadata in the draft.
+  Existing supported document types are accepted; originals are not converted or
+  renamed from legacy extensions.
+- **Generate** creates genuine DOCX, XLSX, PDF or UTF-8 TXT sample content during
+  import. A generated `.doc` becomes `.docx`; `.xls` becomes `.xlsx`,
+  case-insensitively, retaining folders and filename stem. The preview shows both
+  names, and collisions after modernization block import. Unsupported generated
+  types block rather than creating a misleading file. Default contents include
+  the filename and a sample notice. **Include Mapped Values in Generated Files**
+  optionally embeds the mapped record; review it for sensitive values. PDF sample
+  generation currently accepts ASCII text only and explicitly rejects unsupported
+  characters; choose DOCX/XLSX/TXT for Unicode content.
+- **Metadata** (**Update Existing File Metadata Only**) requires an existing destination file. It
+  packages no file bytes and updates only mapped supported columns. It can
+  explicitly assign the matching key to an existing unkeyed file, but cannot take
+  over a filename already bearing a different key.
+
+**Import From Existing Library** browses a same-origin source web/library and
+explicitly selected documents. Relative folders and supported custom columns are
+preserved; folder items themselves are excluded. Originals are downloaded only
+when committed in Upload mode, with source item ETag, path and length checked
+before and after download. Generate instead creates synthetic replacements;
+Metadata captures no bytes. User/group fields, UPN resolution, audit metadata,
+permissions, versions and native item IDs are not imported.
+
+Samples share the existing solution budget with supporting documents: 50 file
+associations, 20 MB per file and 100 MB combined. Supplied ZIPs are bounded before
+and during extraction, with CRC verification; conventional STORE/DEFLATE ZIPs
+are supported, not encrypted, linked, split or ZIP64 archives. Samples are hidden
+from the supporting **Documents** tab. Removing draft rows unlinks unreferenced
+sample associations, not historical stored content or destination files.
+
+Save and publish the snapshot, apply library infrastructure, then review and
+deploy data. Review shows destination paths and pinned content hashes. Initial
+support requires no required checkout, moderation or custom content-type
+selection at the destination. Creates use create-only uploads: folders are
+created as needed, then metadata is applied using the exact native item ETag.
+Existing identical files/metadata are skipped. Existing different bytes, moved
+paths and create-mode metadata changes block; explicitly reimport Metadata Only
+to retain the real file while updating columns. No file replacement or deletion
+is performed. Failed or uncertain writes retain the run lock for inspection;
+there is no automatic rollback or overwrite retry.
+
+Complete solution ZIP export/import carries the pinned bytes and hashes, including
+datasets excluded by the destination environment. Files are not regenerated during
+deployment. Dataset-row JSON export includes `FilePath`, `FileMode` and `SourceFile`
+controls but **not** binary contents: use the complete solution ZIP for portable
+sample files. Those control names must not conflict with real destination column
+names when exporting rows.
 
 ## View Designer
 

@@ -189,7 +189,11 @@
   }
 
   .eventDetailsOpenButton {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    cursor: pointer;
     padding: 9px 16px;
     border: 1px solid var(--details-title-color, #201f1e);
     border-radius: var(--details-close-corner-radius, 2px);

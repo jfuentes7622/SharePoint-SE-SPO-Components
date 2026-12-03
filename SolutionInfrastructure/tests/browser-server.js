@@ -5,7 +5,6 @@ const path = require('path');
 const ts = require('typescript');
 const project = path.resolve(__dirname, '..');
 const source = path.join(project, 'src', 'webparts', 'solutionInfrastructure');
-const fixture = fs.readFileSync(path.join(__dirname, 'browser-fixture.js'), 'utf8');
 function script() {
   const factories = [];
   function collect(directory) {
@@ -25,13 +24,18 @@ function script() {
   const permissions = ts.transpileModule(fs.readFileSync(require.resolve('@microsoft/sp-page-context/lib/SPPermission.js'), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES5 }
   }).outputText;
-  let content = 'var modules = {}, factories = {}, loaded = {};\n' +
+  let content = 'window.addEventListener("error",function(event){var error=document.createElement("pre");' +
+    'error.setAttribute("role","alert");error.textContent="Mock Script Error: "+event.message;document.body.appendChild(error);});\n' +
+    'var modules = {}, factories = {}, loaded = {};\n' +
+    '(function(exports){' + fs.readFileSync(path.join(project, '..', 'scripts', 'generated-values.js'), 'utf8') +
+    '})(modules.generatedValues={});\n' +
     '(function(exports){' + permissions + '})(modules.permissions={});\n' +
     'function lookup(name,from) {' +
     'if(name==="react")return React;' +
     'if(name==="react-dom")return ReactDOM;' +
     'if(name==="jszip")return JSZip;' +
     'if(name==="js-sha256")return {sha256:sha256};' +
+    'if(name==="../../../../scripts/generated-values"||name==="../../../../../scripts/generated-values")return modules.generatedValues;' +
     'if(name==="SolutionInfrastructureWebPartStrings")return window.simStrings;' +
     'if(name==="@microsoft/sp-http")return {SPHttpClient:{configurations:{v1:{}}}};' +
     'if(name==="@microsoft/sp-page-context")return {SPPermission:modules.permissions.default};' +
@@ -51,7 +55,7 @@ function script() {
     content += 'modules.' + name + '=load(' + JSON.stringify(aliases[name]) + ');\n';
   });
   return content + '(function(module){' + fs.readFileSync(path.join(__dirname, 'access-fixture.js'), 'utf8') +
-    '})(modules.accessMock={exports:{}});\n' + fixture;
+    '})(modules.accessMock={exports:{}});\n' + fs.readFileSync(path.join(__dirname, 'browser-fixture.js'), 'utf8');
 }
 const files = {
   '/react.js': path.join(project, 'node_modules', 'react', 'dist', 'react.js'),
@@ -65,7 +69,7 @@ const files = {
 };
 const server = http.createServer((request, response) => {
   response.setHeader('Cache-Control', 'no-store');
-  if (request.url === '/') {
+  if (request.url === '/' || request.url === '/workflow-tests') {
     response.setHeader('Content-Type', 'text/html;charset=utf-8');
     response.end('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Solution manager local mock</title>' +
       '<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/help.css"><link rel="stylesheet" href="/inventory.css">' +

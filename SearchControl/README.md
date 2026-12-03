@@ -2,6 +2,16 @@
 
 SPS Search Control connects to an SPS List Control or Grid Control through SPFx Dynamic Data. The target publishes its list and typed field metadata; Search Control publishes an addressed filter state that only the selected target applies.
 
+## Current Version And Deployment
+
+- npm package: `1.0.16`; SharePoint solution/feature: `1.0.0.16`.
+- Package output: `sharepoint/solution/sps-search-control.sppkg`.
+
+Use isolated Node 10.24.1 / npm 6.14.12 and the [SPFx 1.5.1 baseline](../docs/SPFx-Version.md).
+Follow [deployment validation](../docs/Deployment.md) for root checks, fresh package
+inspection, central package copies and authorized SE-farm acceptance. Dated release
+notes below retain historical versions; validation is not deployment.
+
 ## October 26, 2026 theme-loading fix
 
 - npm version: `1.0.15`; SharePoint solution and feature version: `1.0.0.15`.
@@ -64,3 +74,18 @@ The web part also includes diagnostics, version information, tab exclusion, colo
 Server search queries the complete source list through the connected control and pages only matching
 records. The **Ends with** and **Does not contain** operators remain available in Local mode but are
 not supported in Server mode because SharePoint CAML does not provide equivalent text operators.
+
+## Build And Package
+
+From this directory with the legacy toolchain:
+
+```powershell
+npm ci
+npx gulp clean
+npx gulp build
+npx gulp bundle --ship
+npx gulp package-solution --ship
+```
+
+Verify simple/advanced searches against the selected List/Grid instance after
+authorized deployment, including typed fields, local/server mode and empty results.

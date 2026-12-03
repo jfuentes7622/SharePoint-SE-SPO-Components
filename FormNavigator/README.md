@@ -2,6 +2,16 @@
 
 Grouped, direct navigation for multiple SPS Dynamic Forms and SPS Report Forms web parts on the same SharePoint page.
 
+## Current Version And Deployment
+
+- npm package: `1.0.4`; SharePoint solution/feature: `1.0.0.6`.
+- Package output: `sharepoint/solution/sps-form-navigator.sppkg`.
+
+Use isolated Node 10.24.1 / npm 6.14.12 and the [SPFx 1.5.1 baseline](../docs/SPFx-Version.md).
+Follow [deployment validation](../docs/Deployment.md) for root checks, fresh package
+inspection, central package copies and authorized SE-farm acceptance. Dated release
+notes below retain historical versions; validation is not deployment.
+
 ## Visual example
 
 ![Grouped form navigation with Main forms and Secondary Forms categories, completion counts and a blue active form](docs/images/form-navigator-groups.png)
@@ -10,7 +20,7 @@ Organize several forms into named groups while keeping the current step visible.
 This vertical example shows two main forms, one secondary form, category
 completion counts and a contrasting active node.
 
-Give each target Dynamic Form or Report Form a unique navigation name. Use
+Give each target Dynamic Form or Report Form a unique **Web Part Name**. Use
 **Manage categories** and **Manage forms** to assign labels, groups and order,
 then select a navigation policy. Free, completed-only and sequential policies
 control which nodes visitors can open; the screenshot shows one configured state,
@@ -32,7 +42,7 @@ locally. It is not SharePoint SE deployment verification.
 
 1. Deploy SPS Dynamic Forms 1.0.0.96 or later and/or SPS Report Forms 1.0.0.65 or later, then deploy this package.
 2. Add the Dynamic Forms and Report Forms to navigate, plus one SPS Form Navigator, to the same page.
-3. Give every Dynamic Form and Report Form a unique navigation name.
+3. Give every Dynamic Form and Report Form a unique **Web Part Name**; numbered defaults are editable and GUID-based connections remain unchanged.
 4. Open the Form Navigator property pane and select **Manage categories** to add and order categories.
 5. Select **Manage forms**, choose each discovered form or report and its category, then set its navigation label and behavior.
 6. Select a default navigation policy and configure appearance.
@@ -63,8 +73,9 @@ The property pane configures vertical, horizontal-category, or tree layout; surf
 ## Build
 
 ```powershell
-npm install
+npm ci
 npx gulp clean
+npx gulp build
 npx gulp bundle --ship
 npx gulp package-solution --ship
 ```

@@ -2,6 +2,7 @@
 'use strict';
 const engine = modules.engine;
 const copy = value => JSON.parse(JSON.stringify(value));
+const target = window.location.origin + '/sites/mock';
 let connected = false;
 let records = [];
 let site = [];
@@ -10,11 +11,66 @@ const releases = {};
 const versions = {};
 const documentContents = {};
 const platformContents = {}, platformConfigurations = {};
+const makerStores = {};
+let themeCatalog = load('themes').defaultThemeCatalog(), themeCatalogEtag = '';
+const solutionThemes = {};
+let sharedMakerRegistration, sharedMakerEtag = '', sharedMakerReady = false, sharedMakerSetup;
+const sharedMakerPartitions = {};
+const sharedMakerRoot = {
+  webUrl: target,
+  configurationsTitle: 'SIMMakerConfigurations', metadataTitle: 'SIMMakerMetadata', themesTitle: 'SIMMakerThemes',
+  status: async () => ({ ready: sharedMakerReady }),
+  reviewSetup: async () => {
+    sharedMakerSetup = { administrator: 'Mock Administrator', roots: ['SIMMakerConfigurations', 'SIMMakerMetadata', 'SIMMakerThemes'] };
+    return copy(sharedMakerSetup);
+  },
+  applySetup: async review => {
+    if (JSON.stringify(review) !== JSON.stringify(sharedMakerSetup)) throw new Error('Mock shared setup review changed');
+    sharedMakerReady = true;
+  },
+  search: async () => [{ id: 2, key: 'Example Makers', title: 'Example Makers', kind: 'group' },
+    { id: 3, key: 'Example Readers', title: 'Example Readers', kind: 'group' }],
+  resolve: async candidate => ({ id: candidate.id, loginName: candidate.key, title: candidate.title, kind: candidate.kind, webUrl: target }),
+  forSolution: solutionId => {
+    if (!sharedMakerPartitions[solutionId]) {
+      let access, publication, serial = 0;
+      const configurations = {};
+      const source = () => records.find(record => record.definition.id === solutionId);
+      const partition = {
+        scope: { solutionId, destinationWebUrl: target },
+        scopeKey: lookup('js-sha256').sha256(solutionId + ':' + target),
+        reviewAccess: async (makers, readers) => { access = { makers: copy(makers), readers: copy(readers), scope: partition.scope }; return copy(access); },
+        applyAccess: async review => { if (!access || JSON.stringify(review) !== JSON.stringify(access)) throw new Error('Mock shared audience changed'); },
+        previewMetadata: async () => load('MakerStorage').makerProjection({
+          solution: await store.release(source()), bindings: source().bindings, policy: managedColumnPolicy
+        }, target),
+        publication: async () => { if (!publication) throw new Error('Publish shared Maker metadata first'); return copy(publication); },
+        publishMetadata: async expected => {
+          if (JSON.stringify(expected) !== JSON.stringify(await partition.previewMetadata())) throw new Error('Mock metadata review changed');
+          publication = { publicationId: engine.newId(), releaseId: expected.releaseId }; return copy(publication);
+        },
+        registerConfiguration: async value => {
+          const raw = engine.newId(), configurationId = raw.slice(0, 8) + '-' + raw.slice(8, 12) + '-' + raw.slice(12, 16) + '-' + raw.slice(16, 20) + '-' + raw.slice(20);
+          configurations[configurationId] = { value: { ...copy(value), configurationId }, itemId: ++serial, etag: '"1"' };
+          return copy(configurations[configurationId]);
+        },
+        readConfiguration: async id => configurations[id] ? copy(configurations[id]) : undefined,
+        saveConfiguration: async (value, etag) => {
+          const before = configurations[value.configurationId];
+          if (!before || before.etag !== etag) throw new Error('Mock configuration changed');
+          configurations[value.configurationId] = { value: copy(value), itemId: before.itemId, etag: etag + '1' };
+          return copy(configurations[value.configurationId]);
+        }
+      };
+      sharedMakerPartitions[solutionId] = partition;
+    }
+    return sharedMakerPartitions[solutionId];
+  }
+};
 let platformEnvironments = [], platformCatalogEtag = '';
 let managedColumnPolicy = { formatVersion: 1, revision: 0, columns: [] }, managedColumnEtag = '';
 const assetFiles = {}, assetFolders = new Set();
 const assetFolderOwners = {};
-const target = window.location.origin + '/sites/mock';
 const pagesRoot = '/sites/mock/SitePages';
 const pages = [
   { title: 'Home page', serverRelativeUrl: pagesRoot + '/Home.aspx' },
@@ -29,6 +85,78 @@ function assertCurrent(stored) {
 const store = {
   webUrl: target,
   storageWebUrl: target,
+  sharedMakerSettings: async () => ({ value: sharedMakerRegistration && copy(sharedMakerRegistration), etag: sharedMakerEtag }),
+  sharedMakerCandidate: async url => {
+    if (url !== target) throw new Error('Choose the local mock Maker storage web');
+    return sharedMakerRoot;
+  },
+  saveSharedMakerSettings: async (url, etag) => {
+    if (!sharedMakerReady || url !== target || etag !== sharedMakerEtag) throw new Error('Mock shared Maker setup or registration changed');
+    sharedMakerRegistration = { formatVersion: 1, storage: { url: target }, prefix: 'SIM' }; sharedMakerEtag += '1';
+  },
+  sharedMakerStorage: async () => {
+    if (!sharedMakerRegistration) throw new Error('Configure shared Maker storage in Global Settings first');
+    return sharedMakerRoot;
+  },
+  sharedMakerSolution: async stored => (await store.sharedMakerStorage()).forSolution(stored.definition.id, target),
+  themeCatalog: async () => ({ value: copy(themeCatalog), etag: themeCatalogEtag }),
+  saveThemeCatalog: async (value, etag) => {
+    if (etag !== themeCatalogEtag) throw new Error('Mock global themes changed');
+    themeCatalog = load('themes').advanceThemeCatalog(value, themeCatalog); themeCatalogEtag += '1';
+  },
+  solutionTheme: async solutionId => solutionThemes[solutionId] ? copy(solutionThemes[solutionId]) :
+    { value: load('themes').initialSolutionTheme(solutionId, themeCatalog), etag: '' },
+  saveSolutionTheme: async (stored, value, etag) => {
+    assertCurrent(stored); load('themes').validateSolutionTheme(value, stored.definition.id);
+    const current = await store.solutionTheme(stored.definition.id);
+    if (current.etag !== etag || current.value.revision !== value.revision) throw new Error('Mock solution theme changed');
+    const next = copy(value); next.revision++;
+    solutionThemes[stored.definition.id] = { value: next, etag: etag + '1' };
+  },
+  makerStorage: stored => {
+    const solutionId = stored.definition.id;
+    if (!makerStores[solutionId]) {
+      let ready = false, publication, reviewed;
+      const configurations = {};
+      const projection = async () => load('MakerStorage').makerProjection({
+        solution: await store.release(stored), bindings: assertCurrent(stored).bindings, policy: managedColumnPolicy
+      }, target);
+      const principals = [{ id: 2, title: 'Example Makers', loginName: 'Example Makers', kind: 'group', webUrl: target }];
+      const stem = 'SIMMaker' + lookup('js-sha256').sha256(solutionId).slice(0, 20);
+      const storage = {
+        configurationsTitle: stem + 'Configurations', metadataTitle: stem + 'Metadata',
+        search: async () => principals.map(value => ({ id: value.id, title: value.title, key: value.loginName, kind: value.kind })),
+        resolve: async candidate => { const principal = principals.find(value => value.id === candidate.id); if (!principal) throw new Error('Unknown mock Maker'); return copy(principal); },
+        status: async () => ({ ready }),
+        review: async selected => {
+          reviewed = { projection: await projection(), access: { administrator: { title: 'Mock Administrator' }, principals: copy(selected),
+            scopes: [storage.configurationsTitle, storage.metadataTitle].map(title => ({ title, children: [], assignments: [] })) } };
+          return copy(reviewed);
+        },
+        apply: async review => {
+          if (JSON.stringify(review) !== JSON.stringify(reviewed)) throw new Error('Stale mock review');
+          ready = true;
+        },
+        previewMetadata: projection,
+        publishMetadata: async expected => {
+          if (!ready || JSON.stringify(expected) !== JSON.stringify(await projection())) throw new Error('Stale mock metadata');
+          publication = { publicationId: engine.newId(), releaseId: expected.releaseId }; return copy(publication);
+        },
+        publication: async () => { if (!publication) throw new Error('Publish Maker metadata first'); return copy(publication); },
+        readConfiguration: async id => configurations[id] ? copy(configurations[id]) : undefined,
+        saveConfiguration: async (value, etag) => {
+          if (!publication || value.metadataPublicationId !== publication.publicationId) throw new Error('Stale mock publication');
+          const previous = configurations[value.configurationId];
+          if ((previous ? previous.etag : '') !== etag) throw new Error('Stale mock configuration');
+          if (!(await projection()).resources.some(resource => resource.resourceId === value.resourceId)) throw new Error('Unknown mock resource');
+          configurations[value.configurationId] = { value: copy(value), itemId: 1, etag: etag + '1' };
+          return copy(configurations[value.configurationId]);
+        }
+      };
+      makerStores[solutionId] = storage;
+    }
+    return makerStores[solutionId];
+  },
   sharedDeploymentTargets: async () => [],
   deploymentTargets: async () => [],
   environment: undefined,
@@ -512,7 +640,8 @@ dataAdapter.request = async path => {
   const match = path.match(/guid'([^']+)'/);
   const list = match && site.filter(value => value.id === match[1])[0];
   if (!list) { throw new Error('Mock data list not found: ' + path); }
-  if (!path.includes('/items')) { return { Id: list.id, BaseTemplate: 100, ListItemEntityTypeFullName: 'SP.Data.MockItem' }; }
+  if (!path.includes('/items')) { return { Id: list.id, Title: list.title, ItemCount: (dataItems[list.id] || []).length,
+    RootFolder: { ServerRelativeUrl: list.url }, BaseTemplate: 100, ListItemEntityTypeFullName: 'SP.Data.MockItem' }; }
   const rows = dataItems[list.id] || [];
   const itemId = path.match(/items\((\d+)\)/);
   if (itemId) {
@@ -537,6 +666,7 @@ store.configureEnvironment = async () => {
 store.reviewData = (...args) => { dataAdapter.environment = store.environment; return dataAdapter.reviewData(...args); };
 store.browseDataItems = (...args) => dataAdapter.browseDataItems(...args);
 store.captureDataRows = (...args) => dataAdapter.captureDataRows(...args);
+store.reviewDataCapture = (...args) => dataAdapter.reviewDataCapture(...args);
 store.deployData = async () => { throw new Error('Browser fixture is read-only for data writes. Real adapter writes are covered by REST contract tests; use an authorized SE test farm for deployment.'); };
 store.securityPrincipals = async () => [
   { Id: 41, Title: 'Example Folder Owner', PrincipalType: 1 },
@@ -601,3 +731,59 @@ document.getElementById('setup-environment').onchange = event => {
 document.getElementById('setup-confirm-environment').onclick = () => { manager.configureEnvironment(); };
 window.simFixture = { engine, store, records, releases, versions, manager, documentContents, assetFiles, assetFolders, dataItems,
   package: modules.package, data: modules.data, accessMock, accessPane: () => accessPane };
+if (window.location.pathname === '/workflow-tests') {
+  window.setTimeout(() => manager.perform(async () => {
+    connected = true; store.environment = 'Dev'; confirmedEnvironment = 'Dev'; store.environmentReady = true;
+    const definition = engine.blankSolution();
+    definition.name = 'Workflow Test'; definition.abbreviation = 'WF';
+    const resource = engine.blankResource(); resource.name = 'Countries'; resource.url = 'Lists/WFCountries';
+    const code = engine.blankField(); code.internalName = 'Code'; code.title = 'Code'; code.enforceUniqueValues = true; code.indexed = true;
+    resource.fields = [code]; definition.resources = [resource];
+    definition.dataSets = [{ id: 'countries', name: 'Countries', resourceId: resource.id, keyFieldId: code.id, purpose: 'reference',
+      environments: ['Dev', 'Test', 'Production'], lookupDataSets: {}, rows: [
+        { id: 'us', values: { [code.id]: 'US', '$title': 'United States' } },
+        { id: 'gb', values: { [code.id]: 'GB', '$title': 'United Kingdom' } },
+        { id: 'fr', values: { [code.id]: 'FR', '$title': 'France' } }
+      ] }];
+    let stored = await store.save(definition);
+    stored = await store.publish(stored);
+    const plan = await store.compare(stored, false);
+    if (plan.blockers.length) throw new Error(plan.blockers.join('; '));
+    await store.apply(stored, plan, false, definition.name, () => {});
+    stored = await store.load(stored.rowId);
+    dataItems[stored.bindings[0].listId] = [
+      { Id: 1, Code: 'US', Title: 'United States', __metadata: { etag: '"1"' } },
+      { Id: 2, Code: 'GB', Title: 'UK - Edited In App', __metadata: { etag: '"1"' } },
+      { Id: 3, Code: 'CA', Title: 'Canada - Added In App', __metadata: { etag: '"1"' } }
+    ];
+    await manager.refresh();
+    await manager.setStored(stored, '');
+    manager.setState({ dataSetId: 'countries', tab: 'data', focusedTab: 'data' });
+    const fixtures = document.createElement('div'); fixtures.className = 'sim-toolbar';
+    const expressions = document.createElement('button'); expressions.textContent = 'Preview Import Expressions';
+    expressions.onclick = () => {
+      const source = modules.data.parseDataImport('Code,Source Name\nUS,Gold\nGB,Silver\n', true);
+      manager.setState({ dataImport: { source, fileName: 'workflow-test.csv', replace: false,
+        base: copy(manager.state.design), datasetId: 'countries' } });
+    };
+    const unchanged = document.createElement('button'); unchanged.textContent = 'Match Live Data To Dataset';
+    unchanged.onclick = () => {
+      dataItems[stored.bindings[0].listId] = definition.dataSets[0].rows.map((row, index) => ({
+        Id: index + 1, Code: row.values[code.id], Title: row.values.$title, __metadata: { etag: '"2"' }
+      }));
+      manager.setState({ dataReview: undefined, dataCapture: undefined, dataSelection: [], status: '' });
+    };
+    const library = document.createElement('button'); library.textContent = 'Preview Library Sample Import';
+    library.onclick = () => {
+      const base = copy(manager.state.design);
+      base.resources[0].kind = 'library'; base.resources[0].url = 'WorkflowDocuments';
+      base.dataSets[0].rows = []; base.dataSets[0].purpose = 'sample'; base.dataSets[0].environments = ['Dev', 'Test'];
+      const source = modules.data.parseDataImport('Code,Title,FilePath,FileMode\nDOC,Sample Document,Examples/Report.doc,Generate\n' +
+        'XLS,Sample Workbook,Examples/Report.xls,Generate\nPDF,Sample PDF,Examples/Report.pdf,Generate\n', true);
+      manager.setState({ design: base, dataImport: { source, fileName: 'library-samples.csv', replace: false,
+        base: copy(base), datasetId: 'countries' } });
+    };
+    fixtures.appendChild(expressions); fixtures.appendChild(unchanged); fixtures.appendChild(library);
+    document.body.insertBefore(fixtures, document.getElementById('app'));
+  }), 100);
+}

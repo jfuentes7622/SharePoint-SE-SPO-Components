@@ -1,12 +1,87 @@
 # SharePoint-SE-Components
 
-A collection of SharePoint Framework (SPFx) components, built and tested to work with SharePoint Server Subscription Edition (SE) using SPFx v1.5.1. These controls have also been tested and are working with SharePoint Online. This repository contains reusable web parts (and one application customizer extension) that can be deployed to SharePoint Online/Server and, where noted, Microsoft Teams.
+A collection of independent SharePoint Framework (SPFx) projects targeting SharePoint Server Subscription Edition (SE) first and preserving SharePoint Online support. The maintainer's tested deployment baseline is **SPFx 1.5.1**; this is a repository baseline, not a new Microsoft support guarantee. See the [SPFx baseline](docs/SPFx-Version.md) and [SE limitations](docs/SharePointSE-Limitations.md).
 
 All web-part property panes display the deployed solution version. Components with an **Enable diagnostics logging** setting write optional lifecycle and data-loading details to the browser console; genuine failures remain visible even when diagnostic logging is disabled.
 
+## Current Source Versions
+
+These are the current checked-out manifest versions, not proof that every package
+has been rebuilt, published or deployed. Older release notes below retain the
+versions at which their changes were introduced. Use the current project README
+and [deployment validation](docs/Deployment.md) when preparing an upgrade.
+
+| Project Guide | npm Version | Solution/Feature Version |
+|---|---|---|
+| [Accordion](Accordion/README.md) | `1.0.4` | `1.0.0.24` |
+| [Banner Clock](BannerClock/README.md) | `0.0.2` | `2.0.24.2` / `2.0.24.1` |
+| [Calendar](Calendar/README.md) | `1.1.11` | `1.1.0.45` |
+| [Carousel](Carousel/README.md) | `0.0.8` | `1.0.0.42` |
+| [Contacts](Contact/README.md) | `0.0.5` | `3.1.0.22` |
+| [Dynamic Forms](DynamicForms/README.md) | `1.0.58` | `1.0.0.128` |
+| [Event Registration](EventRegistration/README.md) | `1.3.0` | `1.3.0.1` |
+| [Flow Control](FlowControl/README.md) | `0.0.1` | `1.0.0.1` |
+| [Form Navigator](FormNavigator/README.md) | `1.0.4` | `1.0.0.6` |
+| [Full Width Control](FullWidthControl/README.md) | `1.0.4` | `1.0.0.5` |
+| [Grid Control](GridControl/README.md) | `1.0.138` | `1.0.0.138` |
+| [Link Button](LinkButton/README.md) | `0.0.4` | `2.0.2.17` |
+| [List Control](ListControl/README.md) | `1.0.135` | `1.0.0.135` |
+| [Marquee](Marquee/README.md) | `2.0.4` | `2.1.0.27` |
+| [Print Control](PrintControl/README.md) | `0.0.12` | `1.0.0.19` |
+| [Report Forms](ReportForms/README.md) | `1.0.63` | `1.0.0.93` |
+| [Script Editor](ScriptEditor/README.md) | `0.0.4` | `1.0.1.14` |
+| [Search Control](SearchControl/README.md) | `1.0.16` | `1.0.0.16` |
+| [Solution Manager](SolutionInfrastructure/README.md) | `1.0.104` | `1.0.0.104` |
+| [Tabs](Tab/README.md) | `2.0.6` | `3.1.0.39` |
+| [Tiles](Tiles/README.md) | `2.0.6` | `2.1.0.23` |
+
+Solution and feature versions match except Banner Clock, whose two versions are
+shown separately. These existing manifest identities and versions are unchanged.
+
+## Event Registration And Training
+
+[Event Registration](EventRegistration/README.md) supports Scheduled events and
+Anytime training with a Complete By deadline, Open/Restricted eligible attendees,
+and per-person Required/Optional assignments. Organization search uses SharePoint
+People Picker's configured identity providers, not only existing site users.
+The eligible roster is separate from actual assignments and seat bookings.
+
+**My Registrations** and **My Assignments** offer **Current** and **History**,
+including bookings made for you. Completion percentages use organizer-confirmed
+assignments; Waived/Withdrawn are excluded and an empty denominator is N/A.
+Organizers have a **Dashboard** with event/date/status filters, metrics,
+report details and matching CSV exports. Session attendance never automatically
+confirms training completion.
+
+Each list prefix owns a separate nine-list dataset in the same web. Use distinct
+prefixes for independent instances; use the same prefix across participant and
+organizer pages that should share records. Changing a prefix does not migrate
+existing records. Training upgrades may require non-destructive provisioning;
+the 1.3.0.1 history/dashboard update itself does not require list recreation.
+
+## Recent List, Grid And Form Updates
+
+- [List Control](ListControl/README.md) supports published-page and nested
+  navigation targets, immediate default-filter preview, hidden filter fields,
+  and New/Edit/View focus-and-scroll after publishing the requested record/mode.
+- [Grid Control](GridControl/README.md) supports reviewed document uploads,
+  required metadata, Generated Values and optional multi-lookup selection ordering.
+- [Dynamic Forms](DynamicForms/README.md) supports Generated Values, deferred
+  Dynamic Data sources, embedded-grid discovery, form/field clocks and optional
+  multi-lookup ordering. Grid and Dynamic Forms offer stacked or side-by-side
+  ordered selections with compact accessible actions.
+- [Report Forms](ReportForms/README.md) retains read-only record rendering with
+  deferred sources, embedded-list discovery and form/field clock settings.
+- [Calendar](Calendar/README.md) offers registration-page discovery, dialog/full-page
+  registration navigation and 12/24-hour clocks.
+
+These are client-control behaviors, not changes to SharePoint column security,
+server validation or native-form behavior. See each project guide for limitations,
+regression commands and required authenticated farm acceptance.
+
 ## Solution Manager
 
-[Solution Manager](docs/SolutionInfrastructure.md) is an independent
+[Solution Manager](SolutionInfrastructure/README.md) is an independent
 SPFx 1.5.1 web part for designing, versioning, comparing and provisioning solution
 lists/libraries without runtime PowerShell. It includes portable reference/sample
 datasets with destination Dev/Test/Production filtering, JSON import/export,
@@ -17,6 +92,32 @@ control validation, per-instance list-reference inventory and separately approve
 draft-page deployment. Data/page REST adapters and component rendering still
 require target-farm acceptance. See the documentation for scope,
 safeguards and required SharePoint SE acceptance tests.
+
+**Content Transfer** can copy acquired list items/library files directly from the
+source to an explicitly selected destination without storing the live dataset in
+the solution. Offline content archives support separately reviewed cross-origin
+transfer. Metadata preservation depends on destination capabilities, permissions
+and resolvable identities; it is not a guarantee of preserved IDs, full version
+history or permissions.
+
+**Data** instead manages pinned reference/sample datasets. Library imports support
+Upload, Generate and Update Existing File Metadata Only, with irrelevant controls
+disabled. Generate creates actual sample files; Metadata Only cannot create a
+library document without an existing destination file. Complete solution ZIPs
+carry pinned sample bytes; row JSON alone does not. See the
+[full operating guide](docs/SolutionInfrastructure.md).
+
+## Flow Control
+
+[Flow Control](FlowControl/README.md) runs ordered HTTP flow collections manually
+or after integrated controls confirm completed item operations. Each step must
+return final successful JSON before the next starts. Failures stop the collection
+without rolling back the already successful SharePoint operation or automatically
+retrying a POST.
+
+Windows-authenticated APIs, protected discovery, Entra authentication assets and
+Calendar native-form success publishers are operator prerequisites, not deployed
+infrastructure. Browser events are not authorization or durable server-side jobs.
 
 ## Central solution packages
 
@@ -38,10 +139,10 @@ The four controls with editable instance-name fields now assign page-scoped defa
 
 | Control | Default names | Solution version |
 |---|---|---|
-| ListControl | `ListControl1`, `ListControl2`, ... | `1.0.0.130` |
-| GridControl | `GridControl1`, `GridControl2`, ... | `1.0.0.130` |
-| DynamicForms | `DynamicForm1`, `DynamicForm2`, ... | `1.0.0.119` |
-| ReportForms | `ReportForm1`, `ReportForm2`, ... | `1.0.0.90` |
+| ListControl | `ListControl1`, `ListControl2`, ... | `1.0.0.135` |
+| GridControl | `GridControl1`, `GridControl2`, ... | `1.0.0.138` |
+| DynamicForms | `DynamicForm1`, `DynamicForm2`, ... | `1.0.0.128` |
+| ReportForms | `ReportForm1`, `ReportForm2`, ... | `1.0.0.93` |
 
 All four use the label **Web part name**, in a **Web part** section directly below
 the version banner and before Appearance/data/form settings. DynamicForms' former
@@ -61,7 +162,7 @@ case sensitivity. Page-metadata failures are logged and do not silently assign a
 potentially conflicting name. Workbench/legacy hosts without a page list item use
 their live canvas metadata and page-local reservations.
 
-All 19 projects were reviewed. Calendar, EventRegistration, FormNavigator,
+Calendar, EventRegistration, FormNavigator,
 SearchControl and Tab use titles/static labels or navigation identities rather than
 this editable instance-name field. Accordion, BannerClock (an application customizer),
 Carousel, Contact, FullWidthControl, LinkButton, Marquee, PrintControl, ScriptEditor
@@ -449,7 +550,8 @@ See [Customer Update - October 14, 2026](CUSTOMER-UPDATE-2026-10-14.md) for cust
 | [Carousel](#carousel) | Web Part | Auto-playing image carousel from a library | [Carousel/README.md](Carousel/README.md) |
 | [Contact](#contact) | Web Part | Filterable staff/contact directory cards | [Contact/README.md](Contact/README.md) |
 | [Dynamic Forms](#sharepointdform-dynamic-forms) | Web Part | No-code list form designer and runtime | [DynamicForms/README.md](DynamicForms/README.md) |
-| [Event Registration](EventRegistration/README.md) | Web Part | Event and series registration with capacity, waitlists, and organizer tools | [EventRegistration/README.md](EventRegistration/README.md) |
+| [Event Registration](EventRegistration/README.md) | Web Part | Event registration, restricted rosters, training assignments, participant history and organizer reporting | [EventRegistration/README.md](EventRegistration/README.md) |
+| [Flow Control](#flow-control) | Web Part | Ordered HTTP automation after confirmed item operations or manual invocation | [FlowControl/README.md](FlowControl/README.md) |
 | [Form Navigator](#form-navigator) | Web Part | Grouped direct navigation across Dynamic Forms and Report Forms | [FormNavigator/README.md](FormNavigator/README.md) |
 | [Full Width Control](#full-width-control) | Web Part | Expands the containing page section | [FullWidthControl/README.md](FullWidthControl/README.md) |
 | [GridControl](#gridcontrol) | Web Part | Designer-configured editable list grid | [GridControl/README.md](GridControl/README.md) |
@@ -460,6 +562,7 @@ See [Customer Update - October 14, 2026](CUSTOMER-UPDATE-2026-10-14.md) for cust
 | [Report Forms](#report-forms) | Web Part | Read-only report for a selected list item | [ReportForms/README.md](ReportForms/README.md) |
 | [ScriptEditor](#script-editor) | Web Part | Trusted custom HTML and JavaScript host | [ScriptEditor/README.md](ScriptEditor/README.md) |
 | [SearchControl](#search-control) | Web Part | Simple or advanced filtering for connected List Control and Grid Control instances | [SearchControl/README.md](SearchControl/README.md) |
+| [Solution Manager](#solution-manager) | Web Part | Versioned solution design, reviewed provisioning, content transfer and portable datasets | [SolutionInfrastructure/README.md](SolutionInfrastructure/README.md) |
 | [Tab](#tab) | Web Part | Tabbed organization for sections or web parts | [Tab/README.md](Tab/README.md) |
 | [Tiles](#tiles) | Web Part | Responsive clickable navigation tiles | [Tiles/README.md](Tiles/README.md) |
 
@@ -1179,7 +1282,15 @@ Use List Control, Grid Control, or Calendar as the selector, Report Forms as the
 
 ### Event operations
 
-Combine multiple Events lists in Calendar, apply filters and conditional styles, and connect selected events to Dynamic Forms for updates or Report Forms for read-only details.
+Combine multiple Events lists in Calendar, apply filters and conditional styles, and connect selected events to Dynamic Forms for updates or Report Forms for read-only details. Use Event Registration for named seat bookings or per-person training assignments, completion review, participant history and organizer dashboards.
+
+### Reviewed Provisioning And Automation
+
+Use Solution Manager to capture/design infrastructure, publish snapshots and review
+destination-specific changes before applying them. Use Content Transfer for live
+site-to-site data/files, or Data for intentionally packaged reference/sample rows.
+Use Flow Control for ordered follow-up HTTP operations; provide the required
+authenticated endpoints and never treat browser completion events as a security boundary.
 
 ### Portal navigation
 
@@ -1202,23 +1313,51 @@ Use BannerClock for centrally managed page chrome, Marquee for urgent or rotatin
 
 ## Building
 
-Each component is an independent SPFx solution with its own `package.json`, `gulpfile.js`, and `config/` folder. From within a component's folder:
+Each of the 21 components is an independent SPFx solution with its own
+`package.json`, `gulpfile.js`, and `config/` folder. The root package is validation
+tooling, not an SPFx application or npm workspace.
 
-```bash
-npm install
-npm i -g gulp
-gulp bundle --ship
-gulp package-solution --ship
+Run repository checks with Node 22+ and PowerShell 7 from the repository root:
+
+```powershell
+npm test
+$base = git rev-parse origin/main
+npm run validate-se -- --base $base
 ```
 
-See each component's own `README.md` for any component-specific build notes.
+Use the actual review base commit when it differs from `origin/main`.
+For component restores/builds, use isolated **Node 10.24.1 / npm 6.14.12** and the
+checked-in v1 lockfile. Do not restore legacy projects using modern npm or install
+a global Gulp as a workaround. Restore when dependencies are missing or manifests
+have changed; from the affected component's folder:
+
+```powershell
+npm ci
+npx gulp clean
+npx gulp build
+npx gulp bundle --ship
+npx gulp package-solution --ship
+```
+
+Check each exit code and run the project's documented tests. A legacy Karma
+zero-test exit is not passing coverage. Fresh production packaging copies the
+package to the sibling central collection; it does not deploy it.
+Switch back to the repository toolchain and inspect the fresh package:
+
+```powershell
+.\scripts\validate-package.ps1 -Project EventRegistration
+```
+
+Substitute the affected project name. Follow [Deployment](docs/Deployment.md)
+for required evidence, authorized App Catalog rollout and target-farm acceptance.
+The old Node runtime is end-of-life; do not use it for privileged persistent services.
 
 ## Package downloads
 
 Each deployable `.sppkg` is distributed in a ZIP containing the SharePoint package, component README, solution metadata, and license. The workflow also publishes the same files as a scoped npm package under [GitHub Packages](https://github.com/jfuentes7622/SharePoint-SE-Components/packages), but npm is not required to download or deploy a component.
 
 1. Build the component and commit its final file from `sharepoint/solution/*.sppkg` together with its version changes.
-2. Push the commit to GitHub.
+2. Push the working branch and obtain human PR review and required checks; never push directly to protected branches.
 3. Publish a GitHub release to publish every component, or run **Publish SPFx packages** from the Actions tab and choose one component or `all`.
 4. For a manual run, download the named artifact from the workflow run's **Artifacts** section. GitHub downloads it as a ZIP.
 5. For a published release, download the named `.zip` directly from the release's **Assets** section.

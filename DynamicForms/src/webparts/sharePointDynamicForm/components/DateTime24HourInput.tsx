@@ -4,6 +4,7 @@ export interface DateTime24HourInputProps {
   value: string;
   displayFormat: 'dateOnly' | 'timeOnly' | 'dateTime';
   minuteIncrement: number;
+  timeDisplayFormat?: '24hour' | '12hour';
   disabled?: boolean;
   required?: boolean;
   ariaLabel: string;
@@ -31,13 +32,16 @@ function getParts(value: string, displayFormat: string): { date: string; hour: s
 
 export const DateTime24HourInput: React.StatelessComponent<DateTime24HourInputProps> = (props) => {
   var parts = getParts(props.value, props.displayFormat);
+  var twelveHour = props.timeDisplayFormat === '12hour';
+  var period = Number(parts.hour) >= 12 ? 'PM' : 'AM';
+  var displayHour = parts.hour && twelveHour ? String(Number(parts.hour) % 12 || 12) : parts.hour;
   var increment = [1, 5, 10, 15].indexOf(Number(props.minuteIncrement)) >= 0
     ? Number(props.minuteIncrement) : 5;
   var hours: string[] = [];
   var minutes: string[] = [];
   var index: number;
-  for (index = 0; index < 24; index += 1) {
-    hours.push(pad(index));
+  for (index = twelveHour ? 1 : 0; index < (twelveHour ? 13 : 24); index += 1) {
+    hours.push(twelveHour ? String(index) : pad(index));
   }
   for (index = 0; index < 60; index += increment) {
     minutes.push(pad(index));
@@ -93,12 +97,15 @@ export const DateTime24HourInput: React.StatelessComponent<DateTime24HourInputPr
         />
       )}
       <select
-        value={parts.hour}
+        value={displayHour}
         disabled={props.disabled}
         required={props.required}
-        aria-label={props.ariaLabel + ' hour (24-hour)'}
+        aria-label={props.ariaLabel + (twelveHour ? ' Hour (12-Hour)' : ' Hour (24-Hour)')}
         style={selectStyle}
-        onChange={(event) => emit(parts.date, event.currentTarget.value, parts.minute)}
+        onChange={(event) => {
+          var hour = event.currentTarget.value;
+          emit(parts.date, hour && twelveHour ? pad(Number(hour) % 12 + (period === 'PM' ? 12 : 0)) : hour, parts.minute);
+        }}
       >
         <option value="">HH</option>
         {hours.map((hour) => <option key={hour} value={hour}>{hour}</option>)}
@@ -115,6 +122,14 @@ export const DateTime24HourInput: React.StatelessComponent<DateTime24HourInputPr
         <option value="">mm</option>
         {minutes.map((minute) => <option key={minute} value={minute}>{minute}</option>)}
       </select>
+      {twelveHour && (
+        <select value={period} disabled={props.disabled} aria-label={props.ariaLabel + ' AM/PM'} style={selectStyle}
+          onChange={(event) => emit(parts.date,
+            pad(Number(parts.hour || 0) % 12 + (event.currentTarget.value === 'PM' ? 12 : 0)), parts.minute)}>
+          <option value="AM">AM</option>
+          <option value="PM">PM</option>
+        </select>
+      )}
     </div>
   );
 };

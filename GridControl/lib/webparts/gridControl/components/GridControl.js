@@ -4395,21 +4395,43 @@ var GridControl = (function (_super) {
             var lookupOptions = this.state.lookupOptionsByField[metadata.internalName.toLowerCase()] || [];
             if (metadata.allowMultiple) {
                 var selectedLookupIds = Array.isArray(value) ? value.map(function (entry) { return String(entry); }) : [];
-                control = (React.createElement("div", { title: metadata.description }, lookupOptions.map(function (option) { return (React.createElement("label", { key: String(option.id), style: { display: 'block' } },
-                    React.createElement("input", { type: "checkbox", checked: selectedLookupIds.indexOf(String(option.id)) >= 0, onChange: function (ev) {
-                            var nextIds = selectedLookupIds.slice(0);
-                            var optionId = String(option.id);
-                            var optionIndex = nextIds.indexOf(optionId);
-                            if (ev.currentTarget.checked && optionIndex < 0) {
-                                nextIds.push(optionId);
-                            }
-                            else if (!ev.currentTarget.checked && optionIndex >= 0) {
-                                nextIds.splice(optionIndex, 1);
-                            }
-                            _this.updateEditingValue(metadata.internalName, nextIds);
-                        } }),
-                    " ",
-                    option.text)); })));
+                var lookupSelectionOrderingEnabled = config.enableSelectionOrdering === true && (metadata.typeAsString === 'Lookup' || metadata.typeAsString === 'LookupMulti');
+                var moveLookupSelection = function (index, offset) {
+                    var nextIds = selectedLookupIds.slice(0);
+                    var movedId = nextIds.splice(index, 1)[0];
+                    nextIds.splice(index + offset, 0, movedId);
+                    _this.updateEditingValue(metadata.internalName, nextIds);
+                };
+                control = (React.createElement("div", { title: metadata.description },
+                    React.createElement("div", { className: lookupSelectionOrderingEnabled && config.selectionOrderingLayout === 'sideBySide' ? 'gc-lookup-selection-side-by-side' : undefined },
+                        React.createElement("div", null, lookupOptions.map(function (option) { return (React.createElement("label", { key: String(option.id), style: { display: 'block' } },
+                            React.createElement("input", { type: "checkbox", checked: selectedLookupIds.indexOf(String(option.id)) >= 0, onChange: function (ev) {
+                                    var nextIds = selectedLookupIds.slice(0);
+                                    var optionId = String(option.id);
+                                    var optionIndex = nextIds.indexOf(optionId);
+                                    if (ev.currentTarget.checked && optionIndex < 0) {
+                                        nextIds.push(optionId);
+                                    }
+                                    else if (!ev.currentTarget.checked && optionIndex >= 0) {
+                                        nextIds.splice(optionIndex, 1);
+                                    }
+                                    _this.updateEditingValue(metadata.internalName, nextIds);
+                                } }),
+                            " ",
+                            option.text)); })),
+                        lookupSelectionOrderingEnabled && (React.createElement("div", { className: "gc-ordered-lookup" },
+                            selectedLookupIds.length === 0 && React.createElement("div", null, strings.LookupOrderEmpty),
+                            React.createElement("ol", { "aria-label": metadata.title + ' - ' + strings.LookupSelectedItems, "aria-live": "polite" }, selectedLookupIds.map(function (selectedId, index) {
+                                var selectedOption = lookupOptions.filter(function (option) { return String(option.id) === selectedId; })[0];
+                                var selectedText = selectedOption ? selectedOption.text : selectedId;
+                                return React.createElement("li", { key: selectedId },
+                                    React.createElement("div", null,
+                                        React.createElement("span", null, selectedText),
+                                        React.createElement("div", { className: "gc-lookup-order-actions" },
+                                            React.createElement("button", { type: "button", className: _this.getCommandButtonClass(undefined, true), disabled: _this.state.saving || index === 0, title: strings.LookupMoveUp + ': ' + selectedText, "aria-label": strings.LookupMoveUp + ': ' + selectedText, onClick: function () { return moveLookupSelection(index, -1); } }, _this.renderCommandContent('ChevronUp', strings.LookupMoveUp, true)),
+                                            React.createElement("button", { type: "button", className: _this.getCommandButtonClass(undefined, true), disabled: _this.state.saving || index === selectedLookupIds.length - 1, title: strings.LookupMoveDown + ': ' + selectedText, "aria-label": strings.LookupMoveDown + ': ' + selectedText, onClick: function () { return moveLookupSelection(index, 1); } }, _this.renderCommandContent('ChevronDown', strings.LookupMoveDown, true)),
+                                            React.createElement("button", { type: "button", className: _this.getCommandButtonClass(undefined, true), disabled: _this.state.saving, title: strings.LookupRemove + ': ' + selectedText, "aria-label": strings.LookupRemove + ': ' + selectedText, onClick: function () { return _this.updateEditingValue(metadata.internalName, selectedLookupIds.filter(function (id) { return id !== selectedId; })); } }, _this.renderCommandContent('Cancel', strings.LookupRemove, true)))));
+                            })))))));
             }
             else {
                 control = (React.createElement("select", { value: String(value || ''), title: metadata.description, onChange: function (ev) { return _this.updateEditingValue(metadata.internalName, ev.currentTarget.value); } },

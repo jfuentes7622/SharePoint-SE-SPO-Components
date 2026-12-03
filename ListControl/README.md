@@ -2,6 +2,32 @@
 
 SPFx 1.5.1 list control web part for SharePoint Server Subscription Edition.
 
+## Current Version And Deployment
+
+- npm package: `1.0.135`; SharePoint solution/feature: `1.0.0.135`.
+- Package output: `sharepoint/solution/SPS-list-control.sppkg`.
+
+Use isolated Node 10.24.1 / npm 6.14.12 and the [SPFx 1.5.1 baseline](../docs/SPFx-Version.md).
+Follow [deployment validation](../docs/Deployment.md) for root checks, fresh package
+inspection, central package copies and authorized SE-farm acceptance. Release-specific
+versions below identify when a change was introduced, not the currently installed app.
+
+## New, Edit And View Navigation
+
+Solution/feature `1.0.0.135` (npm `1.0.135`) makes **New**, **Edit** and **View** focus and scroll to
+the configured **Navigation Target**, using the same behavior as **Go To Details**.
+The record ID and requested mode are published first, exactly once. **Edit** and
+**View** still require a selected record; clicking a row alone does not navigate.
+With no target configured, these commands retain their existing behavior without
+scrolling. Missing or hidden targets show an accessible error (beside the toolbar
+for **New**, on the selected row for **Edit**/**View**); the selected record and
+requested mode remain intact. Tabs are focused without changing the active tab.
+
+Regression check: `node tests/rowNavigation.test.js` from the repository root.
+Verify **New**, **Edit** and **View** on a long published page with the connected
+form below the list, including no target and missing/hidden targets.
+Local validation is not SharePoint SE deployment evidence.
+
 ## Immediate Default-Filter Preview
 
 Solution/feature `1.0.0.133` (npm `1.0.133`) reloads records when default
@@ -133,7 +159,7 @@ It is not SharePoint SE deployment validation.
 
 ## Matching document folders
 
-Current release: npm `1.0.130`, solution/feature `1.0.0.130`.
+Current release: npm `1.0.135`, solution/feature `1.0.0.135`.
 
 **Web part name** defaults to `ListControl1`, `ListControl2`, etc. on the page.
 It is the first editable setting, in **Web part** directly below the version banner.
@@ -435,9 +461,11 @@ When embedded in Report Forms, ListControl accepts a transient parent filter wit
 ## Commands
 
 ```powershell
-npm install
-gulp bundle --ship
-gulp package-solution --ship
+npm ci
+npx gulp clean
+npx gulp build
+npx gulp bundle --ship
+npx gulp package-solution --ship
 ```
 
 The deployable package is generated under `sharepoint/solution/`.

@@ -7,6 +7,9 @@ import { ManagerModal } from './ManagerDialog';
 import { PowerPlatformEnvironments } from './PowerPlatformEnvironments';
 import { PowerPlatformWorkerSettings } from './PowerPlatformWorkerSettings';
 import { ManagedColumnsPanel } from './ManagedColumnsPanel';
+import { PortableSettingsPanel } from './PortableSettingsPanel';
+import { ThemeManager } from './ThemeManager';
+import { MakerStorageSettings } from './MakerStorageSettings';
 import { TargetManagementDialog, TargetManagementList, targetManagementButton } from './TargetManagement';
 
 export interface IGlobalSettingsDialogProps {
@@ -23,6 +26,10 @@ export interface IGlobalSettingsDialogState {
   reviewHeight?: number;
   editor?: 'add' | 'edit' | 'delete';
   selected?: SharedDeploymentTarget;
+  themeDirty?: boolean;
+  managedDirty?: boolean;
+  portableDirty?: boolean;
+  managedRefresh?: boolean;
 }
 export class GlobalSettingsDialog extends React.Component<IGlobalSettingsDialogProps, IGlobalSettingsDialogState> {
   private mounted: boolean = false;
@@ -40,11 +47,11 @@ export class GlobalSettingsDialog extends React.Component<IGlobalSettingsDialogP
     const targets = await this.props.store.sharedDeploymentTargets();
     if (this.mounted) { this.setState({ targets, loaded: true }); }
   }
-  private perform(action: () => Promise<void>): void {
-    if (this.working) { return; }
+  private perform(action: () => Promise<void>): Promise<void> {
+    if (this.working) { return Promise.reject(new Error(strings.GlobalWorking)); }
     this.working = true;
     this.setState({ busy: true, error: '', status: '' });
-    action().then(() => {
+    return action().then(() => {
       this.working = false;
       if (this.mounted) { this.setState({ busy: false }); }
     }, error => {
@@ -110,13 +117,29 @@ export class GlobalSettingsDialog extends React.Component<IGlobalSettingsDialogP
     const state = this.state;
     const target = state.sharedReview && state.sharedReview.target;
     return <ManagerModal title={strings.GlobalSettingsTitle} help={strings.GlobalSettingsHelp} className="sim-global-settings"
-      useSiteTheme={this.props.useSiteTheme} onClose={() => { if (!state.busy) { this.props.onClose(); } }}>
+      useSiteTheme={this.props.useSiteTheme} onClose={() => {
+        if (!state.busy && !state.themeDirty && !state.managedDirty && !state.portableDirty) { this.props.onClose(); }
+      }}>
       <div className="sim-dialog-body" aria-busy={state.busy} ref={element => this.dialogBody = element}>
         <p><strong>{strings.GlobalStorageUrl}</strong> <code>{this.props.store.storageWebUrl}</code></p>
         {!state.editor && !!state.error && <p className="sim-error" role="alert">{state.error}</p>}
         {!!state.status && <p role="status">{state.status}</p>}
         {state.busy && <p role="status">{strings.GlobalWorking}</p>}
-        <ManagedColumnsPanel store={this.props.store} disabled={state.busy}
+        {state.themeDirty && <p role="status">{strings.ThemeUnsaved}</p>}
+        <MakerStorageSettings key={this.props.store.storageWebUrl} store={this.props.store} disabled={state.busy}
+          execute={action => this.perform(action)} renderButton={(label, icon, action, disabled) => this.button(label, icon, action, disabled)} />
+        <ThemeManager key={String(!!state.managedRefresh)} store={this.props.store} disabled={state.busy || !!state.portableDirty}
+          execute={action => this.perform(action)}
+          onDirtyChange={themeDirty => this.setState({ themeDirty })}
+          renderButton={(label, icon, action, disabled) => this.button(label, icon, action, disabled)} />
+        <ManagedColumnsPanel store={this.props.store} disabled={state.busy || !!state.portableDirty}
+          useSiteTheme={this.props.useSiteTheme} refreshKey={state.managedRefresh}
+          onDirtyChange={managedDirty => this.setState({ managedDirty })}
+          renderButton={(label, icon, action, disabled) => this.button(label, icon, action, disabled)} />
+        <PortableSettingsPanel store={this.props.store} disabled={state.busy || !!state.managedDirty || !!state.themeDirty}
+          execute={action => this.perform(action)}
+          onDirtyChange={portableDirty => this.setState({ portableDirty })}
+          onApplied={() => this.setState({ managedRefresh: !this.state.managedRefresh })}
           renderButton={(label, icon, action, disabled) => this.button(label, icon, action, disabled)} />
         <PowerPlatformEnvironments store={this.props.store} disabled={state.busy}
           useSiteTheme={this.props.useSiteTheme} buttonDisplayMode={this.props.buttonDisplayMode}
@@ -177,7 +200,8 @@ export class GlobalSettingsDialog extends React.Component<IGlobalSettingsDialogP
         </TargetManagementDialog>}
         {state.targets.length >= 50 && <p>{strings.GlobalCatalogFull}</p>}
       </div>
-      <footer className="sim-toolbar">{this.button(strings.GlobalClose, 'Cancel', this.props.onClose)}</footer>
+      <footer className="sim-toolbar">{this.button(strings.GlobalClose, 'Cancel', this.props.onClose,
+        !!state.themeDirty || !!state.managedDirty || !!state.portableDirty)}</footer>
     </ManagerModal>;
   }
 }

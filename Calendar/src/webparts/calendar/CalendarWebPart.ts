@@ -53,6 +53,7 @@ export interface ICalendarWebPartProps {
   listName: string;
   dataSources: ICalendarDataSource[];
   defaultView: string;
+  timeDisplayFormat?: '24hour' | '12hour';
   showWeekends: boolean;
   showMonthEventStartTime: boolean;
   showMonthEventDuration: boolean;
@@ -452,6 +453,7 @@ export default class CalendarWebPart extends BaseClientSideWebPart<ICalendarWebP
           };
         }),
         defaultView: this.properties.defaultView || 'dayGridMonth',
+        timeDisplayFormat: this.properties.timeDisplayFormat === '12hour' ? '12hour' : '24hour',
         showWeekends: this.properties.showWeekends !== false,
         showMonthEventStartTime: this.properties.showMonthEventStartTime === true,
         showMonthEventDuration: this.properties.showMonthEventDuration === true,
@@ -1208,13 +1210,6 @@ export default class CalendarWebPart extends BaseClientSideWebPart<ICalendarWebP
     return normalized || defaultValue;
   }
 
-  private validateRegistrationPageUrl(value: string): string {
-    if (this.properties.enableRegistration === true && !String(value || '').trim()) {
-      return strings.RegistrationPageUrlRequired;
-    }
-    return '';
-  }
-
   private validateRegistrationParameterName(value: string, otherPropertyName: string): string {
     var normalized = String(value || '').trim().replace(/^[?&]+/, '').toLowerCase();
     if (!normalized) {
@@ -1667,10 +1662,22 @@ export default class CalendarWebPart extends BaseClientSideWebPart<ICalendarWebP
       { key: 'timeGridDay', text: strings.ViewDayLabel },
       { key: 'listWeek', text: strings.ViewListLabel }
     ];
+    const timeFormatField = PropertyPaneDropdown('timeDisplayFormat', {
+      label: strings.TimeDisplayFormatLabel,
+      options: [{ key: '24hour', text: strings.TimeDisplayFormat24 }, { key: '12hour', text: strings.TimeDisplayFormat12 }],
+      selectedKey: this.properties.timeDisplayFormat === '12hour' ? '12hour' : '24hour'
+    });
     const listOptions: IPropertyPaneDropdownOption[] = this._lists.map((list) => {
       return { key: list.key, text: list.text };
     });
     const savedLinkTargetPageUrl = String(this.properties.linkTargetPageUrl || '');
+    const savedRegistrationPageUrl = String(this.properties.registrationPageUrl || '');
+    const registrationPageOptions: IDropdownOption[] = [{ key: '', text: strings.RegistrationPagePlaceholder }]
+      .concat(this._sitePages.filter((page: IDropdownOption) => String(page.key) !== '__defaultForm__'));
+    if (savedRegistrationPageUrl
+      && !registrationPageOptions.some((page: IDropdownOption) => String(page.key) === savedRegistrationPageUrl)) {
+      registrationPageOptions.push({ key: savedRegistrationPageUrl, text: savedRegistrationPageUrl + ' (saved URL)' });
+    }
     const linkTargetPageOptions: IDropdownOption[] = this._sitePages.slice();
     if (savedLinkTargetPageUrl && savedLinkTargetPageUrl !== '__defaultForm__'
       && !linkTargetPageOptions.some((page: IDropdownOption) => String(page.key) === savedLinkTargetPageUrl)) {
@@ -1828,6 +1835,7 @@ export default class CalendarWebPart extends BaseClientSideWebPart<ICalendarWebP
                   options: viewOptions,
                   selectedKey: this.properties.defaultView || 'dayGridMonth'
                 }),
+                timeFormatField,
                 PropertyPaneToggle('showWeekends', {
                   label: strings.ShowWeekendsFieldLabel,
                   checked: this.properties.showWeekends !== false
@@ -1962,10 +1970,10 @@ export default class CalendarWebPart extends BaseClientSideWebPart<ICalendarWebP
                   checked: this.properties.enableRegistration === true
                 }),
                 ...(this.properties.enableRegistration === true ? [
-                  PropertyPaneTextField('registrationPageUrl', {
+                  PropertyPaneDropdown('registrationPageUrl', {
                     label: strings.RegistrationPageUrlLabel,
-                    placeholder: strings.RegistrationPageUrlPlaceholder,
-                    onGetErrorMessage: this.validateRegistrationPageUrl.bind(this)
+                    options: registrationPageOptions,
+                    selectedKey: savedRegistrationPageUrl
                   }),
                   PropertyPaneTextField('registrationSessionIdParam', {
                     label: strings.RegistrationSessionIdParamLabel,

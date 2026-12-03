@@ -29,12 +29,16 @@ import { AssetPreview } from './AssetPreview';
 import { AssetDeploymentPlan } from '../solutionAssets';
 import { SolutionDocument, solutionAssets } from '../engine';
 import { PageControlVersionTable } from './PageControlVersionTable';
-import { MigrationPanel } from './MigrationPanel';
-import { ContentTransferPanel } from './ContentTransferPanel';
+import { ContentTransferWorkspace } from './ContentTransferWorkspace';
 import { ManagedColumnsPanel } from './ManagedColumnsPanel';
 import { InventoryPanel } from './InventoryPanel';
 import { SolutionInventoryReader } from '../solutionInventoryReader';
 import { DataImportDialog } from './DataImportDialog';
+import { LibraryImportOptions, planLibraryImport, libraryPreviewFiles, materializeLibraryFiles, pruneSampleDocuments } from '../libraryData';
+import { DataImportFile } from '../dataEngine';
+import { ExistingListImportDialog } from './ExistingListImportDialog';
+import { PortableSettingsPanel } from './PortableSettingsPanel';
+import { PortableSettings } from '../portableSettings';
 import { CompareResolutionDialog, ResolutionAction } from './CompareResolutionDialog';
 import { CompareRow, ColumnCopyReview, ColumnRecreationReview, compareRows } from '../columnResolution';
 import { pendingColumnResolution } from '../engine';
@@ -59,6 +63,7 @@ import { TargetBatchPanel } from './TargetBatchPanel';
 import { SolutionDeploymentPanel } from './SolutionDeploymentPanel';
 import { ControlVersionFinding, evaluatePageControlVersions } from '../pageControlVersions';
 import { DataDeploymentPlan, DataCandidate, DataImportSource, DataColumnMapping, DataImportDateOptions, DataChoiceResolution, parseDataImport, autoDataMapping, reviewMappedDataImport, mergeDataRows, dataFileRows, dataDeploymentRequiresName } from '../dataEngine';
+import { DataCaptureReview } from '../dataCapture';
 import './Manager.css';
 
 export interface IManagerSetupState { busy: boolean; dirty: boolean; connected: boolean; locked: boolean; canRepairCreation: boolean; }
@@ -74,7 +79,7 @@ export interface IManagerProps {
   onSolutionSelection?: (rowId: number) => Promise<void>;
 }
 export interface ISummary { Id: number; Title: string; SolutionId: string; }
-export type ManagerTab = 'settings' | 'resources' | 'data' | 'documents' | 'assets' | 'pages' | 'security' | 'plan' | 'deployment' | 'history' | 'runs' | 'advanced' | 'issues' | 'operations' | 'inventory' | 'powerPlatform';
+export type ManagerTab = 'settings' | 'resources' | 'data' | 'documents' | 'assets' | 'pages' | 'security' | 'plan' | 'deployment' | 'history' | 'runs' | 'advanced' | 'issues' | 'operations' | 'inventory' | 'powerPlatform' | 'contentTransfer';
 export interface IManagerTab { key: ManagerTab; label: string; icon: string; disabled: boolean; }
 export type RunHistoryMetadata = Pick<RunReport, 'id' | 'releaseId' | 'started' | 'finished' | 'status' | 'source' | 'sourceVersion' | 'operationKind'>;
 export interface IManagerState {
@@ -97,6 +102,8 @@ export interface IManagerState {
   settingsOpen?: boolean; solutionSearch?: string; busyDismissed?: boolean;
   copyStructureOpen?: boolean; resourceSchemaOpen?: boolean;
   connected: boolean; busy: boolean; error: string; status: string;
+  errorContext?: { solutionId: string; target: string; tab: ManagerTab };
+  importedPortableSettings?: PortableSettings; portableImportStored?: StoredSolution; portableSettingsOpen?: boolean; portableSettingsDirty?: boolean;
   operationProgress?: ManagerProgress; operationTitle?: string; elapsed?: number;
   captures?: CaptureRegistration[]; resourceCapture?: ResourceCaptureReview;
   summaries: ISummary[]; stored?: StoredSolution; design?: SolutionDefinition;
@@ -107,6 +114,7 @@ export interface IManagerState {
   resourceExportReview?: { solutionId: string; definition: ResourceDefinition };
   resourceTransfer?: { source: ResourceDefinition; base: SolutionDefinition; conflict: boolean };
   dataImport?: { source: DataImportSource; fileName: string; replace: boolean; base: SolutionDefinition; datasetId: string };
+  existingListImport?: { base: SolutionDefinition; datasetId: string; replace: boolean };
   snapshotPublished?: boolean;
   resolution?: { issue: PlanIssue; action: ResolutionAction; review?: ColumnCopyReview; recreation?: ColumnRecreationReview };
   queuedResolutions?: DeferredResolution[];
@@ -139,6 +147,10 @@ export interface IManagerState {
   packagePageValidation?: PageDeploymentPlan; packageAssetValidation?: AssetDeploymentPlan; pageUpdatesApproved?: boolean; pageConfirmation?: string;
   dataSetId?: string; dataReview?: DataDeploymentPlan; dataConfirmation?: string; dataAcknowledged?: boolean; productionSamplesApproved?: boolean;
   dataCandidates?: DataCandidate[]; dataSelection?: number[];
+  dataReviewOpen?: boolean; dataReviewContext?: string;
+  dataExport?: { datasetId: string; base: SolutionDefinition; context: string; reviewed: boolean };
+  dataCapture?: { review: DataCaptureReview; datasetId: string; base: SolutionDefinition; context: string };
+  dataCaptureOpen?: boolean;
   pageCreation?: PageCreationPlan;
   pageSetupApproved?: string;
   newPageOpen?: boolean; pageEditId?: string; pageTitle?: string; pageFileName?: string; pageDescription?: string; pageCaptureSummary?: string;
@@ -201,7 +213,7 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
       documentCategory: '', documentDescription: '', packageSource: 'draft', releases: [], packageReviewed: false, packageConfirmation: ''
     };
     this.unload = event => {
-      if (this.working || this.dirty() || this.state.pendingPackage || this.state.viewEditor || this.state.resourceTransfer || this.state.dataImport || this.state.resolution || this.state.resourcePicker || this.state.solutionExport || this.state.resourceCapture || this.state.historyRestore || this.state.historyReport) {
+      if (this.working || this.dirty() || this.state.existingListImport || this.state.portableSettingsOpen || this.state.pendingPackage || this.state.viewEditor || this.state.resourceTransfer || this.state.dataImport || this.state.resolution || this.state.resourcePicker || this.state.solutionExport || this.state.resourceCapture || this.state.historyRestore || this.state.historyReport) {
         event.preventDefault();
         event.returnValue = 'Changes or provisioning are in progress.';
         return event.returnValue;
@@ -232,6 +244,23 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
   }
 
   public componentDidUpdate(): void {
+    if (this.state.dataReview && this.state.dataReviewContext !== this.dataContextKey()) {
+      this.setState({ dataReview: undefined, dataReviewOpen: false, dataReviewContext: '', dataAcknowledged: false,
+        dataConfirmation: '', productionSamplesApproved: false });
+      return;
+    }
+    if (this.state.dataExport && (!equal(this.state.dataExport.base, this.state.design) || this.state.dataExport.context !== this.dataContextKey() ||
+      this.state.dataExport.datasetId !== this.state.dataSetId)) {
+      this.setState({ dataExport: undefined }); return;
+    }
+    if (this.state.dataCapture && (!equal(this.state.dataCapture.base, this.state.design) || this.state.dataCapture.context !== this.dataContextKey() ||
+      this.state.dataCapture.datasetId !== this.state.dataSetId)) {
+      this.setState({ dataCapture: undefined, dataCaptureOpen: false, dataSelection: [] }); return;
+    }
+    if (!this.state.busy && this.state.dataReview && this.dataReadiness().approvalReason &&
+      (this.state.dataAcknowledged || this.state.dataConfirmation || this.state.productionSamplesApproved)) {
+      this.setState({ dataAcknowledged: false, dataConfirmation: '', productionSamplesApproved: false }); return;
+    }
     if (this.state.historyReport && (!this.state.design || this.state.historyReport.solutionId !== this.state.design.id || this.state.targetStore)) {
       this.closeRunReport();
       return;
@@ -255,7 +284,7 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
       if (host) { host.className = this.surfaceClass(host === this.snapshotDialogHost ? 'sim-snapshot-host' : 'sim-modal-host'); }
     });
     const setup: IManagerSetupState = {
-      busy: this.working || this.state.busy, dirty: this.dirty() || !!this.state.historyReport || !!this.state.previewAsset || !!this.state.settingsOpen || !!this.state.targetsOpen || !!this.state.definitionCheck || !!this.state.copyStructureOpen || !!this.state.resourceSchemaOpen || !!this.state.pendingPackage || !!this.state.resourceTransfer || !!this.state.dataImport || !!this.state.resolution || !!this.state.resourcePicker || !!this.state.solutionExport || !!this.state.resourceCapture || !!this.state.historyRestore || !!this.state.historyPreviewOpen, connected: this.state.connected,
+      busy: this.working || this.state.busy, dirty: this.dirty() || !!this.state.dataExport || !!this.state.dataReviewOpen || !!this.state.dataCaptureOpen || !!this.state.existingListImport || !!this.state.portableSettingsOpen || !!this.state.historyReport || !!this.state.previewAsset || !!this.state.settingsOpen || !!this.state.targetsOpen || !!this.state.definitionCheck || !!this.state.copyStructureOpen || !!this.state.resourceSchemaOpen || !!this.state.pendingPackage || !!this.state.resourceTransfer || !!this.state.dataImport || !!this.state.resolution || !!this.state.resourcePicker || !!this.state.solutionExport || !!this.state.resourceCapture || !!this.state.historyRestore || !!this.state.historyPreviewOpen, connected: this.state.connected,
       locked: !!this.state.stored && !!this.state.stored.runId,
       canRepairCreation: !!this.state.selectedRowId && (!this.state.stored || this.state.stored.rowId !== this.state.selectedRowId)
     };
@@ -383,8 +412,8 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
       return <SolutionExportDialog name={this.state.design.name} sources={exported.sources} error={this.state.error}
         issuesAvailable={exported.issuesAvailable}
         onEvidenceReview={mode => this.props.store.issues.evidenceReview(this.state.stored.definition.id, mode)}
-        onOperationsExport={(source, format, issueMode, observation, history, evidence) => this.exportSelection(source, format, issueMode, observation, history, evidence)}
-        onExport={(source, format) => this.exportSelection(source, format)} onCancel={() => this.closeUtilityDialog()}
+        onOperationsExport={(source, format, issueMode, observation, history, evidence, portable) => this.exportSelection(source, format, issueMode, observation, history, evidence, portable)}
+        onExport={(source, format, portable) => this.exportSelection(source, format, 'none', false, false, undefined, portable)} onCancel={() => this.closeUtilityDialog()}
         renderButton={(label, icon, action, disabled) => this.button(label, icon, action, disabled)} />;
     }
     return undefined;
@@ -479,7 +508,7 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
     });
   }
   private async exportSelection(source: string, format: string, issueMode: 'none' | 'all' | 'open' = 'none', observation: boolean = false,
-    history: boolean = false, evidence?: IssueEvidenceReview[]): Promise<void> {
+    history: boolean = false, evidence?: IssueEvidenceReview[], portable: boolean = false): Promise<void> {
     let completed = false;
     await this.perform(async () => {
       const reviewed = this.state.solutionExport;
@@ -490,6 +519,10 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
         ? await this.props.store.release(this.state.stored) : await this.props.store.publishedDefinition(this.state.stored, source);
       if (format === 'zip') {
         const contents = await this.props.store.packageContents(definition);
+        if (portable) {
+          contents.portableSettings = await this.props.store.exportedPortableSettings(
+            this.state.stored, true, true, true, definition.releaseId || undefined);
+        }
         if (issueMode !== 'none' || observation || history) {
           contents.operations = await this.props.store.exportedOperations(this.state.stored, issueMode, observation, history);
           if (evidence) {
@@ -550,7 +583,8 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
     if (!pending) { return undefined; }
     return <DataImportDialog solution={pending.base} dataset={pending.base.dataSets.filter(value => value.id === pending.datasetId)[0]}
       source={pending.source} fileName={pending.fileName} replace={pending.replace}
-      onCancel={() => this.closeDataImport()} onImport={(mappings, dates, choices) => this.commitDataImport(mappings, dates, choices)}
+      readFile={(file, maximum) => this.readBytes(file, maximum)}
+      onCancel={() => this.closeDataImport()} onImport={(mappings, dates, choices, library, files) => this.commitDataImport(mappings, dates, choices, library, files)}
       renderButton={(label, icon, action, disabled) => this.button(label, icon, action, disabled)} />;
   }
 
@@ -818,13 +852,14 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
     console.log('[SolutionInfrastructure] ' + message);
   }
 
-  private async perform(action: () => Promise<void>, operationTitle: string = strings.Working, progressOverride?: ManagerProgress): Promise<void> {
+  private async perform(action: () => Promise<void>, operationTitle: string = strings.Working, progressOverride?: ManagerProgress, localFailure: boolean = false): Promise<void> {
     if (this.working) {
       console.error('[SolutionInfrastructure] ' + strings.OperationInProgress);
       if (this.mounted) { this.setState({ error: strings.OperationInProgress }); }
       return;
     }
     this.working = true;
+    const errorContext = { solutionId: this.state.design && this.state.design.id || '', target: this.props.store.webUrl, tab: this.state.tab };
     const started = Date.now();
     const previousProgress = this.props.store.onProgress;
     this.props.store.onProgress = progress => {
@@ -833,7 +868,7 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
     this.initialBusyReport = this.state.report;
     // Disabling the fieldset can blur the initiating control before componentDidUpdate.
     if (typeof document !== 'undefined') { this.busyReturnFocus = document.activeElement as HTMLElement; }
-    this.setState({ busy: true, busyDismissed: false, error: '', status: strings.Working, operationProgress: progressOverride || { phase: 'preparing' },
+    this.setState({ busy: true, busyDismissed: false, error: '', errorContext: undefined, status: strings.Working, operationProgress: progressOverride || { phase: 'preparing' },
       operationTitle, elapsed: 0 });
     if (typeof window !== 'undefined' && typeof window.setInterval === 'function') {
       this.busyTimer = window.setInterval(() => {
@@ -844,12 +879,16 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
       await action();
     } catch (error) {
       console.error('[SolutionInfrastructure] Operation failed.', error);
-      if (this.mounted) { this.setState({ error: error.message || String(error), status: '' }); }
+      if (this.mounted && !localFailure) { this.setState({ error: error.message || String(error), errorContext, status: '' }); }
     } finally {
       if (this.busyTimer !== undefined) { window.clearInterval(this.busyTimer); this.busyTimer = undefined; }
       this.props.store.onProgress = previousProgress;
       this.working = false;
       if (this.mounted) { this.setState(previous => ({ busy: false, operationProgress: undefined, status: previous.status === strings.Working ? '' : previous.status })); }
+      const report = this.state.report;
+      if (this.mounted && report && report !== this.initialBusyReport && report.finished &&
+          report.solutionId === errorContext.solutionId && (report.target === errorContext.target ||
+            (this.state.targets || []).some(target => target.destination.url === report.target))) { this.showRunReport(report); }
     }
   }
 
@@ -875,7 +914,7 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
     return !!this.state.powerPlatformEditing || !!this.state.design && (!this.state.stored || !equal(this.state.design, this.state.stored.definition) ||
       !equal(this.state.captures || [], this.state.stored.captures || []));
   }
-  private editable(): boolean { return !this.state.busy && !this.state.previewAsset && !this.state.pendingPackage && !this.state.resourceTransfer && !this.state.snapshotPublished && !this.state.dataImport && !this.state.resolution && !this.state.resourcePicker && !this.state.solutionExport && !this.state.resourceCapture && !this.state.historyRestore && (!this.state.stored || !this.state.stored.runId); }
+  private editable(): boolean { return !this.state.busy && !this.state.dataExport && !this.state.previewAsset && !this.state.pendingPackage && !this.state.resourceTransfer && !this.state.snapshotPublished && !this.state.dataImport && !this.state.existingListImport && !this.state.portableSettingsOpen && !this.state.resolution && !this.state.resourcePicker && !this.state.solutionExport && !this.state.resourceCapture && !this.state.historyRestore && (!this.state.stored || !this.state.stored.runId); }
   private async setStored(stored: StoredSolution, status: string, selectDefaultTarget: boolean = true): Promise<void> {
     const targets = this.props.store.deploymentTargets ? await this.props.store.deploymentTargets(stored.definition.id) : [];
     const targetSettings = this.props.store.deploymentTargetSettings ?
@@ -1151,7 +1190,9 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
       this.setState({ error: renameError });
       return;
     }
-    this.setState({ design, plan: undefined, queuedResolutions: [], securityReview: undefined, securityAcknowledged: false, acknowledged: false, confirmation: '', exportReviewed: false, status: strings.Dirty, json: '',
+    pruneSampleDocuments(design);
+    this.setState({ design, pageUploads: (this.state.pageUploads || []).filter(upload => design.documents.some(document => document.id === upload.document.id)),
+      plan: undefined, queuedResolutions: [], securityReview: undefined, securityAcknowledged: false, acknowledged: false, confirmation: '', exportReviewed: false, status: strings.Dirty, json: '',
       pageValidation: undefined, definitionCheck: undefined, pageReview: undefined, pageCreation: undefined, pageSetupApproved: undefined, pageCaptureSummary: '',
       pageUpdatesApproved: false, pageConfirmation: '',
       dataReview: undefined, dataCandidates: undefined, dataSelection: [], dataConfirmation: '', productionSamplesApproved: false });
@@ -1246,8 +1287,13 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
     const review = this.state.resourceExportReview;
     return !!resource && !!review && review.solutionId === this.state.design.id && equal(resource, review.definition);
   }
-  private download(name: string, data: Object, resourceOnly: boolean = false): void {
-    const reviewed = resourceOnly ? this.resourceExportReviewed() && equal(data, resourceExportDefinition(this.state.design, this.resource())) : this.state.exportReviewed;
+  private download(name: string, data: Object, resourceOnly: boolean = false, datasetId?: string): void {
+    const pending = this.state.dataExport;
+    const dataset = datasetId && this.state.design.dataSets.filter(value => value.id === datasetId)[0];
+    const reviewed = datasetId ? !!pending && pending.reviewed && pending.datasetId === datasetId && this.state.dataSetId === datasetId &&
+      pending.context === this.dataContextKey() && equal(pending.base, this.state.design) && !!dataset &&
+      equal(data, JSON.parse(dataFileRows(this.state.design, dataset))) :
+      resourceOnly ? this.resourceExportReviewed() && equal(data, resourceExportDefinition(this.state.design, this.resource())) : this.state.exportReviewed;
     if (!reviewed) { throw new Error(resourceOnly ? strings.ResourceExportHelp : strings.ExportReview); }
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, undefined, 2)], { type: 'application/json;charset=utf-8' }));
     const anchor = document.createElement('a');
@@ -1442,6 +1488,7 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
     const documents = value.solution.documents || [];
     return <section className="sim-package-review" aria-label={strings.PackageReview}>
       <h2>{strings.PackageReview}: {value.solution.name}</h2>
+      {value.portableSettings && <p className="sim-note">{strings.PackagePortableImportNotice}</p>}
       <p className="sim-warning">{this.state.packageExisting ? strings.ImportLocalUpdate : strings.PPImportReset}</p>
       <details><summary>{strings.ImportIdentityReview}</summary>
         <p>{strings.ImportIdentityHelp}</p>
@@ -1508,10 +1555,17 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
           if (value.operations) { await this.props.store.archiveOperations(stored, value.operations); }
           if (this.props.store.targetContext && !stored.targetContext && this.props.onSolutionSelection) {
             this.setState({ pendingPackage: undefined, pendingPackageBytes: undefined });
+            if (value.portableSettings) {
+              this.setState({ importedPortableSettings: value.portableSettings, portableImportStored: stored, portableSettingsOpen: true });
+              return;
+            }
             await this.props.onSolutionSelection(stored.rowId);
             return;
           }
-          await this.setStored(stored, strings.PackageImported);
+          await this.setStored(stored, strings.PackageImported, !value.portableSettings);
+          if (value.portableSettings) {
+            this.setState({ importedPortableSettings: value.portableSettings, portableImportStored: undefined, portableSettingsOpen: true });
+          }
           if (value.operations) {
             this.setState({ importedOperations: value.operations, importedEvidence: value.issueAttachments, tab: 'inventory', focusedTab: 'inventory', inventoryView: 'evidence' });
             this.setState({ stored: await this.props.store.load(stored.rowId) });
@@ -1529,13 +1583,16 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
 
   private renderDocuments(): JSX.Element {
     const assetIds = solutionAssets(this.state.design).map(asset => asset.id);
-    const documents = (this.state.design.documents || []).filter(document => assetIds.indexOf(document.id) < 0);
+    const documents = (this.state.design.documents || []).filter(document => !document.sample && assetIds.indexOf(document.id) < 0);
     const canChange = this.editable() && !!this.state.stored && !this.dirty() && this.props.store.documentsReady;
     return <section><h2>{strings.Documents}</h2><p>{strings.DocumentsHelp}</p>
       {!this.props.store.documentsReady && <div className="sim-warning"><p>{strings.DocumentsSetup}</p>
         {this.props.onOpenSettings && this.button(strings.OpenSettings, 'Settings', this.props.onOpenSettings)}
       </div>}
       {(!this.state.stored || this.dirty()) && <p className="sim-note">{strings.SaveBeforeDocuments}</p>}
+      {!canChange && this.state.stored && !this.dirty() && this.props.store.documentsReady &&
+        <p className="sim-note" role="status">{this.state.busy ? strings.OperationInProgress :
+          this.state.stored.runId ? strings.DocumentsRunLocked : strings.DocumentsDialogLocked}</p>}
       <div className="sim-grid">
         {this.select(strings.DocumentCategory, this.state.documentCategory, documentCategoryOptions(), value => this.setState({ documentCategory: value }))}
         {this.text(strings.DocumentDescription, this.state.documentDescription, value => this.setState({ documentDescription: value }), true)}
@@ -1571,7 +1628,7 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
         onOpenSettings={this.props.onOpenSettings}
         source={() => this.props.store.release(this.state.stored)}
         content={(solutionId, document) => this.props.store.documentContent(solutionId, document)}
-        execute={action => this.perform(action)} />}
+        execute={action => this.perform(action, strings.Working, undefined, true)} />}
       {this.state.stored && this.state.editingDocumentId && <DocumentPropertiesEditor
         key={this.state.editingDocumentId + ':' + this.state.stored.draftEtag} store={this.props.store} stored={this.state.stored}
         documentId={this.state.editingDocumentId} contextKey={this.state.stored.draftEtag + ':' + this.state.stored.currentRelease}
@@ -1586,14 +1643,6 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
         }}
         onSaved={async stored => { await this.setStored(stored, strings.DocumentPropertiesSaved); this.setState({ editingDocumentId: undefined }); }}
         onClose={() => this.setState({ editingDocumentId: undefined })} />}
-      {this.state.stored && <MigrationPanel key={this.state.stored.definition.id + ':' + this.props.store.webUrl} store={this.props.store}
-        stored={this.state.stored} disabled={this.state.busy || this.dirty() || !!this.state.pendingPackage}
-        busy={this.state.busy} dirty={this.dirty()}
-        buttonDisplayMode={this.props.buttonDisplayMode} execute={action => this.perform(action)}
-        reload={async () => this.setStored(await this.props.store.load(this.state.stored.rowId), '')}
-        download={(name, bytes) => this.downloadBytes(name, bytes, 'application/zip')}
-        progress={report => this.setState({ report })}
-        reviewIssues={value => this.setState({ importedOperations: value.operations, importedEvidence: value.issueAttachments, tab: 'operations', focusedTab: 'operations' })} />}
     </section>;
   }
 
@@ -1636,6 +1685,7 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
       { key: 'plan', label: strings.CompareTab, icon: 'CheckMark', disabled: authoringBlocked },
       { key: 'history', label: strings.History, icon: 'History', disabled: unsaved },
       { key: 'runs', label: strings.Runs, icon: 'History', disabled: unsaved },
+      { key: 'contentTransfer', label: strings.ContentTransferWorkspace, icon: 'Copy', disabled: unsaved },
       { key: 'issues', label: strings.Issues, icon: 'Comment', disabled: unsaved },
       { key: 'operations', label: strings.OperationsHub, icon: 'Health', disabled: unsaved },
       { key: 'inventory', label: strings.InventoryTab, icon: 'BulletedList', disabled: unsaved },
@@ -1718,6 +1768,14 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
           }
         }} />;
       case 'documents': return this.renderDocuments();
+      case 'contentTransfer': return <ContentTransferWorkspace store={this.props.store} stored={this.state.stored}
+        targets={this.state.targets || []} disabled={this.dirty() || !this.state.stored.currentRelease || !!this.state.pendingPackage}
+        busy={this.state.busy} dirty={this.dirty()} buttonDisplayMode={this.props.buttonDisplayMode}
+        execute={action => this.perform(action)} reload={async () => this.setStored(await this.props.store.load(this.state.stored.rowId), '', false)}
+        download={(name, bytes) => this.downloadBytes(name, bytes, 'application/zip')}
+        progress={report => this.setState({ report })}
+        reviewIssues={value => this.setState({ importedOperations: value.operations, importedEvidence: value.issueAttachments,
+          tab: 'operations', focusedTab: 'operations' })} />;
       case 'powerPlatform': return <PowerPlatformPanel key={this.state.design.id} store={this.props.store} stored={this.state.stored}
         disabled={!this.editable() || !equal(this.state.design, this.state.stored.definition)}
         targets={this.state.targets || []} execute={action => this.perform(action, strings.PowerPlatform)}
@@ -1813,10 +1871,6 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
       </section>;
       case 'advanced': return this.renderAdvanced();
     }
-  }
-
-  private renderExportReview(): JSX.Element {
-    return this.check(strings.ExportReview, this.state.exportReviewed, value => this.setState({ exportReviewed: value }));
   }
 
   private renderResourceExportReview(): JSX.Element {
@@ -1944,7 +1998,7 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
         execute={action => this.perform(action)} progress={status => this.setState({ status, operationProgress: undefined })}
         reload={async () => this.setStored(await this.props.store.load(stored.rowId), '')}
         renderButton={(label, icon, action, disabled) => this.button(label, icon, action, disabled)} />}
-      {this.renderPlan()}{this.renderReport(this.state.report)}</div>;
+      {this.renderPlan()}{this.renderReportLink('Infrastructure')}</div>;
   }
 
   private canApplyPlan(): boolean {
@@ -2402,12 +2456,8 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
       <ManagedColumnsPanel store={this.props.store} disabled={this.state.busy} readOnly={true}
         kind={resource ? resource.kind : 'both'} refreshKey={this.state.settingsOpen}
         renderButton={(label, icon, action, disabled) => this.button(label, icon, action, disabled)} />
-      {this.state.stored && <ContentTransferPanel key={this.state.design.id + ':' + this.props.store.webUrl}
-        store={this.props.store} stored={this.state.stored} busy={this.state.busy}
-        disabled={this.dirty() || !this.state.stored.currentRelease || this.missingCompareDestination() || !!this.state.pendingPackage}
-        buttonDisplayMode={this.props.buttonDisplayMode} execute={action => this.perform(action)}
-        reload={async () => this.setStored(await this.props.store.load(this.state.stored.rowId), '')}
-        download={(name, bytes) => this.downloadBytes(name, bytes, 'application/zip')} progress={report => this.setState({ report })} />}
+      {this.state.stored && <div><p>{strings.ContentSelectionShortcutHelp}</p>
+        {this.button(strings.ContentOpenWorkspace, 'Copy', () => this.selectTab('contentTransfer'))}</div>}
     </section>;
   }
 
@@ -2425,133 +2475,281 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
     autoDataMapping(source, design, target);
     this.setState({ dataImport: { source, fileName: file.name, replace, base: design, datasetId: dataset.id }, status: '' });
   }
-  private commitDataImport(mappings: DataColumnMapping[], dates?: DataImportDateOptions, choices: DataChoiceResolution[] = []): void {
+  private commitDataImport(mappings: DataColumnMapping[], dates?: DataImportDateOptions, choices: DataChoiceResolution[] = [],
+    library?: LibraryImportOptions, files: DataImportFile[] = []): void | Promise<void> {
     const pending = this.state.dataImport;
     if (!pending || this.state.busy || this.state.pendingPackage || this.state.resourceTransfer || this.state.stored && this.state.stored.runId ||
       !equal(pending.base, this.state.design)) { throw new Error(strings.DataImportChanged); }
     if (!pending.source.rows.length) { throw new Error(strings.DataImportEmpty); }
     const target = pending.base.dataSets.filter(value => value.id === pending.datasetId)[0];
+    if (pending.base.resources.some(value => value.id === target.resourceId && value.kind === 'library')) {
+      return this.commitLibraryImport(mappings, dates, choices, library, files);
+    }
     const review = reviewMappedDataImport(pending.source, mappings, pending.base, target, pending.replace, dates, choices);
     this.stageDataSet(review.solution.dataSets.filter(value => value.id === target.id)[0], review.solution); this.closeDataImport();
   }
-  private stageDataSet(dataset: DataSetDefinition, definition: SolutionDefinition = this.state.design): void {
+  private async commitLibraryImport(mappings: DataColumnMapping[], dates: DataImportDateOptions, choices: DataChoiceResolution[],
+    library: LibraryImportOptions, files: DataImportFile[]): Promise<void> {
+    const pending = this.state.dataImport;
+    const target = pending.base.dataSets.filter(value => value.id === pending.datasetId)[0];
+    const plans = planLibraryImport(pending.source, library, files);
+    const review = reviewMappedDataImport(pending.source, mappings, pending.base, target, pending.replace, dates, choices, libraryPreviewFiles(plans));
+    pruneSampleDocuments(review.solution);
+    const uploads = await materializeLibraryFiles(review.solution, review.rows, plans, library.includeValues, target.resourceId);
+    const dataset = review.solution.dataSets.filter(value => value.id === target.id)[0];
+    dataset.rows = pending.replace ? review.rows : mergeDataRows(target.rows, review.rows, target.keyFieldId);
+    pruneSampleDocuments(review.solution); validateSolution(review.solution);
+    if (!this.mounted || this.state.dataImport !== pending || !equal(pending.base, this.state.design) ||
+      this.state.stored && this.state.stored.runId) { throw new Error(strings.DataImportChanged); }
+    this.stageDataSet(dataset, review.solution, uploads); this.closeDataImport();
+  }
+  private stageDataSet(dataset: DataSetDefinition, definition: SolutionDefinition = this.state.design, uploads: DocumentContent[] = []): void {
     const design = clone(definition);
     design.dataSets = design.dataSets.map(value => value.id === dataset.id ? dataset : value);
+    pruneSampleDocuments(design);
     validateDataSets(design);
-    this.setState({ design, plan: undefined, dataReview: undefined, dataCandidates: undefined, dataSelection: [], dataConfirmation: '',
+    this.setState({ design, pageUploads: (this.state.pageUploads || []).concat(uploads).filter(upload =>
+      design.documents.some(document => document.id === upload.document.id)),
+      plan: undefined, dataReview: undefined, dataCandidates: undefined, dataSelection: [], dataConfirmation: '',
       productionSamplesApproved: false, pageReview: undefined, pageValidation: undefined, exportReviewed: false, json: '', status: strings.Dirty });
   }
-  private async browseData(dataset: DataSetDefinition, afterId: number = 0): Promise<void> {
-    const dataCandidates = await this.props.store.browseDataItems(this.state.stored, this.state.design, dataset.id, afterId);
-    this.setState({ dataCandidates, dataSelection: [], status: '' });
+  private dataContextKey(): string {
+    const stored = this.state.stored;
+    return JSON.stringify([this.state.design && this.state.design.id, this.props.store.webUrl, this.props.store.environment,
+      this.props.store.targetContext, stored && stored.currentRelease, stored && stored.draftEtag, stored && stored.bindings]);
+  }
+  private async browseData(dataset: DataSetDefinition): Promise<void> {
+    const base = clone(this.state.design);
+    const context = this.dataContextKey();
+    this.setState({ dataCapture: undefined, dataCaptureOpen: false, dataSelection: [] });
+    const review = await this.props.store.reviewDataCapture(this.state.stored, base, dataset.id);
+    if (!this.mounted || context !== this.dataContextKey() || !equal(base, this.state.design) || dataset.id !== this.state.dataSetId) {
+      throw new Error(strings.DataCaptureStale);
+    }
+    this.setState({ dataCapture: { review, base, context, datasetId: dataset.id }, dataCaptureOpen: true, status: '' });
+  }
+  private async captureSelectedData(): Promise<void> {
+    const pending = this.state.dataCapture;
+    if (!pending || pending.context !== this.dataContextKey() || !equal(pending.base, this.state.design)) { throw new Error(strings.DataCaptureStale); }
+    const selected = this.state.dataSelection || [];
+    if (!selected.length || selected.length > 50 || selected.some(id => !pending.review.items.some(item => item.id === id))) {
+      throw new Error(strings.DataCaptureSelectLimit);
+    }
+    const rows = await this.props.store.captureDataRows(this.state.stored, pending.base, pending.datasetId, selected);
+    if (pending.context !== this.dataContextKey() || !equal(pending.base, this.state.design) || rows.length !== selected.length ||
+      rows.some((row, index) => !equal(row.values, pending.review.items.filter(item => item.id === selected[index])[0].row.values))) {
+      throw new Error(strings.DataCaptureStale);
+    }
+    const target = clone(pending.base.dataSets.filter(value => value.id === pending.datasetId)[0]);
+    target.rows = mergeDataRows(target.rows, rows, target.keyFieldId);
+    this.stageDataSet(target);
+    this.setState({ dataCapture: undefined, dataCaptureOpen: false, dataSelection: [] });
+  }
+  private dataReadiness(): { review?: DataDeploymentPlan; reviewReason: string; approvalReason: string; deployReason: string; requiresName: boolean; unpublished: boolean } {
+    const stored = this.state.stored;
+    const unpublished = !!stored && !!stored.draftVersion && !!stored.currentReleaseVersion && stored.draftVersion !== stored.currentReleaseVersion;
+    const reviewReason = !stored || this.dirty() ? strings.DataReadinessSave :
+      !stored.currentRelease || unpublished ? strings.DataReadinessPublish :
+      this.missingCompareDestination() ? strings.CompareDestinationRequired :
+      !this.props.store.environmentReady ? strings.DataDeployEnvironmentRequired :
+      !this.editable() ? strings.DataDeployNotReady : '';
+    const candidate = this.state.dataReview;
+    const review = candidate && this.state.dataReviewContext === this.dataContextKey() && candidate.solution.id === this.state.design.id &&
+      candidate.target === this.props.store.webUrl && candidate.environment === this.props.store.environment ? candidate : undefined;
+    const approvalReason = reviewReason || (!review ? strings.DataDeployReviewRequired : review.blockers.length ? strings.DataDeployBlocked :
+      !review.operations.some(value => value.action === 'Create' || value.action === 'Update') ?
+        review.operations.length ? strings.DataReadinessUnchanged : strings.DataDeployNoChanges : '');
+    const requiresName = !!review && dataDeploymentRequiresName(review);
+    const deployReason = approvalReason || ((requiresName ? !solutionNameMatches(this.state.dataConfirmation, review.solution.name) :
+      !this.state.dataAcknowledged) ? requiresName ? strings.DataConfirmName : strings.DataConfirmReviewed :
+      review.productionSamples && !this.state.productionSamplesApproved ? strings.DataProductionApprove : '');
+    return { review, reviewReason, approvalReason, deployReason, requiresName, unpublished };
+  }
+  private async reviewPublishedData(): Promise<void> {
+    const context = this.dataContextKey();
+    this.setState({ dataReview: undefined, dataReviewContext: '', dataReviewOpen: false, dataConfirmation: '', dataAcknowledged: false, productionSamplesApproved: false });
+    const dataReview = await this.props.store.reviewData(this.state.stored);
+    if (!this.mounted || context !== this.dataContextKey()) { throw new Error(strings.DataDeployReviewRequired); }
+    this.setState({ dataReview, dataReviewContext: context, dataReviewOpen: true, status: '' });
+  }
+  private deployReviewedData(): Promise<void> {
+    const readiness = this.dataReadiness();
+    return this.perform(async () => {
+      if (!readiness.review || readiness.deployReason) { throw new Error(readiness.deployReason || strings.DataDeployReviewRequired); }
+      this.setState({ dataReviewOpen: false });
+      const report = await this.props.store.deployData(this.state.stored, readiness.review, !!this.state.productionSamplesApproved,
+        readiness.requiresName ? this.state.dataConfirmation || '' : !!this.state.dataAcknowledged,
+        progress => { if (this.mounted) { this.setState({ report: progress, stored: { ...this.state.stored, runId: progress.id } }); } });
+      await this.setStored(await this.props.store.load(this.state.stored.rowId), strings.DataDeployed); this.setState({ report });
+    });
+  }
+  private renderDatasetExportDialog(): JSX.Element {
+    const pending = this.state.dataExport;
+    if (!pending) { return undefined; }
+    const dataset = this.state.design.dataSets.filter(value => value.id === pending.datasetId)[0];
+    if (!dataset || !equal(pending.base, this.state.design) || pending.context !== this.dataContextKey() ||
+      pending.datasetId !== this.state.dataSetId) { return undefined; }
+    return <ManagerModal title={strings.DataExportTitle} help={strings.DataExportHelp} className="sim-solution-export"
+      useSiteTheme={this.props.useSiteTheme} onClose={() => this.setState({ dataExport: undefined })}>
+      <div className="sim-dialog-body"><h3>{dataset.name}</h3><p>{strings.DataRows}: {dataset.rows.length}</p>
+        {this.check(strings.DataExportApprove, pending.reviewed, reviewed => this.setState({ dataExport: { ...pending, reviewed } }))}
+      </div>
+      <footer className="sim-toolbar">
+        {this.button(strings.DataExportRows, 'Download', () => this.perform(async () => {
+          validateDataSets(this.state.design);
+          this.download('dataset-' + dataset.id + '.json', JSON.parse(dataFileRows(this.state.design, dataset)), false, dataset.id);
+          this.setState({ dataExport: undefined, status: '' });
+        }), !pending.reviewed)}
+        {this.button(strings.ViewCancel, 'Cancel', () => this.setState({ dataExport: undefined }))}
+      </footer>
+    </ManagerModal>;
+  }
+  private renderDataReviewDialog(): JSX.Element {
+    const readiness = this.dataReadiness();
+    const review = readiness.review;
+    if (!review || !this.state.dataReviewOpen) { return undefined; }
+    return <ManagerModal title={strings.DataReview} help={strings.DataDeployHelp} className="sim-data-review-dialog"
+      useSiteTheme={this.props.useSiteTheme} onClose={() => this.setState({ dataReviewOpen: false })}>
+      <div className="sim-dialog-body">
+        <p><strong>{review.solution.name}</strong> - {strings.EnvironmentType}: {strings['Environment' + review.environment]} - {review.target}</p>
+        <p>{strings.DataPublishedSnapshot}: <code>{this.state.stored.currentRelease}</code></p>
+        <p>{strings.DataExcluded}: {review.excluded.join(', ') || strings.NoRelease}</p>
+        <details open={!!review.blockers.length}><summary>{strings.DataConflicts} ({review.blockers.length})</summary>{this.renderBlockers(review.blockers)}</details>
+        {['Create', 'Update', 'Skip'].map(action => {
+          const operations = review.operations.filter(value => value.action === action);
+          return <details key={action} open={action !== 'Skip' && !!operations.length}>
+            <summary>{strings['DataAction' + action]} ({operations.length})</summary>
+            <table><thead><tr><th>{strings.DataSet}</th><th>{strings.Operation}</th><th>{strings.DataValues}</th></tr></thead>
+              <tbody>{operations.map(operation => <tr key={operation.datasetId + ':' + operation.rowId}>
+                <td>{operation.label}{operation.file && <p><strong>{strings.LibraryDestinationPath}: </strong>{operation.file.path}
+                  {operation.file.sha256 && <span> - SHA256: <code>{operation.file.sha256}</code></span>}</p>}</td>
+                <td>{strings['DataAction' + action]}</td><td><details><summary>{strings.DataValues}</summary>
+                  <p>{strings.DataLookupReviewHelp}</p>
+                  <table><thead><tr><th>{strings.DataColumn}</th><th>{strings.DataCurrentValues}</th><th>{strings.DataPackagedValues}</th></tr></thead><tbody>
+                    {dataFields(review.solution.resources.filter(value => value.id === review.solution.dataSets.filter(candidate => candidate.id === operation.datasetId)[0].resourceId)[0])
+                      .filter(field => Object.prototype.hasOwnProperty.call(operation.values, field.id)).map(field => <tr key={field.id}>
+                        <td>{field.title}</td><td>{JSON.stringify(operation.before[field.id])}</td><td>{JSON.stringify(operation.values[field.id])}</td>
+                      </tr>)}
+                  </tbody></table>
+                </details></td>
+              </tr>)}</tbody></table>
+          </details>;
+        })}
+        <p className="sim-note" role="status">{readiness.approvalReason || strings.DataReadinessApprove}</p>
+        {review.productionSamples && this.check(strings.DataProductionApprove, !readiness.approvalReason && !!this.state.productionSamplesApproved,
+          value => this.setState({ productionSamplesApproved: value }), !!readiness.approvalReason)}
+        {readiness.requiresName ? <div><p className="sim-warning">{strings.DataOverwriteWarning}</p>
+          <label className="sim-input">{strings.DataConfirmName}{this.requiredSolutionName(review.solution.name)}<input type="text"
+            disabled={this.state.busy || !!readiness.approvalReason} value={this.state.dataConfirmation || ''}
+            onChange={event => this.setState({ dataConfirmation: event.currentTarget.value })} /></label></div> :
+          this.check(strings.DataConfirmReviewed, !readiness.approvalReason && !!this.state.dataAcknowledged,
+            value => this.setState({ dataAcknowledged: value }), !!readiness.approvalReason)}
+      </div>
+      <footer className="sim-toolbar"><p role="status">{readiness.deployReason || strings.DataReadyToDeploy}</p>
+        {this.button(strings.DataDeploy, 'Upload', () => this.deployReviewedData(), !!readiness.deployReason)}
+        {this.button(strings.DialogClose, 'Cancel', () => this.setState({ dataReviewOpen: false }))}
+      </footer>
+    </ManagerModal>;
+  }
+  private renderDataCaptureDialog(): JSX.Element {
+    const pending = this.state.dataCapture;
+    if (!pending || !this.state.dataCaptureOpen) { return undefined; }
+    const review = pending.review;
+    const selected = this.state.dataSelection || [];
+    return <ManagerModal title={strings.DataCapture} help={strings.DataCaptureHelp} className="sim-data-review-dialog"
+      useSiteTheme={this.props.useSiteTheme} onClose={() => this.setState({ dataCaptureOpen: false })}>
+      <div className="sim-dialog-body">
+        <p>{strings.DataCaptureSite}: {review.site}<br />{strings.DataCaptureList}: {review.listTitle} - {review.listUrl}<br /><code>{review.listId}</code></p>
+        <p>{strings.DataCaptureLiveCount}: {review.items.length} | {strings.DataCaptureReportedCount}: {review.reportedCount} | {strings.DataCaptureDatasetCount}: {review.datasetCount}</p>
+        <p className="sim-note">{strings.DataCaptureScopeHelp}</p>
+        {!!this.visibleError() && <p className="sim-error" role="alert">{this.visibleError()}</p>}
+        {!review.items.length && <p role="status">{strings.DataCaptureEmpty}</p>}
+        {['New', 'Changed', 'Unchanged'].map(status => {
+          const items = review.items.filter(item => item.status === status);
+          return <details key={status} open={status !== 'Unchanged' && !!items.length}><summary>{strings['DataCapture' + status]} ({items.length})</summary>
+            {items.map(item => <label key={item.id} className="sim-check"><input type="checkbox" checked={selected.indexOf(item.id) >= 0}
+              aria-checked={selected.indexOf(item.id) >= 0} disabled={this.state.busy || selected.length >= 50 && selected.indexOf(item.id) < 0}
+              onChange={event => this.setState({ dataSelection: event.currentTarget.checked ? selected.concat(item.id) : selected.filter(id => id !== item.id) })} />
+              {item.key} - {item.title}</label>)}
+          </details>;
+        })}
+        <details><summary>{strings.DataCaptureDatasetOnly} ({review.datasetOnly.length})</summary>
+          <p>{strings.DataCaptureDatasetOnlyHelp}</p>
+          <ul>{review.datasetOnly.map(row => <li key={row.id}>{String(row.values[pending.base.dataSets.filter(value => value.id === pending.datasetId)[0].keyFieldId])}</li>)}</ul>
+        </details>
+      </div>
+      <footer className="sim-toolbar"><p>{strings.DataImportSelectedCount}: {selected.length} / 50</p>
+        {this.button(strings.DataCaptureSelected, 'Add', () => this.perform(() => this.captureSelectedData()), !selected.length || selected.length > 50 || !this.editable())}
+        {this.button(strings.DataCloseCapture, 'Cancel', () => this.setState({ dataCaptureOpen: false }))}
+      </footer>
+    </ManagerModal>;
   }
   private renderData(): JSX.Element {
     const design = this.state.design;
     const datasets = design.dataSets || [];
     const dataset = datasets.filter(value => value.id === this.state.dataSetId)[0];
-    const ready = !!this.state.stored && !this.dirty() && !!this.state.stored.currentRelease && this.editable() && !this.missingCompareDestination();
-    const reviewCandidate = this.state.dataReview;
-    const review = reviewCandidate && reviewCandidate.solution.id === design.id && reviewCandidate.target === this.props.store.webUrl &&
-      reviewCandidate.environment === this.props.store.environment ? reviewCandidate : undefined;
-    const requiresName = !!review && dataDeploymentRequiresName(review);
-    const deployReason = !ready ? strings.DataDeployNotReady : !this.props.store.environmentReady ? strings.DataDeployEnvironmentRequired :
-      !review ? strings.DataDeployReviewRequired : review.blockers.length ? strings.DataDeployBlocked :
-      !review.operations.some(value => value.action !== 'Skip') ? strings.DataDeployNoChanges :
-      (requiresName ? !solutionNameMatches(this.state.dataConfirmation, review.solution.name) : !this.state.dataAcknowledged) ?
-        requiresName ? strings.DataConfirmName : strings.DataConfirmReviewed :
-      review.productionSamples && !this.state.productionSamplesApproved ? strings.DataProductionApprove : '';
+    const library = !!dataset && design.resources.some(value => value.id === dataset.resourceId && value.kind === 'library');
+    const readiness = this.dataReadiness();
+    const review = readiness.review;
     return <section className="sim-data"><h2>{strings.Data}</h2><p>{strings.DataHelp}</p>
       <p className="sim-note">{strings.DataPackageWarning}</p>
-      {this.renderExportReview()}
       <div className="sim-toolbar">
         {this.button(strings.DataAddSet, 'Add', () => {
-          const resource = design.resources.filter(value => value.kind === 'list')[0];
+          const resource = design.resources.filter(value => value.kind === 'list' || value.kind === 'library')[0];
           const key = resource.fields.filter(field => ['Text', 'Choice', 'Number'].indexOf(field.type) >= 0 && field.enforceUniqueValues)[0];
           const id = newId();
           this.change(value => {
             if (!value.dataSets) { value.dataSets = []; }
-            value.dataSets.push({ id, name: strings.DataNewSet + ' ' + (datasets.length + 1), resourceId: resource.id, purpose: 'reference',
-              environments: ['Dev', 'Test', 'Production'], keyFieldId: key && key.id || '', lookupDataSets: {}, rows: [] });
+            value.dataSets.push({ id, name: strings.DataNewSet + ' ' + (datasets.length + 1), resourceId: resource.id, purpose: resource.kind === 'library' ? 'sample' : 'reference',
+              environments: resource.kind === 'library' ? ['Dev', 'Test'] : ['Dev', 'Test', 'Production'], keyFieldId: key && key.id || '', lookupDataSets: {}, rows: [] });
           });
           this.setState({ dataSetId: id });
-        }, !this.editable() || !design.resources.some(value => value.kind === 'list') || datasets.length >= 50)}
+        }, !this.editable() || !design.resources.some(value => value.kind === 'list' || value.kind === 'library') || datasets.length >= 50)}
         {this.button(strings.DataRemoveSet, 'Delete', () => this.change(value => value.dataSets = datasets.filter(candidate => candidate.id !== dataset.id)), !dataset || !this.editable())}
       </div>
       {this.select(strings.DataSet, this.state.dataSetId || '', [{ key: '', text: strings.DataSelectSet }].concat(datasets.map(value => ({
         key: value.id, text: value.name + ' (' + value.rows.length + ')'
       }))), value => this.setState({ dataSetId: value, dataCandidates: undefined, dataSelection: [] }))}
       {dataset && <div>
-        <DataDesigner solution={design} dataset={dataset} disabled={!this.editable()} exportAllowed={this.state.exportReviewed} onChange={value => this.changeDataSet(value)}
+        <DataDesigner solution={design} dataset={dataset} disabled={!this.editable()} exportAllowed={true} onChange={value => this.changeDataSet(value)}
+          onImportExisting={replace => {
+            this.dataImportReturnFocus = typeof document === 'undefined' ? undefined : document.activeElement as HTMLElement;
+            this.setState({ existingListImport: { base: clone(design), datasetId: dataset.id, replace } });
+          }}
           onImport={(file, replace) => {
             this.dataImportReturnFocus = typeof document !== 'undefined' ? document.activeElement as HTMLElement : undefined;
             this.perform(async () => this.importData(file, replace, dataset));
           }}
-          onExport={() => this.perform(async () => {
-            if (!this.state.exportReviewed) { throw new Error(strings.ExportReview); }
-            validateDataSets(design); this.download('dataset-' + dataset.id + '.json', JSON.parse(dataFileRows(design, dataset)));
-            this.setState({ status: '' });
-          })}
+          onExport={() => this.setState({ dataExport: { datasetId: dataset.id, base: clone(design), context: this.dataContextKey(), reviewed: false } })}
           renderButton={(label, icon, action, disabled) => this.button(label, icon, action, disabled)} />
-        <h3>{strings.DataCapture}</h3><p className="sim-warning">{strings.DataCaptureHelp}</p>
+        {!library && <div><h3>{strings.DataCapture}</h3><p className="sim-warning">{strings.DataCaptureHelp}</p>
         {this.button(strings.DataBrowse, 'OpenFolderHorizontal', () => this.perform(async () => this.browseData(dataset)), !this.state.stored || !this.editable())}
-        {this.state.dataCandidates && <div>
-          {this.state.dataCandidates.map(item => <label key={item.id} className="sim-check"><input type="checkbox" disabled={this.state.busy}
-            checked={(this.state.dataSelection || []).indexOf(item.id) >= 0} aria-checked={(this.state.dataSelection || []).indexOf(item.id) >= 0} onChange={event => this.setState({
-              dataSelection: event.currentTarget.checked ? (this.state.dataSelection || []).concat(item.id) : (this.state.dataSelection || []).filter(id => id !== item.id)
-            })} />{item.key} - {item.title}</label>)}
-          <div className="sim-toolbar">
-            {this.button(strings.DataCaptureSelected, 'Add', () => this.perform(async () => {
-              const rows = await this.props.store.captureDataRows(this.state.stored, design, dataset.id, this.state.dataSelection || []);
-              const target = clone(dataset); target.rows = mergeDataRows(target.rows, rows, target.keyFieldId);
-              const check = clone(design); check.dataSets = check.dataSets.map(value => value.id === target.id ? target : value); validateDataSets(check);
-              this.stageDataSet(target);
-            }), !(this.state.dataSelection || []).length || !this.editable())}
-            {this.button(strings.DataNextRecords, 'ChevronRight', () => this.perform(async () =>
-              this.browseData(dataset, this.state.dataCandidates[this.state.dataCandidates.length - 1].id)),
-              this.state.dataCandidates.length !== 50 || !!(this.state.dataSelection || []).length)}
-            {this.button(strings.DataCloseCapture, 'Cancel', () => this.setState({ dataCandidates: undefined, dataSelection: [] }))}
-          </div>
-          {!this.state.dataCandidates.length && <p>{strings.DataNoRecords}</p>}
-        </div>}
+        {this.state.dataCapture && this.button(strings.DataCaptureShow, 'View', () => this.setState({ dataCaptureOpen: true }))}</div>}
       </div>}
       <h3>{strings.DataDeployment}</h3><p>{strings.DataDeployHelp}</p>
-      {this.button(strings.DataReview, 'CheckMark', () => this.perform(async () => {
-        this.setState({ dataReview: undefined, dataConfirmation: '', dataAcknowledged: false, productionSamplesApproved: false });
-        const dataReview = await this.props.store.reviewData(this.state.stored);
-        this.setState({ dataReview, dataConfirmation: '', dataAcknowledged: false, productionSamplesApproved: false, status: '' });
-      }), !ready || !datasets.length || !this.props.store.environmentReady)}
-      {review && review.solution.id === design.id && <div>
-        <p><strong>{strings.EnvironmentType}: {strings['Environment' + review.environment]}</strong> - {review.target}</p>
-        <p>{strings.DataExcluded}: {review.excluded.join(', ') || strings.NoRelease}</p>
-        {this.renderBlockers(review.blockers)}
-        <p>{strings.DataConflicts}: {review.blockers.length}</p>
-        <table><thead><tr><th>{strings.DataSet}</th><th>{strings.Operation}</th><th>{strings.DataValues}</th></tr></thead>
-          <tbody>{review.operations.map(operation => <tr key={operation.datasetId + ':' + operation.rowId}>
-            <td>{operation.label}</td><td>{strings['DataAction' + operation.action]}</td><td><details><summary>{strings.DataValues}</summary>
-              <p>{strings.DataLookupReviewHelp}</p>
-              <table><thead><tr><th>{strings.DataColumn}</th><th>{strings.DataCurrentValues}</th><th>{strings.DataPackagedValues}</th></tr></thead><tbody>
-                {dataFields(review.solution.resources.filter(value => value.id === review.solution.dataSets.filter(candidate => candidate.id === operation.datasetId)[0].resourceId)[0])
-                  .filter(field => Object.prototype.hasOwnProperty.call(operation.values, field.id)).map(field => <tr key={field.id}>
-                    <td>{field.title}</td><td>{JSON.stringify(operation.before[field.id])}</td><td>{JSON.stringify(operation.values[field.id])}</td>
-                  </tr>)}
-              </tbody></table>
-            </details></td>
-          </tr>)}</tbody></table>
-        {review.productionSamples && this.check(strings.DataProductionApprove, !!this.state.productionSamplesApproved, value => this.setState({ productionSamplesApproved: value }))}
-        {requiresName ? <div><p className="sim-warning">{strings.DataOverwriteWarning}</p>
-          <label className="sim-input">{strings.DataConfirmName}{this.requiredSolutionName(review.solution.name)}<input type="text" disabled={this.state.busy} value={this.state.dataConfirmation || ''}
-            onChange={event => this.setState({ dataConfirmation: event.currentTarget.value })} /></label></div> :
-          this.check(strings.DataConfirmReviewed, !!this.state.dataAcknowledged, value => this.setState({ dataAcknowledged: value }))}
-      </div>}
-      <p className="sim-note sim-deploy-guidance" role="status">{deployReason || strings.DataReadyToDeploy}</p>
-      {this.button(strings.DataDeploy, 'Upload', () => this.perform(async () => {
-          if (!review || deployReason) { throw new Error(deployReason || strings.DataDeployReviewRequired); }
-          const report = await this.props.store.deployData(this.state.stored, review, !!this.state.productionSamplesApproved,
-            requiresName ? this.state.dataConfirmation || '' : !!this.state.dataAcknowledged,
-            progress => { if (this.mounted) { this.setState({ report: progress, stored: { ...this.state.stored, runId: progress.id } }); } });
-          await this.setStored(await this.props.store.load(this.state.stored.rowId), strings.DataDeployed); this.setState({ report });
-        }), !!deployReason)}
-      {this.state.report && this.renderReport(this.state.report, false)}
+      {this.state.stored && this.state.stored.currentRelease && <p className="sim-note">
+        {strings.DataPublishedSnapshot}: {this.state.stored.currentReleaseVersion || strings.RunMetadataUnavailable} -
+        <code>{this.state.stored.currentRelease}</code></p>}
+      {this.state.stored && this.state.stored.currentRelease && this.state.stored.draftVersion &&
+        this.state.stored.currentReleaseVersion && this.state.stored.draftVersion !== this.state.stored.currentReleaseVersion &&
+        <p className="sim-warning">{strings.DataUnpublishedChanges}</p>}
+      <h3>{strings.DataReadinessTitle}</h3>
+      <ol className="sim-readiness">
+        <li>{strings.DataReadinessStepSave} - {this.state.stored && !this.dirty() ? strings.DataReadinessDone : strings.DataReadinessNext}</li>
+        <li>{strings.DataReadinessStepPublish} - {this.state.stored && this.state.stored.currentRelease && !readiness.unpublished && !this.dirty() ? strings.DataReadinessDone : strings.DataReadinessNext}</li>
+        <li>{strings.DataReadinessStepDestination} - {this.props.store.environmentReady && !this.missingCompareDestination() ? strings.DataReadinessDone : strings.DataReadinessNext}</li>
+        <li>{strings.DataReadinessStepInfrastructure} - {review && !review.blockers.length ? strings.DataReadinessDone : strings.DataReadinessDuringReview}</li>
+        <li>{strings.DataReadinessStepReview} - {review ? strings.DataReadinessDone : strings.DataReadinessNext}</li>
+        <li>{strings.DataReadinessStepApprove}</li>
+        <li>{strings.DataDeploy}</li>
+      </ol>
+      <p className="sim-note">{strings.DataReadinessSnapshotHelp}</p>
+      <p className="sim-note" role="status">{readiness.reviewReason || (!datasets.length ? strings.DataReadinessNoDatasets : strings.DataReadinessReviewHelp)}</p>
+      {this.button(strings.DataReview, 'CheckMark', () => this.perform(() => this.reviewPublishedData()), !!readiness.reviewReason || !datasets.length)}
+      {review && this.button(strings.DataShowReview, 'View', () => this.setState({ dataReviewOpen: true }))}
+      <p className="sim-note sim-deploy-guidance" role="status">{readiness.deployReason || strings.DataReadyToDeploy}</p>
+      {this.button(strings.DataDeploy, 'Upload', () => this.deployReviewedData(), !!readiness.deployReason)}
+      {this.renderReportLink('Data')}
     </section>;
   }
 
@@ -2670,7 +2868,7 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
       {!!design.pages.length && <table className="sim-pages-table"><thead><tr>
         <th>{strings.PageTitle}</th><th>{strings.Status}</th><th>{strings.PageLastCaptured}</th><th>{strings.PageControls}</th><th>{strings.PageLists}</th><th>{strings.Actions}</th>
       </tr></thead>{design.pages.map(page => this.renderPageRow(page))}</table>}
-      {this.state.report && this.renderReport(this.state.report)}
+      {this.renderReportLink('Pages')}
     </section>;
   }
 
@@ -3105,6 +3303,31 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  private showRunReport(report: RunReport): void {
+    this.reportReturnFocus = typeof document === 'undefined' ? undefined : document.activeElement as HTMLElement;
+    this.setState({ historyReport: clone(report), historyReportExportReviewed: false, reportExportFormat: 'html', applyChildReport: undefined });
+  }
+  private renderReportLink(kind: string): JSX.Element {
+    const report = this.state.report;
+    if (!report || !this.state.design || report.solutionId !== this.state.design.id || report.target !== this.props.store.webUrl ||
+        (kind === 'Infrastructure' ? (report.operationKind || '').indexOf(kind) !== 0 : report.operationKind !== kind)) { return undefined; }
+    return <div className="sim-toolbar"><p role="status">{strings['RunKind' + report.operationKind] || report.operationKind}: {this.runStatus(report.status)}</p>
+      {this.button(strings.RunViewReport, 'History', () => this.showRunReport(report))}</div>;
+  }
+  private renderRunReportDialog(): JSX.Element {
+    if (!this.state.historyReport) { return undefined; }
+    return <ManagerModal title={strings.RunViewReport} help={strings.RunReportDialogHelp}
+      className="sim-run-report" useSiteTheme={this.props.useSiteTheme} returnFocus={this.reportReturnFocus}
+      onClose={() => this.closeRunReport()}>
+      <div className="sim-dialog-body">{this.renderReport(this.state.historyReport, true, true)}</div>
+    </ManagerModal>;
+  }
+  private visibleError(): string {
+    const context = this.state.errorContext;
+    return !context || context.tab === this.state.tab && context.target === this.props.store.webUrl &&
+      context.solutionId === (this.state.design && this.state.design.id || '') ? this.state.error : '';
+  }
+
   private renderReport(report: RunReport, showExportReview: boolean = true, historyDialog: boolean = false): JSX.Element {
     if (!report) { return undefined; }
     const reviewed = historyDialog ? !!this.state.historyReportExportReviewed : this.state.exportReviewed;
@@ -3357,11 +3580,7 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
       })}</tbody></table>
       <Pager page={this.state.runPage} count={this.state.runs.length} onChange={page => this.changeRunPage(page)}
         renderButton={(label, icon, action, disabled) => this.button(label, icon, action, disabled)} />
-      {this.state.historyReport && <ManagerModal title={strings.RunViewReport} help={strings.RunReportDialogHelp}
-        className="sim-run-report" useSiteTheme={this.props.useSiteTheme} returnFocus={this.reportReturnFocus}
-        onClose={() => this.closeRunReport()}>
-        <div className="sim-dialog-body">{this.renderReport(this.state.historyReport, true, true)}</div>
-      </ManagerModal>}</section>;
+      </section>;
   }
 
   private runStatus(status: string): string {
@@ -3405,7 +3624,7 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
         onSolutionSelection={rowId => this.selectSolution(rowId)} />;
     }
     const design = this.state.design;
-    const suspended = this.state.busy || !!this.state.historyReport || !!this.state.resourceTransfer || !!this.state.snapshotPublished || !!this.state.dataImport ||
+    const suspended = this.state.busy || !!this.state.dataExport || !!this.state.dataReviewOpen || !!this.state.dataCaptureOpen || !!this.state.existingListImport || !!this.state.portableSettingsOpen || !!this.state.historyReport || !!this.state.resourceTransfer || !!this.state.snapshotPublished || !!this.state.dataImport ||
       !!this.state.resolution || !!this.state.resourcePicker || !!this.state.solutionExport || !!this.state.historyRestore || !!this.state.historyPreviewOpen || !!this.state.targetsOpen || !!this.state.settingsOpen || !!this.state.editingDocumentId || !!this.state.previewAsset || !!this.state.copyStructureOpen || !!this.state.resourceSchemaOpen || !!this.state.definitionCheck;
     const search = (this.state.solutionSearch || '').toLowerCase();
     return <div className={this.surfaceClass('sim-workspace')} style={{ minHeight: this.props.minimumHeight }}
@@ -3474,7 +3693,7 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
       </nav>
       </header>
       <div className="sim-content-scroll" role="region" aria-label={strings.WorkspaceContent} tabIndex={0}>
-      <div role="alert" tabIndex={-1} ref={element => this.errorRegion = element}>{this.state.error && <p className="sim-error">{this.state.error}</p>}</div>
+      <div role="alert" tabIndex={-1} ref={element => this.errorRegion = element}>{this.visibleError() && <p className="sim-error">{this.visibleError()}</p>}</div>
       <p role="status">{this.state.status}</p>
       {this.renderPackageReview()}
       {!this.state.connected && <div><p>{strings.NotInitialized}</p><p>{strings.SetupWarning}</p>
@@ -3498,6 +3717,45 @@ export class Manager extends React.Component<IManagerProps, IManagerState> {
       </div>}
       </div>
       </fieldset>
+      {this.renderDatasetExportDialog()}
+      {this.renderDataReviewDialog()}
+      {this.renderDataCaptureDialog()}
+      {this.renderRunReportDialog()}
+      {this.state.portableSettingsOpen && this.state.importedPortableSettings && <ManagerModal
+        title={strings.PackagePortableImportTitle} help={strings.PackagePortableImportNotice} className="sim-portable-settings-dialog"
+        useSiteTheme={this.props.useSiteTheme} onClose={() => {
+          const pending = this.state.portableImportStored;
+          this.setState({ portableSettingsOpen: false, portableSettingsDirty: false, portableImportStored: undefined });
+          if (pending && this.props.onSolutionSelection) {
+            this.perform(async () => this.props.onSolutionSelection(pending.rowId));
+          }
+        }}>
+        <div className="sim-dialog-body"><PortableSettingsPanel store={this.props.store}
+          stored={this.state.portableImportStored || this.state.stored} imported={this.state.importedPortableSettings}
+          disabled={this.state.busy} execute={action => this.perform(action)}
+          onDirtyChange={portableSettingsDirty => this.setState({ portableSettingsDirty })}
+          renderButton={(label, icon, action, disabled) => this.button(label, icon, action, disabled)} /></div>
+      </ManagerModal>}
+      {this.state.existingListImport && <ExistingListImportDialog initialSite={this.props.store.webUrl}
+        library={this.state.design.resources.some(resource => resource.kind === 'library' &&
+          this.state.design.dataSets.some(dataset => dataset.id === this.state.existingListImport.datasetId && dataset.resourceId === resource.id))}
+        destination={this.state.design.name + ' / ' + this.state.design.dataSets.filter(dataset => dataset.id === this.state.existingListImport.datasetId)[0].name}
+        reader={site => this.props.store.existingListReader(site, this.state.design.resources.some(resource => resource.kind === 'library' &&
+          this.state.design.dataSets.some(dataset => dataset.id === this.state.existingListImport.datasetId && dataset.resourceId === resource.id)))}
+        onClose={() => {
+          this.setState({ existingListImport: undefined }, () => {
+            const focus = this.dataImportReturnFocus;
+            if (focus && document.documentElement.contains(focus)) { focus.focus(); }
+          });
+        }}
+        onImport={(source, name) => {
+          const pending = this.state.existingListImport;
+          if (!pending || !equal(pending.base, this.state.design)) { throw new Error(strings.DataImportChanged); }
+          const target = pending.base.dataSets.filter(dataset => dataset.id === pending.datasetId)[0];
+          autoDataMapping(source, pending.base, target);
+          this.setState({ existingListImport: undefined, dataImport: { ...pending, source, fileName: name } });
+        }}
+        renderButton={(label, icon, action, disabled) => this.button(label, icon, action, disabled)} />}
       {this.state.previewAsset && this.state.stored && <AssetPreview
         key={this.state.previewAsset.id + ':' + this.state.previewAsset.contentId}
         document={this.state.previewAsset} contextKey={this.props.store.webUrl + ':' + this.state.stored.definition.id + ':' + this.state.stored.draftEtag}

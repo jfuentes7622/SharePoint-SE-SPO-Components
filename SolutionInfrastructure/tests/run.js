@@ -379,6 +379,7 @@ function load(name) {
     isFinite, parseInt, encodeURIComponent, decodeURIComponent, encodeURI,
     console: { log: () => {}, error: () => {} },
     require: dependency => {
+      if (dependency === '../../../../scripts/generated-values' || dependency === '../../../../../scripts/generated-values') { return require('../../scripts/generated-values'); }
       if (dependency === '@microsoft/sp-http') { return { SPHttpClient: { configurations: { v1: {} } } }; }
       if (dependency === '@microsoft/sp-page-context') { return permissionLibrary(); }
       if (dependency === 'react') { return require('react'); }
@@ -473,6 +474,8 @@ function liveField(value) {
 function store(client = {}) {
   const value = new SharePointStore(client, target, 'SIM', 'SIMDefinitions', false);
   value.managedColumnPolicy = async () => ({ value: { formatVersion: 1, revision: 0, columns: [] }, etag: '' });
+  value.themeForPublication = async () => undefined;
+  value.activateThemeAfterApply = async () => {};
   return value;
 }
 function rejects(fn, pattern) { return assert.rejects(fn, pattern); }
@@ -2163,7 +2166,8 @@ test('Apply uses the explicitly entered confirmation, invalidates the plan and r
   let applied = 0; let typed;
   const component = approvedPlanHarness({ apply: async (stored, plan, cleanup, confirmation, progress) => {
     applied++; typed = confirmation;
-    progress({ id: 'failed-run', status: 'Failed', operations: [], error: 'Apply interrupted' });
+    progress({ id: 'failed-run', status: 'Failed', operations: [], error: 'Apply interrupted',
+      solutionId: stored.definition.id, target: component.props.store.webUrl, operationKind: 'Infrastructure', finished: new Date().toISOString() });
     throw new Error('Apply interrupted');
   } });
   const expected = component.state.confirmation;
@@ -2171,7 +2175,8 @@ test('Apply uses the explicitly entered confirmation, invalidates the plan and r
   assert.strictEqual(applied, 1); assert.strictEqual(typed, expected);
   assert.strictEqual(component.state.plan, undefined);
   const html = require('react-dom/server').renderToStaticMarkup(component.renderCompare());
-  assert(html.includes('failed-run')); assert(html.includes('Apply interrupted'));
+  assert.strictEqual(component.state.report.id, 'failed-run');
+  assert(htmlOf(component.renderRunReportDialog().props.children).includes('failed-run'));
   assert(buttonByLabel(component.renderCompare(), uiStrings.Apply).props.disabled);
   await component.applyPlan(); assert.strictEqual(applied, 1); assert.strictEqual(component.state.error, uiStrings.ApplyNotReady);
 });
@@ -7377,7 +7382,9 @@ function dataAdapterHarness(definition = dataDefinition(), environment = 'Dev') 
     const match = path.match(/guid'([^']+)'/);
     if (!match) { throw new Error('Unexpected request: ' + path); }
     const id = match[1]; const rows = items[id];
-    if (!path.includes('/items')) { return { Id: id, BaseTemplate: 100, ListItemEntityTypeFullName: 'SP.Data.MockItem' }; }
+    if (!path.includes('/items')) { return { Id: id, Title: definition.resources[Object.keys(items).indexOf(id)].name,
+      ItemCount: rows.length, RootFolder: { ServerRelativeUrl: '/sites/test/Lists/' + definition.resources[Object.keys(items).indexOf(id)].name },
+      BaseTemplate: 100, ListItemEntityTypeFullName: 'SP.Data.MockItem' }; }
     if (method === 'GET') {
       const itemId = path.match(/items\((\d+)\)/);
       if (itemId) {
@@ -7487,7 +7494,7 @@ test('data deployment UI and execution accept a saved trailing-space name withou
   const definition = dataDefinition(); definition.name += ' ';
   const h = dataAdapterHarness(definition); const plan = await h.s.reviewData(h.stored);
   const component = managerHarness(h.stored.definition, { environmentReady: true, environment: 'Dev' });
-  component.state.stored = h.stored; component.state.dataReview = plan; component.state.dataAcknowledged = true;
+  component.state.stored = h.stored; component.state.dataReview = plan; component.state.dataReviewContext = component.dataContextKey(); component.state.dataAcknowledged = true;
   assert(!buttonByLabel(component.renderData(), uiStrings.DataDeploy).props.disabled);
   const report = await h.s.deployData(h.stored, plan, false, definition.name.trim(), () => {});
   assert.strictEqual(report.status, 'Succeeded'); assert.strictEqual(h.writes.length, 1);
@@ -7586,8 +7593,11 @@ test('Data UI reviews asynchronous file mapping before staging and preserves sel
   assert.strictEqual(component.state.dataImport, undefined);
   assert.strictEqual(component.state.error, ''); assert.strictEqual(component.state.design.dataSets[0].rows[0].values.$title, 'Updated Name');
   assert.strictEqual(component.dirty(), true); assert.strictEqual(component.state.design.dataSets[0].rows[0].values.active, false);
-  component.state.dataSelection = [5]; component.state.dataCandidates = [{ id: 5, title: 'Canada', key: 'CA' }];
-  await buttonByLabel(component.renderData(), uiStrings.DataCaptureSelected).props.onClick();
+  component.state.dataSelection = [5]; component.state.dataCaptureOpen = true;
+  component.state.dataCapture = { datasetId: 'countries', base: e.clone(component.state.design), context: component.dataContextKey(),
+    review: { site: target, listId, listTitle: 'Countries', listUrl: '/Lists/Countries', reportedCount: 1, datasetCount: 1, datasetOnly: [],
+      items: [{ id: 5, title: 'Canada', key: 'CA', status: 'New', row: { id: 'ca', values: { code: 'CA', '$title': 'Canada' } } }] } };
+  await buttonByLabel(component.renderDataCaptureDialog(), uiStrings.DataCaptureSelected).props.onClick();
   assert.strictEqual(component.state.design.dataSets[0].rows.length, 2);
 });
 test('Data designer defaults sample data to Dev/Test and renders accessible buttons in all display modes', () => {
@@ -7617,7 +7627,7 @@ test('Data review UI gates Production sample writes and invalidates reviews afte
   const component = managerHarness(h.stored.definition, { environmentReady: true, environment: 'Production', reviewData: value => h.s.reviewData(value) });
   component.state.stored = h.stored;
   await buttonByLabel(component.renderData(), uiStrings.DataReview).props.onClick();
-  const dataHtml = require('react-dom/server').renderToStaticMarkup(component.renderData());
+  const dataHtml = htmlOf(require('react').createElement('div', undefined, component.renderDataReviewDialog().props.children));
   assert(!dataHtml.includes('class="sim-required-name"'));
   assert(dataHtml.includes(uiStrings.DataConfirmReviewed));
   assert(dataHtml.includes(uiStrings.NoBlockers)); assert(!dataHtml.includes('class="sim-error"'));
@@ -7692,9 +7702,9 @@ test('data-row export requires the sensitive-content acknowledgement and import 
     .map(element => require('react').Children.toArray(element.props.children)).reduce((left, right) => left.concat(right), [])
     .filter(element => element && element.type === load('components/DataDesigner').DataDesigner)[0];
   assert(designerElement); const designer = new (load('components/DataDesigner').DataDesigner)(designerElement.props);
-  assert(buttonByLabel(designer.render(), uiStrings.DataExportRows).props.disabled);
-  designer.props = Object.assign({}, designer.props, { exportAllowed: true });
   assert(!buttonByLabel(designer.render(), uiStrings.DataExportRows).props.disabled);
+  buttonByLabel(designer.render(), uiStrings.DataExportRows).props.onClick();
+  assert(buttonByLabel(component.renderDatasetExportDialog(), uiStrings.DataExportRows).props.disabled);
   component.state.pendingPackage = { solution: definition, contents: [] };
   const html = require('react-dom/server').renderToStaticMarkup(component.renderPackageReview());
   assert(html.includes(uiStrings.DataPackageWarning)); assert(html.includes('Countries')); assert(html.includes('Production'));
@@ -10186,10 +10196,21 @@ require('./queuedFixes.test')({ test, assert, load, e, store, solution, binding,
   managerHarness, savedDefinition, buttonByLabel, controlByLabel, htmlOf, uiStrings, dataDefinition, dataAdapterHarness, pageAdapterHarness });
 require('./migration.test')({ test, assert, load, solution, e, dialogHarness, htmlOf, uiStrings });
 require('./managedColumns.test')({ test, assert, load, e, store, solution, live, binding, liveField, target, executionHarness, newResourcesExecutionHarness });
+require('./managedColumnAdministration.test')({ test, assert, load, e, store, solution, live, binding, liveField, target, browser, executionHarness });
+require('./makerStorage.test')({ test, assert, load, e, solution, binding, target, accessFixture, store });
+require('./themes.test')({ test, assert, load, store, solution, htmlOf, uiStrings });
+require('./sharedMakerStorage.test')({ test, assert, load, e, solution, binding, target });
 require('./deploymentTargets.test')({ test, assert, load, solution, managerHarness, uiStrings, buttonByLabel, htmlOf });
 require('./powerPlatformIntegration.test')({ test, assert, load, solution, managerHarness, uiStrings, htmlOf });
 require('./powerPlatformWorker.test')({ test, assert, load, solution });
 require('./issueEvents.test')({ test, load, assert, dialogHarness, htmlOf, uiStrings });
+require('./queueUsability.test')({ test, assert, load, e, solution, managerHarness, savedDefinition, buttonByLabel, htmlOf, uiStrings, target, dataDefinition });
+require('./portableSettings.test')({ test, assert, load, store, solution, e, htmlOf });
+require('./solutionDataWorkflow.test')({ test, assert, load, store, solution, e, htmlOf, managerHarness, savedDefinition,
+  buttonByLabel, controlByLabel, uiStrings, target, dataDefinition, dataAdapterHarness, listId });
+require('./importExpressions.test')({ test });
+require('./sampleFileGenerator.test')({ test, assert, load });
+require('./libraryData.test')({ test, assert, load, e, dataDefinition, dataAdapterHarness, listId, managerHarness, htmlOf, uiStrings });
 
 (async () => {
   let failures = 0;

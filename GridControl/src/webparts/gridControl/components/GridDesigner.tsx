@@ -1045,6 +1045,19 @@ export class GridDesigner extends React.Component<IGridDesignerProps, IGridDesig
         <label className="gd-check"><input type="checkbox" checked={field.required === true || field.sharePointRequired === true} disabled={field.sharePointRequired === true} onChange={(ev) => this.updateSelectedField(function(next) { next.required = ev.currentTarget.checked; })} /> {field.sharePointRequired === true ? 'Required by SharePoint' : 'Required'}</label>
         <label className="gd-check"><input type="checkbox" checked={field.readOnly === true || !!field.generatedValue} disabled={!!field.generatedValue} onChange={(ev) => this.updateSelectedField(function(next) { next.readOnly = ev.currentTarget.checked; })} /> Read only</label>
         {this.renderGeneratedValue(field)}
+        {field.type === 'lookup' && sharePointType === 'lookupmulti' && <div>
+          <label className="gd-check"><input type="checkbox" checked={config.enableSelectionOrdering === true}
+            onChange={(ev) => this.updateConfig('enableSelectionOrdering', ev.currentTarget.checked)} /> {strings.LookupOrderEnable}</label>
+          <div className="gd-hint">{strings.LookupOrderHelp}</div>
+          {config.enableSelectionOrdering === true && <label>{strings.LookupOrderLayout}
+            <select title={strings.LookupOrderLayout}
+              value={config.selectionOrderingLayout === 'sideBySide' ? 'sideBySide' : 'stacked'}
+              onChange={(ev) => this.updateConfig('selectionOrderingLayout', ev.currentTarget.value)}>
+              <option value="stacked">{strings.LookupOrderLayoutStacked}</option>
+              <option value="sideBySide">{strings.LookupOrderLayoutSideBySide}</option>
+            </select>
+          </label>}
+        </div>}
         {field.required === true && <label>Required message<input type="text" value={field.requiredMessage || ''} onChange={(ev) => this.updateSelectedField(function(next) { next.requiredMessage = ev.currentTarget.value; })} /></label>}
         <label>Placeholder<input type="text" value={config.placeholder || ''} onChange={(ev) => this.updateConfig('placeholder', ev.currentTarget.value)} /></label>
         <label>Default value<input type="text" value={field.defaultValue === undefined ? '' : String(field.defaultValue)} onChange={(ev) => this.updateSelectedField(function(next) { next.defaultValue = ev.currentTarget.value; })} /></label>

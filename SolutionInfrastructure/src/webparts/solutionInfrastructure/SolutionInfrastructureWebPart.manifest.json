@@ -18,7 +18,7 @@
       "enableDiagnostics": true,
       "useSiteTheme": false,
       "minimumHeight": "",
-      "buttonDisplayMode": "text"
+      "buttonDisplayMode": "iconText"
     }
   }]
 }

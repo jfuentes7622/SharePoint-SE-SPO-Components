@@ -6,6 +6,7 @@ export interface IDataDesignerProps {
   solution: SolutionDefinition; dataset: DataSetDefinition; disabled: boolean; exportAllowed: boolean;
   onChange: (dataset: DataSetDefinition) => void;
   onImport: (file: File, replace: boolean) => void; onExport: () => void;
+  onImportExisting?: (replace: boolean) => void;
   renderButton: (label: string, icon: string, action: () => void, disabled?: boolean) => JSX.Element;
 }
 export interface IDataDesignerState { rowId: string; replace: boolean; }
@@ -92,8 +93,13 @@ export class DataDesigner extends React.Component<IDataDesignerProps, IDataDesig
     return <div className="sim-data-designer">
       <label className="sim-input">{strings.DataSetName}<input disabled={this.props.disabled} type="text" value={dataset.name}
         onChange={event => this.update(value => value.name = event.currentTarget.value)} /></label>
-      {this.select(strings.DataTarget, dataset.resourceId, this.props.solution.resources.filter(value => value.kind === 'list').map(value => ({ key: value.id, text: value.name })),
-        selected => this.update(value => { value.resourceId = selected; value.keyFieldId = ''; value.lookupDataSets = {}; }), dataset.rows.length > 0)}
+      {this.select(strings.DataTarget, dataset.resourceId, this.props.solution.resources.map(value => ({ key: value.id, text: value.name })),
+        selected => this.update(value => {
+          value.resourceId = selected; value.keyFieldId = ''; value.lookupDataSets = {};
+          if (this.props.solution.resources.some(candidate => candidate.id === selected && candidate.kind === 'library')) {
+            value.purpose = 'sample'; value.environments = ['Dev', 'Test'];
+          }
+        }), dataset.rows.length > 0)}
       <p className="sim-note">{strings.DataTargetHelp}</p>
       {this.select(strings.DataPurpose, dataset.purpose, [{ key: 'reference', text: strings.DataReference }, { key: 'sample', text: strings.DataSample }],
         selected => this.update(value => { value.purpose = selected as 'reference' | 'sample'; if (selected === 'sample') { value.environments = ['Dev', 'Test']; } }))}
@@ -119,9 +125,11 @@ export class DataDesigner extends React.Component<IDataDesignerProps, IDataDesig
       <div className="sim-toolbar">
         {this.button(strings.DataAddRow, 'Add', () => {
           const id = newId(); this.update(value => value.rows.push({ id, values: {} })); this.setState({ rowId: id });
-        }, !resource || dataset.rows.length >= 1000)}
+        }, !resource || resource.kind === 'library' || dataset.rows.length >= 1000)}
         {this.button(strings.DataRemoveRow, 'Delete', () => this.update(value => value.rows = value.rows.filter(candidate => candidate.id !== this.state.rowId)), !row)}
         {this.button(strings.DataImportRows, 'Upload', () => this.upload.click(), !dataset.keyFieldId)}
+        {this.props.onImportExisting && this.button(resource && resource.kind === 'library' ? strings.LibraryImportExisting : strings.DataImportExisting, 'OpenFolderHorizontal',
+          () => this.props.onImportExisting(this.state.replace), !dataset.keyFieldId)}
         {this.button(strings.DataExportRows, 'Download', () => this.props.onExport(), !dataset.rows.length || !this.props.exportAllowed)}
       </div>
       <label className="sim-check"><input type="checkbox" checked={this.state.replace} aria-checked={this.state.replace} disabled={this.props.disabled}
@@ -133,6 +141,8 @@ export class DataDesigner extends React.Component<IDataDesignerProps, IDataDesig
       }))), selected => this.setState({ rowId: selected }))}
       {row && resource && <div className="sim-data-row">{dataFields(resource).filter(field => field.type !== 'User').map(field =>
         <div key={field.id}>{this.renderValue(field, row.values[field.id])}</div>)}</div>}
+      {row && row.file && <p><strong>{strings.LibraryDestinationPath}: </strong>{row.file.path} - {row.file.mode === 'metadata' ?
+        strings.LibraryMetadataOnly : strings.LibraryCreateMissing}</p>}
     </div>;
   }
 }

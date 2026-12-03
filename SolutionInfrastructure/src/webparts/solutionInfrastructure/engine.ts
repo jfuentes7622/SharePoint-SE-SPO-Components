@@ -144,12 +144,18 @@ export interface SolutionDefinition {
 
 export type DeploymentEnvironment = 'Dev' | 'Test' | 'Production';
 export type DataValue = string | number | boolean | string[] | { url: string; description: string };
-export interface DataRow { id: string; values: { [fieldId: string]: DataValue }; }
+export interface DataRowFile { path: string; mode: 'create' | 'metadata'; documentId?: string; }
+export interface DataRow { id: string; values: { [fieldId: string]: DataValue }; file?: DataRowFile; }
 export interface DataSetDefinition {
   id: string; name: string; resourceId: string; purpose: 'reference' | 'sample';
   environments: DeploymentEnvironment[]; keyFieldId: string; lookupDataSets: { [fieldId: string]: string }; rows: DataRow[];
 }
 export const deploymentEnvironments: DeploymentEnvironment[] = ['Dev', 'Test', 'Production'];
+export function validateLibraryDataPath(path: string): void {
+  assert(typeof path === 'string' && path.length > 0 && path.length <= 300 && path.split('/').every(part =>
+    !!part && part.length <= 128 && part === part.trim() && !/[\\:*?"<>|%#\u0000-\u001f\u007f]/.test(part) &&
+    !/^[.]|[.]$/.test(part) && !/^(_vti_|forms$)/i.test(part)), 'Use a safe library-relative filename/path (128 characters per segment, 300 total); absolute paths and traversal are not supported.');
+}
 export function dataKey(value: DataValue): string {
   assert(typeof value === 'string' && !!value.trim() && value === value.trim() ||
     typeof value === 'number' && isFinite(value) && Math.floor(value) === value && Math.abs(value) <= 9007199254740991, 'Data keys must be nonempty trimmed text or safe integers.');
@@ -176,7 +182,7 @@ function validateSolutionDataSets(solution: SolutionDefinition): void {
     keys(dataset, ['id', 'name', 'resourceId', 'purpose', 'environments', 'keyFieldId', 'lookupDataSets', 'rows'], 'Dataset');
     id(dataset.id, 'Dataset ID'); text(dataset.name, 'Dataset name', 100, true);
     const resource = solution.resources.filter(value => value.id === dataset.resourceId)[0];
-    assert(!!resource && resource.kind === 'list', 'Datasets must target a solution list, not a document library.');
+    assert(!!resource && (resource.kind === 'list' || resource.kind === 'library'), 'Datasets must target a solution list or document library.');
     assert(dataset.purpose === 'reference' || dataset.purpose === 'sample', 'Dataset purpose must be reference or sample.');
     assert(Array.isArray(dataset.environments) && dataset.environments.length > 0 &&
       dataset.environments.every(value => deploymentEnvironments.indexOf(value) >= 0), 'Select at least one valid dataset environment.');
@@ -199,7 +205,18 @@ function validateSolutionDataSets(solution: SolutionDefinition): void {
     const fields = dataFields(resource);
     dataset.rows.forEach((row, rowIndex) => validateAt('Data > List ' + validationLabel(resource.name, resource.id) +
       ' > Dataset ' + validationLabel(dataset.name, dataset.id) + ' > Row ' + (rowIndex + 1) + ' (' + validationLabel(row && row.id, 'Unknown ID') + ')', () => {
-      keys(row, ['id', 'values'], 'Dataset row'); id(row.id, 'Dataset row ID');
+      keys(row, ['id', 'values', 'file'], 'Dataset row'); id(row.id, 'Dataset row ID');
+      if (resource.kind === 'library') {
+        assert(!!row.file, 'Library rows require a reviewed file or Metadata Only mapping.');
+        keys(row.file, ['path', 'mode', 'documentId'], 'Library row file');
+        validateLibraryDataPath(row.file.path);
+        assert(row.file.mode === 'create' || row.file.mode === 'metadata', 'Choose Create Missing or Metadata Only for each library row.');
+        if (row.file.mode === 'create') {
+          const document = (solution.documents || []).filter(value => value.id === row.file.documentId)[0];
+          assert(!!document && document.sample === true && !document.asset &&
+            documentExtension(document.name) === documentExtension(row.file.path), 'Library sample files must reference pinned sample content of the same type.');
+        } else { assert(row.file.documentId === undefined, 'Metadata Only rows cannot reference replacement file content.'); }
+      } else { assert(row.file === undefined, 'List rows cannot contain document files.'); }
       keys(row.values, fields.map(field => field.id), 'Dataset row values');
       dataKey(row.values[dataset.keyFieldId]);
       Object.keys(row.values).forEach(fieldId => {
@@ -235,10 +252,15 @@ function validateSolutionDataSets(solution: SolutionDefinition): void {
       });
     }));
     unique(dataset.rows.map(row => dataKey(row.values[dataset.keyFieldId])), 'Dataset matching keys');
+    if (resource.kind === 'library') { unique(dataset.rows.map(row => row.file.path.toLowerCase()), 'Library destination paths'); }
     solution.dataSets.filter(other => other.id !== dataset.id && other.resourceId === dataset.resourceId &&
       other.environments.some(environment => dataset.environments.indexOf(environment) >= 0)).forEach(other => {
         assert(!dataset.rows.some(row => other.rows.some(candidate => dataKey(candidate.values[other.keyFieldId]) === dataKey(row.values[dataset.keyFieldId]))),
           'Datasets for the same list cannot declare the same key in overlapping environments.');
+        if (resource.kind === 'library') {
+          assert(!dataset.rows.some(row => other.rows.some(candidate => candidate.file && candidate.file.path.toLowerCase() === row.file.path.toLowerCase())),
+            'Library datasets cannot declare the same destination path in overlapping environments.');
+        }
       });
   }));
   const visited: string[] = []; const active: string[] = [];
@@ -253,6 +275,7 @@ function validateSolutionDataSets(solution: SolutionDefinition): void {
 }
 
 export interface SolutionDocument {
+  sample?: boolean;
   asset?: boolean;
   assetFileName?: string;
   sourceUrl?: string;
@@ -287,7 +310,8 @@ export function validateDocument(document: SolutionDocument): void {
 }
 
 function validateSolutionDocument(document: SolutionDocument): void {
-  keys(document, ['id', 'name', 'category', 'description', 'contentId', 'revision', 'uploaded', 'size', 'sha256', 'asset', 'sourceUrl', 'assetFileName'], 'Document');
+  keys(document, ['id', 'name', 'category', 'description', 'contentId', 'revision', 'uploaded', 'size', 'sha256', 'asset', 'sourceUrl', 'assetFileName', 'sample'], 'Document');
+  assert(document.sample === undefined || document.sample === true && !document.asset, 'Sample data content cannot also be a solution asset.');
   assert(document.asset === undefined || typeof document.asset === 'boolean', 'Invalid asset designation.');
   assert(typeof document.id === 'string' && /^[a-f0-9]{32}$/.test(document.id), 'Document ID must be 32 lowercase hexadecimal characters.');
   assert(typeof document.contentId === 'string' && /^[a-f0-9]{32}$/.test(document.contentId), 'Document content ID must be 32 lowercase hexadecimal characters.');
@@ -385,7 +409,7 @@ export interface LiveResource {
 }
 export interface Operation {
   key: string;
-  action: 'createResource' | 'updateResource' | 'updateBuiltInField' | 'createField' | 'registerField' | 'updateField' | 'deleteField' | 'createView' | 'updateView' | 'deleteView' | 'deleteResource';
+  action: 'createManagedSiteField' | 'createResource' | 'updateResource' | 'updateBuiltInField' | 'createField' | 'registerField' | 'updateField' | 'deleteField' | 'createView' | 'updateView' | 'deleteView' | 'deleteResource';
   resourceId: string;
   objectId: string;
   label: string;
@@ -739,7 +763,9 @@ function validateResourceDefinition(resource: ResourceDefinition): void {
     keys(field, ['id', 'internalName', 'title', 'description', 'type', 'required', 'indexed', 'enforceUniqueValues',
       'dateTimeFormat', 'userSelectionMode', 'noteTextMode', 'choices', 'defaultValue', 'lookupResourceId', 'lookupField'], 'Field');
     id(field.id, 'Field ID');
-    assert(fieldInternalNameIssue(field.internalName) !== 'format', 'Field internal names must start with a letter and contain at most 32 letters, digits or underscores.');
+    const nativeManagedName = isManagedColumnId(field.id) && typeof field.internalName === 'string' &&
+      /^_[A-Za-z0-9_]{1,31}$/.test(field.internalName);
+    assert(nativeManagedName || fieldInternalNameIssue(field.internalName) !== 'format', 'Field internal names must start with a letter and contain at most 32 letters, digits or underscores.');
     assert(fieldInternalNameIssue(field.internalName) !== 'reserved', 'Built-in field "' + field.internalName + '" cannot be managed.');
     text(field.title, 'Field title', 100, true);
     if (field.description !== undefined) { text(field.description, 'Field description', 1000); }

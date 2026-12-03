@@ -141,7 +141,7 @@ module.exports = function ({ test, assert, load, e, store, solution, binding, li
     assert(buttonByLabel(component.renderData(), uiStrings.DataDeploy).props.disabled);
     assert.strictEqual(component.state.dataReview, undefined);
     const plan = await h.s.reviewData(h.stored);
-    component.state.dataReview = plan; component.state.dataAcknowledged = true;
+    component.state.dataReview = plan; component.state.dataReviewContext = component.dataContextKey(); component.state.dataAcknowledged = true;
     assert(!buttonByLabel(component.renderData(), uiStrings.DataDeploy).props.disabled);
     component.state.dataReview = Object.assign({}, plan, { target: 'https://farm.example/sites/other' });
     assert(buttonByLabel(component.renderData(), uiStrings.DataDeploy).props.disabled);

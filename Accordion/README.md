@@ -2,6 +2,16 @@
 
 SPFx 1.5.1 web part that renders SharePoint list items as collapsible accordion sections.
 
+## Current Version And Deployment
+
+- npm package: `1.0.4`; SharePoint solution/feature: `1.0.0.24`.
+- Package output: `sharepoint/solution/sps-accordion.sppkg`.
+
+Use isolated Node 10.24.1 / npm 6.14.12 and the [SPFx 1.5.1 baseline](../docs/SPFx-Version.md).
+Follow [deployment validation](../docs/Deployment.md) for root checks, fresh package
+inspection, central package copies and authorized SE-farm acceptance. Dated release
+notes below retain historical versions; validation is not deployment.
+
 ## Visual example
 
 ![List-backed accordion with the first heading expanded to show its content and additional headings collapsed below](docs/images/accordion-expanded.png)
@@ -57,9 +67,11 @@ it is not a SharePoint SE deployment verification.
 ## Build And Package
 
 ```powershell
-npm install
-gulp bundle --ship
-gulp package-solution --ship
+npm ci
+npx gulp clean
+npx gulp build
+npx gulp bundle --ship
+npx gulp package-solution --ship
 ```
 
 The deployable package is generated under `sharepoint/solution/`.

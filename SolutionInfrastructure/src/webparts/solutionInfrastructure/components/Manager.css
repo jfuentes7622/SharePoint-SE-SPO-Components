@@ -7,6 +7,11 @@
 body.sim-page-busy, body.sim-modal-open { overflow: hidden !important; }
 .sim-manager.sim-snapshot-host, .sim-manager.sim-modal-host { padding: 0; }
 .sim-manager .sim-data-import-dialog { width: 900px; overflow-wrap: anywhere; }
+.sim-manager .sim-data-review-dialog { width: 1050px; overflow-wrap: anywhere; }
+.sim-manager .sim-data-review-dialog > footer { flex-shrink: 0; align-items: center; }
+.sim-manager .sim-data-review-dialog > footer > p { flex: 1 1 260px; margin: 0; }
+.sim-manager .sim-readiness { padding-left: 24px; }
+.sim-manager .sim-readiness > li { margin: 8px 0; }
 .sim-manager .sim-dialog-body { overflow: auto; min-height: 0; padding: 8px; }
 .sim-manager .sim-asset-preview { width: 1100px; overflow-wrap: anywhere; }
 .sim-manager .sim-asset-preview > footer { flex-shrink: 0; }
@@ -101,6 +106,7 @@ body.sim-page-busy, body.sim-modal-open { overflow: hidden !important; }
 .sim-manager .sim-asset-review .sim-dialog-body > section { margin-top: 0; padding-top: 0; border-top: 0; }
 .sim-manager .sim-view-dialog.sim-operations-progress { width: 500px; overflow-wrap: anywhere; }
 .sim-manager .sim-operations-progress > [role=status] { text-align: center; }
+.sim-manager .sim-managed-columns-dialog .sim-operations-progress > [role=status] { margin: 16px 0; }
 .sim-manager .sim-toolbar > .sim-input { flex: 1 1 230px; }
 .sim-manager .sim-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding-bottom: 4px; border-bottom: 1px solid #d1d1d1; margin: 16px 0; }
 .sim-manager .sim-tabs .sim-tab { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; line-height: 1.25; border: 0; border-bottom: 3px solid transparent; border-radius: 0; }

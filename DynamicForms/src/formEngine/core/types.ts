@@ -200,6 +200,7 @@ export interface FieldConfig {
   max?: number;
   decimals?: number;
   displayFormat?: 'dateOnly' | 'dateTime' | 'timeOnly';
+  timeDisplayFormat?: '24hour' | '12hour';
   timeZone?: 'UTC' | 'local'; // applies to dateTime/timeOnly display formats; defaults to 'UTC' (Zulu)
   choices?: string[];
   choiceDisplay?: 'dropdown' | 'radio' | 'checkboxes';
@@ -208,6 +209,8 @@ export interface FieldConfig {
   lookupList?: string;
   lookupField?: string;
   allowMultiple?: boolean;
+  enableSelectionOrdering?: boolean;
+  selectionOrderingLayout?: 'stacked' | 'sideBySide';
   termSetId?: string;
   listName?: string;
   listId?: string;

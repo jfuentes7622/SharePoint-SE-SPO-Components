@@ -326,6 +326,7 @@ export default class SharePointDynamicFormWebPart extends BaseClientSideWebPart<
   private _dynamicValueChangedHandler?: () => void;
   private _dynamicValueChangedSourceId?: string;
   private _dynamicValueChangedRegistered: boolean = false;
+  private _dynamicValuePendingSourceId?: string;
   private _dynamicDiagnostics: string[] = [];
   private _filterJsonValidationMessage: string = '';
   private _defaultValuesJsonValidationMessage: string = '';
@@ -1087,30 +1088,7 @@ export default class SharePointDynamicFormWebPart extends BaseClientSideWebPart<
       }
     }
 
-    if (provider.getAvailableSources) {
-      var availableSources = provider.getAvailableSources() || [];
-      var listControlSources: any[] = [];
-      for (var i = 0; i < availableSources.length; i += 1) {
-        var availableSource = availableSources[i];
-        if (availableSource && availableSource.metadata && this.isListControlSourceMetadata(availableSource.metadata)) {
-          listControlSources.push(availableSource);
-        }
-      }
-
-      var preferredSourceId = this.properties.dynamicPreferredSourceInstanceId || '';
-      if (preferredSourceId) {
-        for (var j = 0; j < listControlSources.length; j += 1) {
-          if (String(listControlSources[j].id) === preferredSourceId) {
-            return preferredSourceId + ':' + sourceAndProperty.propertyId;
-          }
-        }
-      }
-
-      if (listControlSources.length > 0 && listControlSources[0].id) {
-        return String(listControlSources[0].id) + ':' + sourceAndProperty.propertyId;
-      }
-    }
-
+    // A saved source can register later; never replace it with another instance.
     return serializedReference;
   }
 
@@ -2004,10 +1982,21 @@ export default class SharePointDynamicFormWebPart extends BaseClientSideWebPart<
 
     var sourceId = this.getActiveDynamicSourceId();
     if (!sourceId) {
+      this._dynamicValuePendingSourceId = undefined;
       this.unregisterDynamicValueChangeHandler();
       return;
     }
 
+    if (!provider.tryGetSource(sourceId)) {
+      this.unregisterDynamicValueChangeHandler();
+      if (this._dynamicValuePendingSourceId !== sourceId) {
+        this._dynamicValuePendingSourceId = sourceId;
+        this.pushDynamicDiagnostic('Waiting for dynamic source ' + sourceId + ' to become available. The saved binding is retained.');
+      }
+      return;
+    }
+
+    this._dynamicValuePendingSourceId = undefined;
     if (this._dynamicValueChangedRegistered && this._dynamicValueChangedSourceId === sourceId) {
       return;
     }
@@ -2035,8 +2024,13 @@ export default class SharePointDynamicFormWebPart extends BaseClientSideWebPart<
     }
 
     var provider = (this.context as any).dynamicDataProvider || (this.context as any)._dynamicDataProvider;
-    if (provider && provider.unregisterSourceChanged) {
-      provider.unregisterSourceChanged(this._dynamicValueChangedSourceId, this._dynamicValueChangedHandler);
+    if (provider && !provider.isDisposed && provider.unregisterSourceChanged) {
+      if (provider.tryGetSource(this._dynamicValueChangedSourceId)) {
+        provider.unregisterSourceChanged(this._dynamicValueChangedSourceId, this._dynamicValueChangedHandler);
+      } else {
+        // SPFx removes source events before raising the available-sources event.
+        this.pushDynamicDiagnostic('Dynamic source ' + this._dynamicValueChangedSourceId + ' was removed. Its native subscriptions were cleared.');
+      }
     }
 
     this._dynamicValueChangedRegistered = false;

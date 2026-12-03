@@ -1,4 +1,5 @@
 import { assert } from 'chai';
+import { renderToStaticMarkup } from 'react-dom/server';
 import EventRegistrationService from '../services/EventRegistrationService';
 import EventRegistration from '../components/EventRegistration';
 import { listSchemas, listTitle } from '../services/schema';
@@ -28,7 +29,7 @@ describe('Event Registration setup detection', function(): void {
     return service.hasRequiredLists().then(function(configured: boolean): void {
       assert.isTrue(configured);
       assert.include(decodeURIComponent(requestedUrl), "Title eq 'Organizer''s Events Events'");
-      assert.include(requestedUrl, '&$top=6');
+      assert.include(requestedUrl, '&$top=' + listSchemas.length);
     });
   });
 
@@ -56,7 +57,7 @@ describe('Event Registration setup detection', function(): void {
     });
   });
 
-  function initializeComponent(configured: boolean, failure?: Error): Promise<any> {
+  function initializeComponent(configured: boolean, failure?: Error, reloadFailure?: Error): Promise<any> {
     var component: any = Object.create(EventRegistration.prototype);
     component.props = { organizerGroupId: 0 };
     component.state = { initialized: true, error: 'Previous error' };
@@ -66,7 +67,7 @@ describe('Event Registration setup detection', function(): void {
     component.reloadCalls = 0;
     component.reload = function(): Promise<void> {
       component.reloadCalls += 1;
-      return Promise.resolve();
+      return reloadFailure ? Promise.reject(reloadFailure) : Promise.resolve();
     };
     component.service = {
       getCurrentUser: function(): Promise<any> { return Promise.resolve({ id: 1 }); },
@@ -97,6 +98,17 @@ describe('Event Registration setup detection', function(): void {
     });
   });
 
+  it('shows the data error and Retry Loading instead of falsely claiming setup is missing', function(): Promise<void> {
+    return initializeComponent(true, undefined, new Error('Invalid roster person projection')).then(function(component: any): void {
+      var html = renderToStaticMarkup(component.render());
+      assert.include(html, 'Invalid roster person projection');
+      assert.include(html, 'Retry Loading');
+      assert.notInclude(html, 'Setup required');
+      assert.notInclude(html, 'Provision lists and fields');
+      assert.equal(component.reloadCalls, 1);
+    });
+  });
+
   it('does not report setup success when the subsequent data load fails', function(): Promise<void> {
     return initializeComponent(false).then(function(component: any): Promise<void> {
       component.props.organizerGroupId = 0;
@@ -111,6 +123,7 @@ describe('Event Registration setup detection', function(): void {
             assert.equal(component.state.message, '');
             assert.equal(component.state.error, 'Data load failed');
             assert.isFalse(component.state.loading);
+            assert.notInclude(renderToStaticMarkup(component.render()), 'Setup required');
             resolve();
           } catch (error) {
             reject(error);

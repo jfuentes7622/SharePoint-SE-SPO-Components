@@ -2,6 +2,16 @@
 
 SPFx 1.5.1 web part that displays a responsive collection of navigation tiles.
 
+## Current Version And Deployment
+
+- npm package: `2.0.6`; SharePoint solution/feature: `2.1.0.23`.
+- Package output: `sharepoint/solution/sps-tiles.sppkg`.
+
+Use isolated Node 10.24.1 / npm 6.14.12 and the [SPFx 1.5.1 baseline](../docs/SPFx-Version.md).
+Follow [deployment validation](../docs/Deployment.md) for root checks, fresh package
+inspection, central package copies and authorized SE-farm acceptance. Dated release
+notes below retain historical versions; validation is not deployment.
+
 ## Visual example
 
 ![Three rounded navigation tiles: a text label, an image beside a label, and an image-only tile](docs/images/tiles-navigation.png)
@@ -99,9 +109,11 @@ on-premises deployment verification.
 ## Build And Package
 
 ```powershell
-npm install
-gulp bundle --ship
-gulp package-solution --ship
+npm ci
+npx gulp clean
+npx gulp build
+npx gulp bundle --ship
+npx gulp package-solution --ship
 ```
 
 The deployable package is generated under `sharepoint/solution/`.

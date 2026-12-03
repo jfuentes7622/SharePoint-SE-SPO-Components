@@ -841,8 +841,8 @@ module.exports = function ({ test, assert, load, solution, managerHarness, uiStr
   });
   test('infrastructure, data and security reviews cannot be reused under another registry or native identity', async () => {
     const h = fixture();
-    const approved = h.sa.capturedPlan({ captures: [], bindings: [] }, h.definition, [], false);
-    const other = h.sb.capturedPlan({ captures: [], bindings: [] }, h.definition, [], false);
+    const approved = await h.sa.capturedPlan({ captures: [], bindings: [] }, h.definition, [], false);
+    const other = await h.sb.capturedPlan({ captures: [], bindings: [] }, h.definition, [], false);
     assert.notStrictEqual(approved.fingerprint, other.fingerprint);
     assert.throws(() => model.assertTargetContext(h.a, h.b), /another deployment target/);
     assert.notStrictEqual(h.sa.security.definition(h.definition), h.sb.security.definition(h.definition));

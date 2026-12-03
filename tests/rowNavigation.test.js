@@ -220,6 +220,125 @@ function loadRegistrations(document) {
     assert.strictEqual(document.activeElement.id, 'stay');
   });
 
+  if (project === 'ListControl') {
+    ['edit', 'view'].forEach(function(mode) {
+      function actionButton(page) {
+        page.instance.props[mode === 'edit' ? 'showEdit' : 'showView'] = true;
+        return elements(page.instance.render(), function(element) {
+          return element.type === 'button' && element.props['aria-label'] === strings[mode === 'edit' ? 'RuntimeEdit' : 'RuntimeView'];
+        })[0];
+      }
+      test(mode + ' publishes the selected record and mode once before focusing the configured form or tabs', function() {
+        [formId, tabId].forEach(function(targetId) {
+          const page = fixture(targetId);
+          assert.strictEqual(actionButton(page).props.disabled, true);
+          rows(page.instance)[1].props.onClick();
+          assert.strictEqual(actionButton(page).props.disabled, false);
+          const notifications = page.notifications.length;
+          const navigate = page.instance.props.onNavigateToTarget;
+          let navigations = 0;
+          page.instance.props.onNavigateToTarget = function() {
+            navigations += 1;
+            assert.strictEqual(page.part.getPropertyValue('selectedItemId'), 2);
+            assert.strictEqual(page.part.getPropertyValue('selectedMode'), mode);
+            navigate();
+          };
+          actionButton(page).props.onClick();
+          assert.strictEqual(navigations, 1);
+          assert.strictEqual(page.notifications.length, notifications + 2);
+          assert.strictEqual(page.instance.state.selectedItemId, 2);
+          assert.strictEqual(page.instance.state.selectedMode, mode);
+          assert.strictEqual(document.activeElement, targetId === formId ? page.form : page.tabs.querySelector('[role="tablist"]'));
+          assert.strictEqual(page.scrolls.length, 1);
+          assert.strictEqual(page.scrolls[0].options.block, 'center');
+          assert.strictEqual(page.tabs.querySelector('.selected').textContent, 'General');
+        });
+      });
+      test(mode + ' without a configured target publishes selection without scrolling and clears stale errors', function() {
+        const page = fixture();
+        rows(page.instance)[0].props.onClick();
+        page.instance.state.navigationError = 'Previous navigation failed';
+        actionButton(page).props.onClick();
+        assert.strictEqual(page.part.getPropertyValue('selectedItemId'), 1);
+        assert.strictEqual(page.part.getPropertyValue('selectedMode'), mode);
+        assert.strictEqual(page.scrolls.length, 0);
+        assert.strictEqual(document.activeElement.id, 'stay');
+        assert.strictEqual(page.instance.state.navigationError, '');
+      });
+      test(mode + ' reports missing or hidden targets without undoing selection and can retry successfully', function() {
+        [missingId, formId].forEach(function(targetId) {
+          const page = fixture(targetId);
+          rows(page.instance)[0].props.onClick();
+          if (targetId === formId) { page.form.style.display = 'none'; }
+          actionButton(page).props.onClick();
+          assert.strictEqual(page.part.getPropertyValue('selectedItemId'), 1);
+          assert.strictEqual(page.part.getPropertyValue('selectedMode'), mode);
+          assert.strictEqual(page.instance.state.navigationError,
+            targetId === missingId ? strings.RuntimeNavigationMissing : strings.RuntimeNavigationHidden);
+          assert.strictEqual(classElements(page.instance.render(), 'lc-navigation-error')[0].props.role, 'alert');
+          assert.strictEqual(page.scrolls.length, 0);
+          page.part.properties.navigationTargetInstanceId = formId;
+          page.form.style.display = '';
+          actionButton(page).props.onClick();
+          assert.strictEqual(page.instance.state.navigationError, '');
+          assert.strictEqual(document.activeElement, page.form);
+        });
+      });
+    });
+    function newButton(page) {
+      page.instance.props.showAdd = true;
+      return elements(page.instance.render(), function(element) {
+        return element.type === 'button' && element.props['aria-label'] === strings.RuntimeNew;
+      })[0];
+    }
+    test('New publishes new-record mode once before focusing and scrolling to the configured form', function() {
+      const page = fixture(formId);
+      rows(page.instance)[0].props.onClick();
+      const notifications = page.notifications.length;
+      const navigate = page.instance.props.onNavigateToTarget;
+      let navigations = 0;
+      page.instance.props.onNavigateToTarget = function() {
+        navigations += 1;
+        assert.strictEqual(page.part.getPropertyValue('selectedItemId'), 0);
+        assert.strictEqual(page.part.getPropertyValue('selectedMode'), 'new');
+        navigate();
+      };
+      newButton(page).props.onClick();
+      assert.strictEqual(navigations, 1);
+      assert.strictEqual(page.notifications.length, notifications + 2);
+      assert.strictEqual(page.instance.state.selectedItemId, 0);
+      assert.strictEqual(page.instance.state.selectedMode, 'new');
+      assert.strictEqual(document.activeElement, page.form);
+      assert.strictEqual(page.scrolls.length, 1);
+      assert.strictEqual(page.scrolls[0].options.block, 'center');
+    });
+    test('New without a configured target preserves the existing no-scroll behavior', function() {
+      const page = fixture();
+      newButton(page).props.onClick();
+      assert.strictEqual(page.part.getPropertyValue('selectedMode'), 'new');
+      assert.strictEqual(page.scrolls.length, 0);
+      assert.strictEqual(document.activeElement.id, 'stay');
+      assert.strictEqual(page.instance.state.navigationError, '');
+    });
+    test('New reports missing or hidden targets without undoing new-record selection and clears the error on success', function() {
+      [missingId, formId].forEach(function(targetId) {
+        const page = fixture(targetId);
+        if (targetId === formId) { page.form.style.display = 'none'; }
+        newButton(page).props.onClick();
+        assert.strictEqual(page.part.getPropertyValue('selectedMode'), 'new');
+        assert.strictEqual(page.instance.state.navigationError,
+          targetId === missingId ? strings.RuntimeNavigationMissing : strings.RuntimeNavigationHidden);
+        assert.strictEqual(classElements(page.instance.render(), 'lc-navigation-error')[0].props.role, 'alert');
+        assert.strictEqual(page.scrolls.length, 0);
+        page.part.properties.navigationTargetInstanceId = formId;
+        page.form.style.display = '';
+        newButton(page).props.onClick();
+        assert.strictEqual(page.instance.state.navigationError, '');
+        assert.strictEqual(document.activeElement, page.form);
+      });
+    });
+  }
+
   test('the explicit action focuses the tab strip without switching tabs or republishing selection', function() {
     const page = fixture(tabId);
     rows(page.instance)[0].props.onClick();

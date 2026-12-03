@@ -2714,6 +2714,19 @@ var ListControl = (function (_super) {
         this.logDiagnostic('Row selected. itemId=' + String(itemId));
         this.props.onSelectionChange(itemId, 'view');
     };
+    ListControl.prototype.navigateToTarget = function () {
+        try {
+            if (!this.props.onNavigateToTarget) {
+                throw new Error(strings.RuntimeNavigationFailed);
+            }
+            this.props.onNavigateToTarget();
+            this.setState({ navigationError: '' });
+        }
+        catch (error) {
+            console.error('[ListControl] Unable to navigate to the configured target.', error);
+            this.setState({ navigationError: error && error.message ? error.message : strings.RuntimeNavigationFailed });
+        }
+    };
     ListControl.prototype.renderNavigationCell = function (isSelected) {
         var _this = this;
         return (React.createElement("td", { className: "lc-navigation-cell" },
@@ -2722,17 +2735,7 @@ var ListControl = (function (_super) {
                     if (!isSelected) {
                         return;
                     }
-                    try {
-                        if (!_this.props.onNavigateToTarget) {
-                            throw new Error(strings.RuntimeNavigationFailed);
-                        }
-                        _this.props.onNavigateToTarget();
-                        _this.setState({ navigationError: '' });
-                    }
-                    catch (error) {
-                        console.error('[ListControl] Unable to navigate to details.', error);
-                        _this.setState({ navigationError: error && error.message ? error.message : strings.RuntimeNavigationFailed });
-                    }
+                    _this.navigateToTarget();
                 } }, this.renderCommandContent('Forward', strings.RuntimeGoToDetails)),
             isSelected && !!this.state.navigationError && React.createElement("div", { className: "lc-navigation-error", role: "alert" }, this.state.navigationError)));
     };
@@ -4313,16 +4316,27 @@ var ListControl = (function (_super) {
                     }))) : (React.createElement("span", { className: "gc-view-static-label" }, this.getSelectedViewLabel())))),
                 this.props.showRefresh && !this.state.embeddedByReportForms && React.createElement("button", { type: "button", className: this.getCommandButtonClass(), title: strings.RuntimeRefresh, "aria-label": strings.RuntimeRefresh, onClick: function () { return _this.loadRows(); } }, this.renderCommandContent('Refresh', strings.RuntimeRefresh)),
                 this.props.showAdd && !this.state.embeddedByReportForms && (React.createElement("button", { type: "button", className: this.getCommandButtonClass(), title: strings.RuntimeNew, "aria-label": strings.RuntimeNew, onClick: function () {
-                        _this.setState({ selectedItemId: 0, selectedMode: 'new' });
+                        _this.setState({ selectedItemId: 0, selectedMode: 'new', navigationError: '' });
                         _this.props.onSelectionChange(0, 'new');
+                        if (_this.props.navigationTargetInstanceId) {
+                            _this.navigateToTarget();
+                        }
                     } }, this.renderCommandContent('Add', strings.RuntimeNew))),
+                this.state.selectedMode === 'new' && !!this.state.navigationError &&
+                    React.createElement("div", { className: "lc-navigation-error", role: "alert" }, this.state.navigationError),
                 this.props.showEdit && !this.state.embeddedByReportForms && (React.createElement("button", { type: "button", className: this.getCommandButtonClass(), disabled: !canOperateOnSelection, title: strings.RuntimeEdit, "aria-label": strings.RuntimeEdit, onClick: function () {
-                        _this.setState({ selectedMode: 'edit' });
+                        _this.setState({ selectedMode: 'edit', navigationError: '' });
                         _this.props.onSelectionChange(_this.state.selectedItemId, 'edit');
+                        if (_this.props.navigationTargetInstanceId) {
+                            _this.navigateToTarget();
+                        }
                     } }, this.renderCommandContent('Edit', strings.RuntimeEdit))),
                 this.props.showView && !this.state.embeddedByReportForms && (React.createElement("button", { type: "button", className: this.getCommandButtonClass(), disabled: !canOperateOnSelection, title: strings.RuntimeView, "aria-label": strings.RuntimeView, onClick: function () {
-                        _this.setState({ selectedMode: 'view' });
+                        _this.setState({ selectedMode: 'view', navigationError: '' });
                         _this.props.onSelectionChange(_this.state.selectedItemId, 'view');
+                        if (_this.props.navigationTargetInstanceId) {
+                            _this.navigateToTarget();
+                        }
                     } }, this.renderCommandContent('View', strings.RuntimeView))),
                 this.props.showDelete && !this.state.embeddedByReportForms && (React.createElement("button", { type: "button", className: this.getCommandButtonClass(), disabled: !canOperateOnSelection || this.state.deleting, title: strings.RuntimeDelete, "aria-label": strings.RuntimeDelete, onClick: function () { return _this.deleteSelected(); } }, this.renderCommandContent('Delete', strings.RuntimeDelete)))),
             this.props.isEditMode && (React.createElement("div", { className: "lc-status" },

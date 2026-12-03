@@ -4,12 +4,36 @@ function own(object, key) { return Object.prototype.hasOwnProperty.call(object, 
 function dictionary() { return Object.create(null); }
 function fail(message) { throw new Error('Generated Value: ' + message); }
 
-function parse(formula) {
+function parse(formula, sourceFields) {
   if (typeof formula !== 'string' || !formula.trim()) { fail('Enter a formula.'); }
   if (formula.length > 4096) { fail('The formula exceeds 4,096 characters.'); }
   var index = 0;
   var nodes = 0;
   var references = [];
+  function quoted() {
+    var quote = formula.charAt(index++);
+    var value = '';
+    while (index < formula.length) {
+      var current = formula.charAt(index++);
+      if (current === quote) {
+        if (formula.charAt(index) === quote) { value += quote; index += 1; continue; }
+        return value;
+      }
+      if (current === '\\') {
+        if (index >= formula.length) { fail('Unterminated quoted text.'); }
+        var escaped = formula.charAt(index++);
+        if (sourceFields && escaped === 'u' && /^[0-9a-f]{4}$/i.test(formula.slice(index, index + 4))) {
+          value += String.fromCharCode(parseInt(formula.slice(index, index + 4), 16)); index += 4; continue;
+        }
+        if (sourceFields && 'nrtbf'.indexOf(escaped) >= 0) {
+          value += { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f' }[escaped]; continue;
+        }
+        if (escaped !== quote && escaped !== '\\') { fail('Only quotes and backslashes may be escaped.'); }
+        value += escaped;
+      } else { value += current; }
+    }
+    fail('Unterminated quoted text.');
+  }
   function space() { while (/\s/.test(formula.charAt(index)) && index < formula.length) { index += 1; } }
   function node(value) {
     nodes += 1;
@@ -32,30 +56,23 @@ function parse(formula) {
     var character = formula.charAt(index);
     var value = '';
     if (character === "'" || character === '"') {
-      index += 1;
-      while (index < formula.length) {
-        var current = formula.charAt(index++);
-        if (current === character) {
-          if (formula.charAt(index) === character) { value += character; index += 1; continue; }
-          return node({ kind: 'literal', value: value });
-        }
-        if (current === '\\') {
-          if (index >= formula.length) { fail('Unterminated quoted text.'); }
-          var escaped = formula.charAt(index++);
-          if (escaped !== character && escaped !== '\\') { fail('Only quotes and backslashes may be escaped.'); }
-          value += escaped;
-        } else { value += current; }
-      }
-      fail('Unterminated quoted text.');
+      return node({ kind: 'literal', value: quoted() });
     }
     if (character === '[') {
-      var end = formula.indexOf(']', index + 1);
-      if (end < 0) { fail('A field reference is missing its closing ].'); }
-      value = formula.slice(index + 1, end).trim();
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(value)) { fail('Use a column internal name inside [ ].'); }
-      index = end + 1;
-      if (references.indexOf(value.toLowerCase()) < 0) { references.push(value.toLowerCase()); }
-      return node({ kind: 'field', value: value.toLowerCase() });
+      index += 1; space();
+      if (sourceFields && (formula.charAt(index) === '"' || formula.charAt(index) === "'")) {
+        value = quoted(); space();
+        if (formula.charAt(index++) !== ']') { fail('A field reference is missing its closing ].'); }
+      } else {
+        var end = formula.indexOf(']', index);
+        if (end < 0) { fail('A field reference is missing its closing ].'); }
+        value = formula.slice(index, end).trim();
+        if (!sourceFields && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(value)) { fail('Use a column internal name inside [ ].'); }
+        index = end + 1;
+      }
+      if (!sourceFields) { value = value.toLowerCase(); }
+      if (references.indexOf(value) < 0) { references.push(value); }
+      return node({ kind: 'field', value: value });
     }
     if (character === '(') {
       index += 1;
@@ -68,14 +85,16 @@ function parse(formula) {
     if (name) {
       index += name[0].length;
       var functionName = name[0].toLowerCase();
-      if (['joinnonempty', 'trim', 'upper', 'lower'].indexOf(functionName) < 0) { fail('Unsupported function: ' + name[0]); }
+      if (['joinnonempty', 'trim', 'upper', 'lower', 'replace', 'coalesce'].indexOf(functionName) < 0) { fail('Unsupported function: ' + name[0]); }
       space();
       if (formula.charAt(index++) !== '(') { fail('Expected ( after ' + name[0] + '.'); }
       var args = [expression(depth + 1)];
       space();
       while (formula.charAt(index) === ',') { index += 1; args.push(expression(depth + 1)); space(); }
       if (formula.charAt(index++) !== ')') { fail('A closing ) is required.'); }
-      if (functionName === 'joinnonempty' ? args.length < 2 : args.length !== 1) { fail('Incorrect argument count for ' + name[0] + '.'); }
+      var valid = functionName === 'joinnonempty' || functionName === 'coalesce' ? args.length >= 2 :
+        functionName === 'replace' ? args.length === 3 : args.length === 1;
+      if (!valid) { fail('Incorrect argument count for ' + name[0] + '.'); }
       return node({ kind: functionName, args: args });
     }
     fail('Expected a field, quoted text or supported function near position ' + (index + 1) + '.');
@@ -140,6 +159,17 @@ function evaluate(plan, values) {
   var resolved = dictionary();
   var generated = dictionary();
   Object.keys(values).forEach(function(key) { resolved[key.toLowerCase()] = values[key]; });
+  plan.targets.forEach(function(target) {
+    var result = readTree(target.parsed.tree, resolved, false);
+    if (result.length > target.maxLength) { fail(target.column.fieldName + ' exceeds its maximum length of ' + target.maxLength + '.'); }
+    if (target.required && !result.trim()) { fail(target.column.fieldName + ' is required.'); }
+    resolved[target.key] = result;
+    generated[target.column.fieldName] = result;
+  });
+  return generated;
+}
+
+function readTree(tree, resolved, scalar) {
   function read(tree) {
     var result;
     if (tree.kind === 'literal') { return tree.value; }
@@ -147,7 +177,10 @@ function evaluate(plan, values) {
       if (!own(resolved, tree.value) || resolved[tree.value] === undefined) { fail('Source [' + tree.value + '] was not loaded.'); }
       result = resolved[tree.value];
       if (result === null) { return ''; }
-      if (typeof result !== 'string') { fail('Source [' + tree.value + '] is not a text value.'); }
+      if (scalar && (typeof result === 'boolean' || typeof result === 'number' && isFinite(result))) { result = String(result); }
+      if (typeof result !== 'string') { fail('Source [' + tree.value + '] is not a text value.' +
+        (scalar ? ' Use text, a finite number, boolean or null for import expressions.' : '')); }
+      if (result.length > 65536) { fail('Source [' + tree.value + '] is too long.'); }
       return result;
     }
     if (tree.kind === 'concat') { result = read(tree.left) + read(tree.right); }
@@ -157,25 +190,41 @@ function evaluate(plan, values) {
       if (tree.kind === 'upper') { result = args[0].toUpperCase(); }
       if (tree.kind === 'lower') { result = args[0].toLowerCase(); }
       if (tree.kind === 'joinnonempty') { result = args.slice(1).filter(function(value) { return !!value.trim(); }).join(args[0]); }
+      if (tree.kind === 'coalesce') { result = args.filter(function(value) { return !!value.trim(); })[0] || ''; }
+      if (tree.kind === 'replace') {
+        if (!args[1]) { fail('REPLACE requires nonempty search text.'); }
+        var pieces = args[0].split(args[1]);
+        if (args[0].length - (pieces.length - 1) * args[1].length + (pieces.length - 1) * args[2].length > 65536) {
+          fail('The intermediate result is too long.');
+        }
+        result = pieces.join(args[2]);
+      }
     }
     if (result.length > 65536) { fail('The intermediate result is too long.'); }
     return result;
   }
-  plan.targets.forEach(function(target) {
-    var result = read(target.parsed.tree);
-    if (result.length > target.maxLength) { fail(target.column.fieldName + ' exceeds its maximum length of ' + target.maxLength + '.'); }
-    if (target.required && !result.trim()) { fail(target.column.fieldName + ' is required.'); }
-    resolved[target.key] = result;
-    generated[target.column.fieldName] = result;
-  });
-  return generated;
+  return read(tree);
 }
 
-function insertField(formula, fieldName, start, end) {
+function compileExpression(sourceFields, formula) {
+  var parsed = parse(formula, sourceFields);
+  parsed.references.forEach(function(reference) {
+    if (sourceFields.indexOf(reference) < 0) { fail('Unknown source field ' + JSON.stringify(reference) + '. Insert a source field from the picker.'); }
+  });
+  return parsed;
+}
+
+function evaluateExpression(plan, values) { return readTree(plan.tree, values, true); }
+
+function sourceReference(fieldName) {
+  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(fieldName) ? '[' + fieldName + ']' : '[' + JSON.stringify(fieldName) + ']';
+}
+
+function insertField(formula, fieldName, start, end, source) {
   var position = typeof start === 'number' ? start : formula.length;
   var before = formula.slice(0, position);
   var after = formula.slice(typeof end === 'number' ? end : position);
-  return before + (/[\]'")]\s*$/.test(before) ? ' + ' : '') + '[' + fieldName + ']'
+  return before + (/[\]'")]\s*$/.test(before) ? ' + ' : '') + (source ? sourceReference(fieldName) : '[' + fieldName + ']')
     + (/^\s*[\[('"]/.test(after) ? ' + ' : '') + after;
 }
 
@@ -183,3 +232,6 @@ exports.compile = compile;
 exports.evaluate = evaluate;
 exports.rulesFromFields = rulesFromFields;
 exports.insertField = insertField;
+exports.compileExpression = compileExpression;
+exports.evaluateExpression = evaluateExpression;
+exports.sourceReference = sourceReference;

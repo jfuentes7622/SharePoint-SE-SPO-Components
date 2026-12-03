@@ -2,6 +2,16 @@
 
 SPFx 1.5.1 web part for grouping modern SharePoint page sections or individual web parts into a tabbed interface.
 
+## Current Version And Deployment
+
+- npm package: `2.0.6`; SharePoint solution/feature: `3.1.0.39`.
+- Package output: `sharepoint/solution/sps-tabs.sppkg`.
+
+Use isolated Node 10.24.1 / npm 6.14.12 and the [SPFx 1.5.1 baseline](../docs/SPFx-Version.md).
+Follow [deployment validation](../docs/Deployment.md) for root checks, fresh package
+inspection, central package copies and authorized SE-farm acceptance. Dated release
+notes below retain historical versions; validation is not deployment.
+
 ## November 5, 2026 navigation target discovery fix
 
 Solution/feature `3.1.0.39` publishes Tab's stable instance GUID and web part title,
@@ -157,9 +167,11 @@ The global CSS option takes precedence over `overrideCSS`.
 From the `Tab` folder:
 
 ```powershell
-npm install
-gulp bundle --ship
-gulp package-solution --ship
+npm ci
+npx gulp clean
+npx gulp build
+npx gulp bundle --ship
+npx gulp package-solution --ship
 ```
 
 The deployable package is generated under `sharepoint/solution/`.
