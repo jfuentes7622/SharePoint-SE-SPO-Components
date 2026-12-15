@@ -14,8 +14,16 @@ const projects = [
 ];
 let passed = 0;
 let failed = 0;
+const requestedProject = process.argv[2];
+if (process.argv.length > 3 || (requestedProject && !projects.some(function(configuration) {
+  return configuration.name === requestedProject;
+}))) {
+  throw new Error('Usage: node tests/listControlHost.test.js [ReportForms|DynamicForms]');
+}
 
-projects.forEach(function(configuration) {
+projects.filter(function(configuration) {
+  return !requestedProject || configuration.name === requestedProject;
+}).forEach(function(configuration) {
 const project = path.join(__dirname, '..', configuration.name);
 const ts = require(path.join(project, 'node_modules', 'typescript'));
 const React = require(path.join(project, 'node_modules', 'react'));

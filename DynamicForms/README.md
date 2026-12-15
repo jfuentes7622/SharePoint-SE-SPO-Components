@@ -10,6 +10,21 @@ Follow [deployment validation](../docs/Deployment.md) for root checks, fresh pac
 inspection, central package copies and authorized SE-farm acceptance. Release-specific
 versions below identify when a change was introduced, not the currently installed app.
 
+### Component CI Tests
+
+Run `npm run test:unit` from DynamicForms with Node 10.24.1 / npm 6.14.12.
+It runs the existing DynamicForms Grid Control host regressions using this
+project's installed dependencies: discovery, ownership isolation, delayed
+mounting, filter/default/read-only synchronization and unmount cleanup.
+The shared runner still tests both ReportForms and DynamicForms when invoked
+without a project selector.
+
+The previous command required an undeclared `ts-node`; its legacy tests import
+engine modules no longer present in this project and use test configuration
+unsupported by TypeScript 2.4. Those engine suites are not claimed as coverage.
+The separate Node 22+ UI regressions and test-farm acceptance below remain
+necessary.
+
 ## Compact Ordered Selections
 
 Solution/feature **1.0.0.128** (npm **1.0.58**) removes the redundant visible
