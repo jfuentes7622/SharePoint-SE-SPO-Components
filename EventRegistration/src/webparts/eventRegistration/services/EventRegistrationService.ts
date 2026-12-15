@@ -12,10 +12,18 @@ import {
   ISlotItem,
   IUserInfo, IAttendeePolicy, IEligibleAttendee, ITrainingAssignment, TrainingStatus, IRegistrationOverview
 } from '../models';
-import { generateOccurrences } from '../helpers/recurrence';
+import { eventOccurrences, eventCalendarWarnings } from '../helpers/recurrence';
 import { validateCapacityDecrease } from '../helpers/capacity';
 import SharePointRestClient, { IRestResult } from './SharePointRestClient';
-import { IFieldSchema, IListSchema, listSchemas, listTitle } from './schema';
+import { eventLocationTypes, IFieldSchema, IListSchema, listSchemas, listTitle } from './schema';
+import { resolvePlanningTimezone, browserPlanningTimezone, planningInstant,
+  IPlanningSettings, defaultPlanningSettings, validatePlanningSettings } from '../helpers/planning';
+
+export interface IEventScheduleReview {
+  draft: IEventDraft;
+  warnings: string[];
+  signature: string;
+}
 
 interface IClaimRecord {
   slot: ISlotItem;
@@ -158,10 +166,12 @@ export default class EventRegistrationService {
       }
     }).then((result: IRestResult): IUserInfo[] => {
       var response = this.rest.item(result.data);
-      if (!response || typeof response.ClientPeoplePickerSearchUser !== 'string') {
+      var serializedPeople = response && (typeof response.ClientPeoplePickerSearchUser === 'string'
+        ? response.ClientPeoplePickerSearchUser : response.value);
+      if (typeof serializedPeople !== 'string') {
         throw new Error('SharePoint returned an unexpected people search response.');
       }
-      var people = JSON.parse(response.ClientPeoplePickerSearchUser);
+      var people = JSON.parse(serializedPeople);
       if (!Array.isArray(people)) { throw new Error('SharePoint returned invalid people search results.'); }
       return people.filter(function(person: any): boolean {
         return person.IsResolved === true && person.EntityType === 'User';
@@ -170,6 +180,15 @@ export default class EventRegistrationService {
         return { id: 0, title: person.DisplayText, loginName: person.Key,
           email: String(person.EntityData && person.EntityData.Email || '') };
       });
+    });
+  }
+
+  public getPerson(id: number): Promise<IUserInfo> {
+    if (!isFinite(id) || id <= 0 || Math.floor(id) !== id) { return Promise.reject(new Error('Choose a valid person.')); }
+    return this.rest.get('web/siteusers/getById(' + id + ')?$select=Id,Title,Email,LoginName').then((result): IUserInfo => {
+      var person = this.normalizePerson(this.rest.item(result.data));
+      if (person.id !== id) { throw new Error('The saved person could not be resolved. Select the person again.'); }
+      return person;
     });
   }
 
@@ -267,6 +286,15 @@ export default class EventRegistrationService {
       });
   }
 
+  public removeEligibleAttendee(id: number, expectedEtag: string): Promise<void> {
+    return this.requireOrganizer().then((): Promise<{ item: IEligibleAttendee; etag: string }> =>
+      this.trainingState<IEligibleAttendee>('eligible', id)).then((state): Promise<void> => {
+        if (state.etag !== expectedEtag) { throw new Error('The roster entry changed. Refresh before removing it.'); }
+        if (state.item.ERActive !== false) { throw new Error('Deactivate the attendee before removing the roster entry.'); }
+        return this.deleteItem('eligible', id, state.etag);
+      });
+  }
+
   private assertEligible(users: IUserInfo[]): Promise<void> {
     if (!users.length || users.some(function(user: IUserInfo): boolean {
       return !isFinite(user.id) || user.id <= 0 || Math.floor(user.id) !== user.id;
@@ -287,27 +315,38 @@ export default class EventRegistrationService {
       + 'ERRequired,ERProgress,ERCompletedOn,ERConfirmedOn,ERConfirmedById,ERNotes,EREvidenceUrl,ERHistory&$expand=EREvent,ERPerson';
   }
 
-  public getAssignments(organizer: boolean = false): Promise<ITrainingAssignment[]> {
+  public getAssignments(organizer: boolean = false, ownerGroupId?: number): Promise<ITrainingAssignment[]> {
     var participantId: number;
     var events: { [id: string]: Promise<IEventItem> } = {};
     return (organizer ? this.requireOrganizer() : Promise.resolve()).then((): Promise<IUserInfo> => this.getCurrentUser())
       .then((user): Promise<ITrainingAssignment[]> => {
         participantId = user.id;
+        if (!organizer && ownerGroupId !== undefined) {
+          return this.getOwnedEvents(ownerGroupId).then((owned): Promise<ITrainingAssignment[]> =>
+            owned.filter((event): boolean => event.ERTiming === 'anytime').reduce((chain, event): Promise<ITrainingAssignment[]> =>
+              chain.then((rows): Promise<ITrainingAssignment[]> => this.getRows('assignments',
+                this.assignmentQuery() + '&$filter=EREventId eq ' + event.Id + '&$orderby=Id desc')
+                .then((next): ITrainingAssignment[] => rows.concat(next))), Promise.resolve([] as ITrainingAssignment[])));
+        }
         return this.getRows('assignments', this.assignmentQuery()
           + (organizer ? '' : '&$filter=ERPersonId eq ' + user.id) + '&$orderby=Id desc');
       })
       .then((rows: ITrainingAssignment[]): Promise<ITrainingAssignment[]> => Promise.all(rows.map((row): Promise<ITrainingAssignment> =>
         this.trainingState<ITrainingAssignment>('assignments', row.Id, this.assignmentQuery()).then((state): Promise<ITrainingAssignment> => {
-          if (!organizer && state.item.ERPersonId !== participantId) { throw new Error('Assignment ownership changed. Refresh before continuing.'); }
+          if (!organizer && ownerGroupId === undefined && state.item.ERPersonId !== participantId) { throw new Error('Assignment ownership changed. Refresh before continuing.'); }
           var eventId = state.item.EREventId;
           if (!isFinite(eventId) || eventId <= 0 || Math.floor(eventId) !== eventId) { throw new Error('The assignment has an invalid event reference.'); }
           var key = String(eventId);
           if (!events[key]) {
-            events[key] = this.getItem<IEventItem>('events', eventId, '?$select=Id,Title,ERCompleteBy,ERTiming');
+            events[key] = this.getItem<IEventItem>('events', eventId, '?$select=Id,Title,ERCompleteBy,ERTiming,EROrganizerId');
           }
           return events[key].then(function(event: IEventItem): ITrainingAssignment {
             if (event.Id !== eventId) { throw new Error('The assignment event identity changed. Refresh before continuing.'); }
-            return { ...state.item, EREvent: { Title: event.Title, ERCompleteBy: event.ERCompleteBy, ERTiming: event.ERTiming }, etag: state.etag };
+            if (!organizer && ownerGroupId !== undefined && (event.EROrganizerId !== participantId || event.ERTiming !== 'anytime')) {
+              throw new Error('Event ownership changed. Refresh the owner view before continuing.');
+            }
+            return { ...state.item, EREvent: { Title: event.Title, ERCompleteBy: event.ERCompleteBy, ERTiming: event.ERTiming,
+              EROrganizerId: event.EROrganizerId }, etag: state.etag };
           });
         }))));
   }
@@ -343,18 +382,27 @@ export default class EventRegistrationService {
   }
 
   public updateAssignment(id: number, expectedEtag: string, progress: TrainingStatus,
-    changes: { required?: boolean; notes?: string; evidence?: string; completedOn?: string } = {}): Promise<void> {
+    changes: { required?: boolean; notes?: string; evidence?: string; completedOn?: string } = {}, ownerGroupId?: number): Promise<void> {
     return Promise.all([this.getCurrentUser(), this.isOrganizer(this.organizerGroupId)])
       .then((access: [IUserInfo, boolean]): Promise<void> => this.trainingState<ITrainingAssignment>('assignments', id)
         .then((state): Promise<void> => {
-          var row = state.item; var actor = access[0]; var organizer = access[1];
+          var row = state.item; var actor = access[0]; var organizer = ownerGroupId === undefined && access[1];
           if (state.etag !== expectedEtag) { throw new Error('The assignment changed. Refresh before saving.'); }
-          if (!organizer && (row.ERPersonId !== actor.id || changes.required !== undefined)) { throw new Error('You cannot change this assignment or its requirement.'); }
+          var ownerAccess = !organizer && ownerGroupId !== undefined && ownerGroupId > 0
+            ? this.isOrganizer(ownerGroupId).then((member): Promise<boolean> | boolean => member
+              ? this.getItem<IEventItem>('events', row.EREventId, '?$select=Id,EROrganizerId,ERTiming')
+                .then((event): boolean => event.Id === row.EREventId && event.EROrganizerId === actor.id && event.ERTiming === 'anytime') : false)
+            : Promise.resolve(false);
+          return ownerAccess.then((owner): Promise<void> => {
+          if (!organizer && (changes.required !== undefined || !owner && row.ERPersonId !== actor.id)) { throw new Error('You cannot change this assignment or its requirement.'); }
+          if (ownerGroupId !== undefined && (!owner || row.ERProgress !== 'submitted' || ['completed', 'inProgress'].indexOf(progress) < 0)) {
+            throw new Error('Only the assigned event owner in the configured Event Owner Group may review this Anytime completion.');
+          }
           if (['completed', 'withdrawn', 'waived'].indexOf(row.ERProgress) >= 0) { throw new Error('This assignment is finalized; its history is retained.'); }
           var allowed = progress === row.ERProgress && organizer && changes.required !== undefined
-            || progress === 'inProgress' && (row.ERProgress === 'notStarted' || organizer && row.ERProgress === 'submitted')
+            || progress === 'inProgress' && (row.ERProgress === 'notStarted' || (organizer || owner) && row.ERProgress === 'submitted')
             || progress === 'submitted' && ['notStarted', 'inProgress'].indexOf(row.ERProgress) >= 0
-            || organizer && progress === 'completed' && row.ERProgress === 'submitted'
+            || (organizer || owner) && progress === 'completed' && row.ERProgress === 'submitted'
             || organizer && progress === 'waived'
             || progress === 'withdrawn' && (organizer || !row.ERRequired);
           if (!allowed) { throw new Error('The requested completion transition is not permitted.'); }
@@ -383,8 +431,9 @@ export default class EventRegistrationService {
             required: body.ERRequired === undefined ? row.ERRequired : body.ERRequired, notes: changes.notes, evidence: changes.evidence,
             completedOn: body.ERCompletedOn });
           body.ERHistory = JSON.stringify(history);
-          if (body.ERHistory.length > 60000) { throw new Error('Assignment history is full; ask an administrator to archive this training cycle.'); }
+          if (body.ERHistory.length > 60000) { throw new Error('Assignment history is full; ask an administrator to archive this assignment cycle.'); }
           return this.updateItem('assignments', id, body, state.etag);
+          });
         }));
   }
 
@@ -412,12 +461,23 @@ export default class EventRegistrationService {
     });
   }
 
-  public getEvents(includeAll?: boolean): Promise<IEventItem[]> {
-    var filter = includeAll ? '' : "&$filter=ERStatus eq 'open'";
-    return this.getRows('events', '?$select=Id,Title,ERDescription,ERLocation,EROrganizerId,EROrganizer/Id,EROrganizer/Title,'
+  public getOwnedEvents(ownerGroupId: number): Promise<IEventItem[]> {
+    if (!isFinite(ownerGroupId) || ownerGroupId <= 0 || Math.floor(ownerGroupId) !== ownerGroupId) {
+      return Promise.reject(new Error('Configure the Event Owner SharePoint Group in web-part properties to use the owner view.'));
+    }
+    return Promise.all([this.getCurrentUser(), this.isOrganizer(ownerGroupId)]).then((access): Promise<IEventItem[]> => {
+      if (!access[1]) { throw new Error('Membership in the configured Event Owner SharePoint Group is required.'); }
+      return this.getEvents(true, access[0].id);
+    });
+  }
+
+  public getEvents(includeAll?: boolean, ownerId?: number): Promise<IEventItem[]> {
+    var filter = ownerId ? '&$filter=EROrganizerId eq ' + ownerId
+      : includeAll ? '' : "&$filter=(ERStatus eq 'open' or ERStatus eq 'cancelled' or ERPlanParentId gt 0)";
+    return this.getRows('events', '?$select=Id,Title,ERDescription,ERLocation,ERLocationType,EROrganizerId,EROrganizer/Id,EROrganizer/Title,'
       + 'EROrganizer/EMail,ERStatus,ERRegistrationMode,ERRecurrenceType,ERRecurrenceInterval,ERRecurrenceDays,'
       + 'ERRecurrenceUntil,ERRegistrationOpen,ERRegistrationClose,ERMaxSeatsPerRegistration,'
-      + 'ERTiming,EREnrollment,ERTrainingEnabled,ERCompleteBy&$expand=EROrganizer'
+      + 'ERTiming,EREnrollment,ERTrainingEnabled,ERCompleteBy,ERPlanParentId,ERGenerationKey,ERPlanSnapshot,ERTimezone,ERAllowUnregister&$expand=EROrganizer'
       + filter + '&$orderby=Title').then((rows: any[]): IEventItem[] => {
         return rows.map((row: any): IEventItem => {
           if (row.EROrganizer) {
@@ -428,14 +488,18 @@ export default class EventRegistrationService {
       });
   }
 
-  public getSessions(eventId?: number, includeClosed?: boolean): Promise<ISessionItem[]> {
+  public getSessions(eventId?: number, includeClosed?: boolean, selectedSessionId?: number): Promise<ISessionItem[]> {
     var filters: string[] = [];
     if (eventId && eventId > 0) {
       filters.push('EREventId eq ' + String(eventId));
     }
     if (!includeClosed) {
-      filters.push("ERStatus eq 'open'");
-      filters.push("EREnd ge datetime'" + new Date().toISOString() + "'");
+      var upcoming = "ERStatus eq 'open' and EREnd ge datetime'" + new Date().toISOString() + "'";
+      if (selectedSessionId > 0 && isFinite(selectedSessionId) && Math.floor(selectedSessionId) === selectedSessionId) {
+        filters.push('((' + upcoming + ") or (Id eq " + selectedSessionId + " and ERStatus eq 'cancelled'))");
+      } else {
+        filters.push(upcoming);
+      }
     }
     var filter = filters.length > 0 ? '&$filter=' + filters.join(' and ') : '';
     return this.getRows('sessions', '?$select=Id,Title,EREventId,ERStart,EREnd,ERCapacity,ERWaitlistCapacity,ERStatus,'
@@ -468,12 +532,15 @@ export default class EventRegistrationService {
     if (draft.maxSeatsPerRegistration < 1) {
       return Promise.reject(new Error('Maximum seats per registration must be at least 1.'));
     }
+    if (draft.locationType && eventLocationTypes.indexOf(draft.locationType) < 0) {
+      return Promise.reject(new Error('Choose a valid Location Type.'));
+    }
     if (draft.timing && ['scheduled', 'anytime'].indexOf(draft.timing) < 0
       || draft.enrollment && ['open', 'assigned'].indexOf(draft.enrollment) < 0) {
       return Promise.reject(new Error('Choose a valid timing and enrollment mode.'));
     }
     if (draft.timing === 'anytime' && (!draft.completeBy || !isFinite(new Date(draft.completeBy).getTime()))) {
-      return Promise.reject(new Error('Anytime training requires a valid Complete By deadline.'));
+      return Promise.reject(new Error('Anytime events require a valid Complete By deadline.'));
     }
     if (draft.enrollment === 'assigned' && !draft.trainingEnabled && draft.timing !== 'anytime') {
       return Promise.reject(new Error('Assigned Only enrollment requires completion tracking.'));
@@ -482,6 +549,7 @@ export default class EventRegistrationService {
       Title: draft.title.trim(),
       ERDescription: draft.description || '',
       ERLocation: draft.location || '',
+      ERLocationType: draft.locationType || 'To Be Determined',
       EROrganizerId: draft.organizerId,
       ERStatus: draft.status || 'draft',
       ERRegistrationMode: draft.registrationMode || 'perOccurrence',
@@ -495,10 +563,21 @@ export default class EventRegistrationService {
       ERTiming: draft.timing || 'scheduled',
       EREnrollment: draft.enrollment || 'open',
       ERTrainingEnabled: draft.timing === 'anytime' || draft.trainingEnabled === true,
-      ERCompleteBy: draft.completeBy ? new Date(draft.completeBy).toISOString() : null
+      ERCompleteBy: draft.completeBy ? new Date(draft.completeBy).toISOString() : null,
+      ERPlanParentId: draft.planParentId,
+      ERGenerationKey: draft.generationKey,
+      ERPlanSnapshot: draft.planSnapshot,
+      ERTimezone: draft.timezone,
+      ERAllowUnregister: draft.allowUnregister
     };
+    var action = { key: 'event-' + Date.now() + '-' + Math.random().toString(36).slice(2),
+      type: draft.status === 'cancelled' ? 'eventCancelled' : draft.status === 'open' ? 'eventPublishedOrChanged' : 'eventChanged',
+      at: new Date().toISOString() };
+    payload.ERActionIntents = JSON.stringify([action]);
     if (draft.id && draft.id > 0) {
-      return this.getItem<IEventItem>('events', draft.id).then((existing): Promise<void> => {
+      return this.trainingState<IEventItem>('events', draft.id).then((state): Promise<void> => {
+        var existing = state.item;
+        payload.ERActionIntents = JSON.stringify(JSON.parse(existing.ERActionIntents || '[]').concat([action]));
         return Promise.all([this.getSessions(draft.id, true), this.getRows('assignments', '?$select=Id&$filter=EREventId eq ' + draft.id + '&$top=1')])
           .then((parts): Promise<void> => {
             if ((existing.ERTiming || 'scheduled') !== payload.ERTiming && (parts[0].length || parts[1].length)) {
@@ -507,7 +586,7 @@ export default class EventRegistrationService {
             if (existing.ERTrainingEnabled && !payload.ERTrainingEnabled && parts[1].length) {
               throw new Error('Completion tracking cannot be disabled while assignment history exists.');
             }
-            return this.updateItem('events', draft.id, payload);
+            return this.updateItem('events', draft.id, payload, state.etag);
           });
       }).then((): Promise<IEventItem> => this.getItem<IEventItem>('events', draft.id));
     }
@@ -516,21 +595,8 @@ export default class EventRegistrationService {
 
   public generateSessionsForEvent(event: IEventItem, draft: IEventDraft): Promise<{ created: number; existing: number }> {
     if (event.ERTiming === 'anytime') { return Promise.resolve({ created: 0, existing: 0 }); }
-    var firstStart = new Date(draft.firstStart);
-    var firstEnd = new Date(draft.firstEnd);
-    var until = draft.recurrenceUntil ? new Date(draft.recurrenceUntil) : firstStart;
-    if (event.ERRecurrenceType !== 'none' && !draft.recurrenceUntil) {
-      return Promise.reject(new Error('A recurrence-until date is required for repeating events.'));
-    }
-    var weekdayNumbers = (draft.recurrenceDays || []).map(function(day: string): number {
-      return Number(day);
-    });
-    var occurrences = generateOccurrences(event.Id, firstStart, firstEnd, {
-      type: event.ERRecurrenceType,
-      interval: event.ERRecurrenceInterval || 1,
-      weekdays: weekdayNumbers,
-      until: until
-    });
+    var occurrences = eventOccurrences({ ...draft, recurrenceType: event.ERRecurrenceType,
+      recurrenceInterval: event.ERRecurrenceInterval || 1 }, event.Id);
     return this.getSessions(event.Id, true).then((existing: ISessionItem[]): Promise<{ created: number; existing: number }> => {
       var keys: { [key: string]: boolean } = {};
       existing.forEach(function(session: ISessionItem): void { keys[session.EROccurrenceKey] = true; });
@@ -558,6 +624,63 @@ export default class EventRegistrationService {
     });
   }
 
+  public reservePlannedAttendee(event: IEventItem, person: IUserInfo): Promise<IRegistrationResult> {
+    return this.requireOrganizer().then((): Promise<IRegistrationResult> =>
+      Promise.all([this.getCurrentUser(), this.getSessions(event.Id, true)]).then((parts): Promise<IRegistrationResult> => {
+        if (!event.ERGenerationKey || !parts[1].length) { throw new Error('A generated overall occurrence is required.'); }
+        return this.assertEligible([person]).then((): Promise<IRegistrationResult> => this.getAvailability([parts[1][0]])
+          .then((availability): Promise<IRegistrationResult> => this.registerBooking({
+            event: { ...event, ERStatus: 'open' }, session: parts[1][0], sessions: parts[1],
+            registrant: parts[0], attendees: [person], scope: 'perOccurrence', waitlistOnly: availability[0].available < 1,
+            notificationEmail: person.email
+          })));
+      }));
+  }
+
+  public publishPlannedEvent(event: IEventItem, exposed: boolean): Promise<void> {
+    return this.requireOrganizer().then((): Promise<void> => this.trainingState<IEventItem>('events', event.Id).then((state): Promise<void> => {
+      var actions = JSON.parse(state.item.ERActionIntents || '[]');
+      actions.push({ key: 'publish-' + event.Id + '-' + state.etag, type: 'planGenerationCompleted', at: new Date().toISOString() });
+      return this.updateItem('events', event.Id, { ERStatus: exposed ? 'open' : 'closed', ERActionIntents: JSON.stringify(actions) }, state.etag);
+    }));
+  }
+
+  public resolveEventStart(local: string): Promise<{ instant: string; timezone: string }> {
+    return this.getGlobalSettings().then((settings): { instant: string; timezone: string } => {
+      var zone = resolvePlanningTimezone(settings.timezone, settings.timezone ? undefined : browserPlanningTimezone());
+      return { instant: planningInstant(local, zone), timezone: zone };
+    });
+  }
+
+  public getGlobalSettings(): Promise<IPlanningSettings> {
+    return this.getRows('planningSettings', "?$select=ERJson&$filter=ERRecordKey eq 'calendar'").then((rows): IPlanningSettings => {
+      if (rows.length > 1) { throw new Error('Duplicate global calendar settings. Ask an organizer to inspect the list.'); }
+      var settings: IPlanningSettings = rows.length ? JSON.parse(rows[0].ERJson) : defaultPlanningSettings();
+      validatePlanningSettings(settings);
+      return settings;
+    });
+  }
+
+  public reviewEventSchedule(value: IEventDraft): Promise<IEventScheduleReview> {
+    return this.getGlobalSettings().then((settings): IEventScheduleReview => {
+      var draft = { ...value };
+      var configured = draft.timezone || settings.timezone;
+      var zone = resolvePlanningTimezone(configured, configured ? undefined : browserPlanningTimezone());
+      draft.timezone = zone;
+      if (draft.timing !== 'anytime') {
+        draft.firstStart = planningInstant(draft.firstStart, zone);
+        draft.firstEnd = planningInstant(draft.firstEnd, zone);
+        if (draft.recurrenceUntil) { draft.recurrenceUntil = planningInstant(draft.recurrenceUntil, zone); }
+      }
+      if (draft.registrationOpen) { draft.registrationOpen = planningInstant(draft.registrationOpen, zone); }
+      if (draft.registrationClose) { draft.registrationClose = planningInstant(draft.registrationClose, zone); }
+      if (draft.completeBy) { draft.completeBy = planningInstant(draft.completeBy, zone); }
+      var occurrences = eventOccurrences(draft);
+      return { draft: draft, warnings: eventCalendarWarnings(occurrences, settings, zone),
+        signature: JSON.stringify({ draft: draft, settings: settings }) };
+    });
+  }
+
   public updateSessionCapacity(session: ISessionItem, capacity: number, waitlistCapacity: number): Promise<void> {
     return this.getRows('slots', "?$select=Id,ERSlotNumber,ERStatus&$filter=ERSessionId eq " + String(session.Id))
       .then((slots: ISlotItem[]): Promise<void> => {
@@ -579,7 +702,7 @@ export default class EventRegistrationService {
     return Promise.all([this.getItem<IEventItem>('events', request.event.Id), this.getCurrentUser()])
       .then((parts: [IEventItem, IUserInfo]): Promise<IRegistrationResult> => {
         var event = parts[0];
-        if (event.ERTiming === 'anytime') { throw new Error('Anytime training uses assignments, not seat reservations.'); }
+        if (event.ERTiming === 'anytime') { throw new Error('Anytime events use assignments, not seat reservations.'); }
         if (parts[1].id !== request.registrant.id || request.scope !== event.ERRegistrationMode) {
           throw new Error('The registrant or enrollment mode changed. Refresh before registering.');
         }
@@ -588,7 +711,7 @@ export default class EventRegistrationService {
           return request.attendees.reduce((chain: Promise<void>, person): Promise<void> => chain.then((): Promise<void> =>
             this.eventAssignments(event.Id, person.id).then(function(rows): void {
               if (rows.length !== 1 || ['withdrawn', 'waived'].indexOf(rows[0].ERProgress) >= 0) {
-                throw new Error('Assigned Only enrollment requires an active training assignment for every attendee.');
+                throw new Error('Assigned Only enrollment requires an active assignment for every attendee.');
               }
             })), Promise.resolve());
         }).then((): Promise<ISessionItem[]> => this.getSessions(event.Id, false)).then((sessions): Promise<IRegistrationResult> => {
@@ -646,7 +769,8 @@ export default class EventRegistrationService {
                     registration.ERStatus = 'waitlisted';
                     attendees.forEach(function(attendee: IAttendeeItem): void { attendee.ERStatus = 'waitlisted'; });
                     return this.createNotification('registrationWaitlisted', request.event.Id,
-                      request.session ? request.session.Id : undefined, registration, request.registrant.email)
+                      request.session ? request.session.Id : undefined, registration,
+                      request.notificationEmail === undefined ? request.registrant.email : request.notificationEmail)
                       .then((): IRegistrationResult => ({ registration, attendees, status: 'waitlisted' }));
                   });
                 });
@@ -654,7 +778,8 @@ export default class EventRegistrationService {
             }
             return this.claimAll(attendees, request.registrant.id).then(
               (claims: IClaimRecord[]): Promise<IRegistrationResult> => {
-                return this.finalizeConfirmed(registration, attendees, claims, request.registrant.email);
+                return this.finalizeConfirmed(registration, attendees, claims,
+                  request.notificationEmail === undefined ? request.registrant.email : request.notificationEmail);
               },
               (claimError: any): Promise<IRegistrationResult> => {
                 return this.rollbackClaimsForRegistration(registration.Id).then((rollbackErrors: string[]): Promise<IRegistrationResult> => {
@@ -776,6 +901,38 @@ export default class EventRegistrationService {
     return this.cancelAttendees(registration.Id, requestingUser, organizer, attendee.Id);
   }
 
+  public unregisterNamedAttendee(registrationId: number, attendeeId: number): Promise<void> {
+    return this.getCurrentUser().then((actor): Promise<void> => this.cancelAttendees(registrationId, actor, false, attendeeId, true));
+  }
+  public removeManagedAttendee(registrationId: number, attendeeId: number): Promise<void> {
+    return this.getCurrentUser().then((actor): Promise<void> => this.cancelAttendees(registrationId, actor, true, attendeeId));
+  }
+
+  public cancelOwnedAttendee(registrationId: number, attendeeId: number, ownerGroupId: number): Promise<void> {
+    return Promise.all([this.getCurrentUser(), this.registrationState(registrationId), this.isOrganizer(ownerGroupId)])
+      .then((parts): Promise<void> => this.getItem<IEventItem>('events', parts[1].registration.EREventId).then((event): Promise<void> => {
+        if (!parts[2] || event.EROrganizerId !== parts[0].id) { throw new Error('Assigned overall owner access is required.'); }
+        return this.cancelAttendees(registrationId, parts[0], false, attendeeId, false, event.Id);
+      }));
+  }
+
+  public reserveOwnedPlanAttendee(eventId: number, person: IUserInfo, ownerGroupId: number): Promise<IRegistrationResult> {
+    return Promise.all([this.getCurrentUser(), this.getItem<IEventItem>('events', eventId), this.isOrganizer(ownerGroupId)])
+      .then((parts): Promise<IRegistrationResult> => {
+        if (!parts[2] || parts[1].EROrganizerId !== parts[0].id || !parts[1].ERGenerationKey || parts[1].ERPlanParentId) {
+          throw new Error('Assigned overall owner access is required.');
+        }
+        return this.assertEligible([person]).then((): Promise<IRegistrationResult> => this.getSessions(eventId, true)
+          .then((sessions): Promise<IRegistrationResult> => {
+            if (!sessions.length) { throw new Error('The overall occurrence has no session.'); }
+            return this.getAvailability([sessions[0]]).then((availability): Promise<IRegistrationResult> =>
+              this.registerBooking({ event: { ...parts[1], ERStatus: 'open' }, session: sessions[0], sessions: sessions,
+                registrant: parts[0], attendees: [person], scope: 'perOccurrence', waitlistOnly: availability[0].available < 1,
+                notificationEmail: person.email }));
+          }));
+      });
+  }
+
   private registrationState(id: number): Promise<{ registration: IRegistrationItem; etag: string }> {
     return this.rest.get("web/lists/getByTitle('" + this.rest.escape(listTitle(this.prefix, 'registrations'))
       + "')/items(" + String(id) + ")?$select=Id,ERRegistrantId,EREventId,ERSessionId,ERScope,ERSeatCount,ERStatus,"
@@ -789,16 +946,18 @@ export default class EventRegistrationService {
       });
   }
 
-  private cancelAttendees(registrationId: number, requestingUser: IUserInfo, organizer: boolean, attendeeId?: number): Promise<void> {
+  private cancelAttendees(registrationId: number, requestingUser: IUserInfo, organizer: boolean, attendeeId?: number,
+    selfNamed?: boolean, ownerEventId?: number): Promise<void> {
     return this.registrationState(registrationId).then((state): Promise<void> => {
       var registration = state.registration;
-      if (!organizer && Number(registration.ERRegistrantId) !== Number(requestingUser.id)) {
+      if (!organizer && !selfNamed && ownerEventId !== registration.EREventId && Number(registration.ERRegistrantId) !== Number(requestingUser.id)) {
         throw new Error('Participants can change only their own registrations.');
       }
       if (registration.ERStatus === 'cancelled') { return; }
       if (registration.ERStatus === 'pending') { throw new Error('This registration is still pending. Refresh before changing attendees.'); }
       return this.getAttendees(registration.Id).then((all: IAttendeeItem[]): Promise<void> => {
       var selected = attendeeId ? all.filter((row: IAttendeeItem): boolean => row.Id === attendeeId)[0] : undefined;
+      if (selfNamed && (!selected || selected.ERAttendeeId !== requestingUser.id)) { throw new Error('You can unregister only your own named attendee seat.'); }
       if (attendeeId && !selected) { throw new Error('This attendee no longer belongs to the selected registration. Refresh and try again.'); }
       var attendees = all.filter((row: IAttendeeItem): boolean => row.ERStatus !== 'cancelled'
         && (!selected || row.ERAttendeeId === selected.ERAttendeeId));
@@ -808,14 +967,18 @@ export default class EventRegistrationService {
           sessionIds[String(attendee.ERSessionId)] = true;
         }
       });
-      var authorized = organizer ? this.requireOrganizer() : this.getCurrentUser().then((actor): Promise<void> => {
+      var authorized = organizer ? this.requireOrganizer() : ownerEventId === registration.EREventId ? Promise.resolve()
+        : this.getCurrentUser().then((actor): Promise<void> => {
         if (actor.id !== requestingUser.id) { throw new Error('The current user does not match the cancellation request.'); }
+        return this.getItem<IEventItem>('events', registration.EREventId).then((event): Promise<void> => {
+        if (event.ERGenerationKey && !event.ERAllowUnregister) { throw new Error('This plan does not allow attendee self-unregistration. Contact its owner or an organizer.'); }
         return attendees.reduce((chain: Promise<void>, attendee): Promise<void> => chain.then((): Promise<void> =>
           this.eventAssignments(registration.EREventId, attendee.ERAttendeeId).then(function(rows): void {
             if (rows.some(function(row): boolean { return row.ERRequired && ['withdrawn', 'waived'].indexOf(row.ERProgress) < 0; })) {
               throw new Error('An organizer must withdraw or waive the Required assignment before its attendee booking can be removed.');
             }
           })), Promise.resolve());
+        });
       });
       return authorized.then((): Promise<string[]> => this.releaseAttendeeSlots(attendees)).then((errors: string[]): Promise<void> => {
         if (errors.length > 0) {

@@ -122,7 +122,10 @@ test('Calendar registration dialog preserves destination parameters, keyboard di
   const rendered = f.markup(dialog);
   assert.match(rendered, /role="dialog"/);
   assert.match(rendered, /Open Full Page/);
-  assert.equal(nodes(dialog).find(node => node.type === 'iframe').props.src, url);
+  const frameUrl = new URL(nodes(dialog).find(node => node.type === 'iframe').props.src);
+  assert.equal(frameUrl.searchParams.get('IsDlg'), '1');
+  frameUrl.searchParams.delete('IsDlg');
+  assert.equal(frameUrl.href, url);
   assert.equal(nodes(dialog).find(node => node.type === 'a').props.href, url);
   snapshots.push('<div class="calendar-snapshot"><h2>Calendar Registration</h2><div class="' +
     f.classes.calendar + '">' + rendered.replace(/src="[^"]*"/, 'src="about:blank"') + '</div></div>');
@@ -503,6 +506,7 @@ test('Individual removal cancels one person across a series, preserves others an
   const released = [], promotions = [], notifications = [];
   service.getCurrentUser = async () => ({ id: 1 });
   service.eventAssignments = async () => [];
+  service.getItem = async key => { assert.equal(key, 'events'); return { Id: registration.EREventId }; };
   service.registrationState = async () => ({ registration: Object.assign({}, registration), etag: '"5"' });
   service.getAttendees = async () => attendees.map(row => Object.assign({}, row));
   service.releaseAttendeeSlots = async rows => { released.push(...rows.map(row => row.Id)); return []; };
@@ -613,7 +617,7 @@ test('Personal views separate current work and history, include named attendees 
   assert.match(html, /Overdue/);
   assert.doesNotMatch(html, /Training 4/);
   snapshots.push('<h2>Current Training And Progress</h2>' + html);
-  nodes(c.renderAssignments(false)).find(node => node.type === 'select' && node.props['aria-label'] === 'Training View')
+  nodes(c.renderAssignments(false)).find(node => node.type === 'select' && node.props['aria-label'] === 'Assignment View')
     .props.onChange({ target: { value: 'history' } });
   html = f.markup(c.renderAssignments(false));
   assert.match(html, /<h4>Training 2/);
@@ -649,11 +653,11 @@ test('Dashboard filters drive matching detail/export rows, correct series metric
   nodes(tree).find(node => node.type === 'button' && node.props.title === 'Download Dashboard CSV').props.onClick();
   assert.equal(exported.rows.filter(row => row[0] === 'Attendance').length, 2);
   assert.equal(exported.rows.filter(row => row[0] === 'Registration').length, 1);
-  nodes(tree).find(node => node.type === 'select' && node.props['aria-label'] === 'Training Status')
+  nodes(tree).find(node => node.type === 'select' && node.props['aria-label'] === 'Completion Status')
     .props.onChange({ target: { value: 'submitted' } });
   tree = c.renderDashboard();
   nodes(tree).find(node => node.type === 'button').props.onClick();
-  assert.equal(exported.rows.filter(row => row[0] === 'Training').length, 0);
+  assert.equal(exported.rows.filter(row => row[0] === 'Assignment').length, 0);
   assert.equal(exported.rows.filter(row => row[0] === 'Attendance').length, 2);
   c.state.error = 'Refresh failed';
   assert.match(f.markup(c.renderDashboard()), /previously loaded figures/);
@@ -671,8 +675,8 @@ test('Dashboard filters drive matching detail/export rows, correct series metric
 
 test('Setup guidance distinguishes organization People Picker from restricted roster and explains empty training selection', () => {
   const f = registrationFixture(), c = f.c;
-  assert.match(f.markup(c.renderAssignments(true)), /Enable Training and Completion Tracking/);
-  assert.match(f.markup(c.renderEventsAdmin()), /Enable Training and Completion Tracking/);
+  assert.match(f.markup(c.renderAssignments(true)), /Enable Completion Tracking/);
+  assert.match(f.markup(c.renderEventsAdmin()), /Enable Completion Tracking/);
   assert.match(f.markup(c.renderAttendeePicker(1, false, undefined, true)), /People need not have visited this site/);
   c.state.policy = { mode: 'restricted' };
   c.state.attendeeSearch = 'Nobody';
@@ -682,6 +686,689 @@ test('Setup guidance distinguishes organization People Picker from restricted ro
   assert.match(f.markup(c.renderRegistrationsAdmin(false)), /Registrations and Named Attendees/);
   assert.match(f.markup(c.renderRegistrationsAdmin(false)), /No Registrations Found/);
   snapshots.push('<h2>Training Setup Guidance</h2>' + f.markup(c.renderAssignments(true)));
+});
+
+test('Plan items render as configurable compact rows with typed durations and icon-only actions', () => {
+  const f = fixture('EventRegistration');
+  const Registration = f.load('components\\EventRegistration.tsx').default;
+  const Planning = f.load('components\\PlanningPanel.tsx').default;
+  const commands = new Registration({ buttonDisplayMode: 'text' });
+  const c = f.synchronous(new Planning({
+    webUrl: 'https://example.test', prefix: 'Training', diagnostics: false, organizerGroupId: 0, ownerGroupId: 0,
+    organizer: true, user: { id: 1 }, people: [], selectedPeople: [], singular: 'Event', plural: 'Events',
+    childSingular: 'Course', childPlural: 'Courses',
+    command: (label, icon, action, disabled, iconOnly) =>
+      commands.commandButton(label, icon, action, disabled, false, false, iconOnly)
+  }));
+  c.state.draft.subjects[0].title = 'Safety';
+  let tree = c.renderPlans();
+  let all = nodes(tree);
+  assert.equal(all.filter(n => n.type === 'fieldset').length, 0);
+  assert.equal(all.find(n => n.type === 'h3').props.children, 'Courses');
+  assert.deepEqual(all.filter(n => n.type === 'th').map(n => n.props.children),
+    ['Key', 'Title', 'Days', 'Hours', 'Minutes', 'Location Details', 'Actions']);
+  const row = all.find(n => n.type === 'tbody').props.children[0];
+  assert.equal(nodes(row).filter(n => n.type === 'td').length, 7);
+  const durations = nodes(row).filter(n => n.type === 'input' && n.props.type === 'number');
+  assert.equal(durations.length, 3);
+  durations.forEach(n => {
+    assert.equal(n.props.min, 0);
+    assert.equal(n.props.step, 1);
+    assert.equal(n.props.required, true);
+  });
+  const actions = nodes(row).filter(n => n.type === 'button');
+  assert.deepEqual(actions.map(n => n.props['aria-label']), ['Move Up', 'Move Down', 'Remove Course']);
+  actions.forEach(n => {
+    assert.equal(n.props.title, n.props['aria-label']);
+    assert.ok(nodes(n).find(child => child.type === 'i' && child.props['aria-hidden'] === 'true'));
+    assert.ok(nodes(n).find(child => child.type === 'span' && child.props.className === f.classes.visuallyHidden));
+  });
+  assert.equal(actions[0].props.disabled, true);
+  assert.equal(actions[1].props.disabled, true);
+  const html = f.markup(tree);
+  assert.ok(!html.includes('Subject Key') && !html.includes('Days 1') && !html.includes('<legend'));
+  snapshots.push('<h2>Plan Editor Grid</h2><section id="plan-grid">' + html + '</section>');
+  durations[0].props.onChange({ currentTarget: { value: '' } });
+  assert.ok(Number.isNaN(c.state.draft.subjects[0].days));
+  const { validateEventPlan, defaultPlanningSettings } = f.load('helpers\\planning.ts');
+  c.state.draft.key = 'course-plan'; c.state.draft.title = 'Course Plan';
+  assert.throws(() => validateEventPlan(c.state.draft, defaultPlanningSettings()), /nonnegative whole numbers/);
+  durations[0].props.onChange({ currentTarget: { value: '-1' } });
+  assert.throws(() => validateEventPlan(c.state.draft, defaultPlanningSettings()), /nonnegative whole numbers/);
+  durations[0].props.onChange({ currentTarget: { value: '1.5' } });
+  assert.throws(() => validateEventPlan(c.state.draft, defaultPlanningSettings()), /nonnegative whole numbers/);
+  durations[0].props.onChange({ currentTarget: { value: '0' } });
+  durations[1].props.onChange({ currentTarget: { value: '0' } });
+  assert.throws(() => validateEventPlan(c.state.draft, defaultPlanningSettings()), /positive duration/);
+  durations[2].props.onChange({ currentTarget: { value: '30' } });
+  assert.doesNotThrow(() => validateEventPlan(c.state.draft, defaultPlanningSettings()));
+  all.find(n => n.type === 'button' && n.props['aria-label'] === 'Add Course').props.onClick();
+  assert.equal(c.state.draft.subjects.length, 2);
+  c.editSubject(1, { title: 'Practice' });
+  c.moveSubject(1, -1);
+  assert.equal(c.state.draft.subjects[0].title, 'Practice');
+  assert.deepEqual(json(c.state.draft.subjects.map(s => s.order)), [1, 2]);
+  all = nodes(c.renderPlans());
+  nodes(all.find(n => n.type === 'tbody').props.children[0])
+    .find(n => n.type === 'button' && n.props['aria-label'] === 'Remove Course').props.onClick();
+  assert.equal(c.state.draft.subjects.length, 1);
+  assert.equal(c.state.draft.subjects[0].title, 'Safety');
+  assert.equal(c.state.draft.subjects[0].order, 1);
+  c.props = Object.assign({}, c.props, { childSingular: undefined, childPlural: undefined });
+  assert.ok(f.markup(c.renderPlans()).includes('Add Subject'));
+});
+
+test('Plans and global settings have separate top-level entry points with organizer-only editing', async () => {
+  const f = registrationFixture();
+  const c = f.c;
+  c.props.displayMode = 'combined';
+  c.state.initialized = true; c.state.loading = false; c.state.organizer = true;
+  let tree = c.render();
+  const header = nodes(tree).find(n => n.props && n.props.className === f.classes.header);
+  assert.deepEqual(nodes(header).filter(n => n.type === 'button').map(n => n.props['aria-label']), ['Global Settings', 'Refresh']);
+  const nav = nodes(tree).find(n => n.props && n.props['aria-label'] === 'Main Views');
+  const plans = nodes(nav).find(n => n.type === 'button' && n.props['aria-label'] === 'Plans');
+  assert.ok(plans);
+  snapshots.push('<h2>Global Header And Main Navigation</h2>' + f.markup(header) + f.markup(nav));
+  plans.props.onClick();
+  tree = c.render();
+  const panel = nodes(tree).find(n => typeof n.type === 'function' && n.props.settingsOnly === false);
+  assert.equal(panel.props.organizer, true);
+  assert.equal(panel.props.recordsOnly, false);
+  assert.ok(!f.markup(tree).includes('Plans / Global Settings'));
+  c.state.participantTab = 'records';
+  const records = nodes(c.render()).find(n => typeof n.type === 'function' && n.props.recordsOnly);
+  assert.equal(records.props.organizer, true, 'organizers retain transcript management rights');
+  c.state.settingsVisible = true;
+  const modal = nodes(c.render()).find(n => typeof n.type === 'function' && n.props.title === 'Global Settings');
+  const settings = modal.props.children;
+  const editor = f.synchronous(new settings.type(settings.props));
+  const calls = [];
+  editor.service.settings = async () => { calls.push('calendar'); return undefined; };
+  editor.service.records = async () => { throw new Error('Settings must not depend on plan or participant records'); };
+  await editor.load();
+  assert.deepEqual(calls, ['calendar']);
+  assert.ok(!nodes(editor.render()).some(n => n.type === 'button' && n.props['aria-label'] === 'Plans'));
+  settings.props.onBusyChange(true);
+  modal.props.onClose();
+  assert.equal(c.state.settingsVisible, false);
+  const disabledEntry = nodes(c.render()).find(n => n.type === 'button' && n.props['aria-label'] === 'Global Settings');
+  assert.equal(disabledEntry.props.disabled, true);
+  settings.props.onBusyChange(false);
+  settings.props.onSettingsSaved();
+  assert.equal(c.state.settingsVersion, 1);
+  c.state.organizer = false;
+  assert.ok(!nodes(c.render()).some(n => n.type === 'button' && ['Plans', 'Global Settings'].includes(n.props['aria-label'])));
+});
+
+test('Global settings uses numbered edit grids, property-driven commands and a separate Cancel/Save footer', () => {
+  const f = registrationFixture();
+  const c = f.c;
+  c.state.initialized = true; c.state.organizer = true; c.state.settingsVisible = true;
+  for (const mode of ['text', 'iconText', 'icon']) {
+    c.props.buttonDisplayMode = mode;
+    const modal = nodes(c.render()).find(n => typeof n.type === 'function' && n.props.title === 'Global Settings');
+    const panel = modal.props.children;
+    const editor = f.synchronous(new panel.type(panel.props));
+    if (mode === 'iconText') {
+      snapshots.push('<h2>Global Settings: Full Holiday Year</h2><section id="full-settings-preview"><div class="'
+        + f.classes.eventRegistration + '">' + f.markup(editor.renderSettings()) + '</div></section>');
+    }
+    editor.state.settings.exclusions = [{ date: '2027-01-01', title: 'Holiday' }, { date: '2027-01-02', title: 'Closure' }];
+    const tree = editor.renderSettings();
+    const tables = nodes(tree).filter(n => n.type === 'table');
+    assert.equal(tables.length, 2);
+    assert.deepEqual(tables.map(t => nodes(t).filter(n => n.type === 'thead')
+      .flatMap(n => nodes(n).filter(cell => cell.type === 'th').map(cell => cell.props.children))),
+    [['No.', 'Name', 'Start', 'End', 'Actions'], ['No.', 'Date', 'Name', 'Actions']]);
+    const rows = nodes(tables[1]).filter(n => n.type === 'tr').slice(1);
+    assert.deepEqual(rows.map(row => nodes(row).find(n => n.type === 'th').props.children), [1, 2]);
+    nodes(rows[1]).find(n => n.type === 'input' && n.props.type === 'text').props.onChange({ currentTarget: { value: 'Family Day' } });
+    assert.equal(editor.state.settings.exclusions[1].title, 'Family Day');
+    nodes(editor.renderSettings()).find(n => n.type === 'button' && n.props['aria-label'] === 'Remove Excluded Date').props.onClick();
+    assert.equal(editor.state.settings.exclusions.length, 1);
+    assert.equal(editor.state.settings.exclusions[0].title, 'Family Day');
+    const footer = nodes(tree).find(n => n.type === 'footer');
+    const commands = nodes(footer).filter(n => n.type === 'button');
+    assert.deepEqual(commands.map(n => n.props['aria-label']), ['Cancel', 'Save Global Settings']);
+    for (const command of nodes(tree).filter(n => n.type === 'button')) {
+      const icon = nodes(command).find(n => n.type === 'i');
+      assert.equal(!!icon, mode !== 'text', command.props['aria-label'] + ' follows ' + mode);
+      if (mode !== 'text') {
+        assert.equal(nodes(command).find(n => n.type === 'span' && n.props.children === command.props['aria-label'])
+          .props.className === f.classes.visuallyHidden, mode === 'icon');
+      }
+    }
+    const html = f.markup(tree);
+    for (const table of tables) {
+      for (const label of nodes(table).filter(n => n.type === 'label')) {
+        assert.equal(nodes(label).find(n => n.type === 'span').props.className, f.classes.visuallyHidden);
+      }
+    }
+    snapshots.push('<h2>Global Settings: ' + mode + '</h2><section class="settings-preview" data-mode="' + mode
+      + '"><div class="' + f.classes.eventRegistration + '">' + html + '</div></section>');
+    let saves = 0;
+    editor.service.saveSettings = async () => { saves++; };
+    commands[0].props.onClick();
+    assert.equal(c.state.settingsVisible, false);
+    assert.equal(saves, 0, 'Cancel never saves the edited draft');
+    c.state.settingsVisible = true;
+  }
+});
+
+test('Holiday year rejects blank, past, fractional and out-of-range values before adding exclusions', () => {
+  const f = registrationFixture();
+  const panel = f.c.renderPlanning(true, true);
+  const editor = f.synchronous(new panel.type(panel.props));
+  const { addHolidayYear, defaultPlanningSettings } = f.load('helpers\\planning.ts');
+  const current = new Date().getFullYear();
+  const input = nodes(editor.renderSettings()).find(n => n.type === 'input' && n.props['aria-label'] === 'Holiday Year');
+  assert.equal(input.props.min, current);
+  assert.equal(input.props.max, 9998);
+  assert.equal(input.props.step, 1);
+  for (const value of ['', String(current - 1), String(current + 0.5), '10000', 'Infinity']) {
+    input.props.onChange({ currentTarget: { value } });
+    const tree = editor.renderSettings();
+    assert.equal(nodes(tree).find(n => n.type === 'button' && n.props['aria-label'] === 'Add Federal Holiday Year').props.disabled, true);
+    assert.ok(nodes(tree).some(n => n.props && n.props.role === 'alert'));
+    assert.throws(() => addHolidayYear(defaultPlanningSettings(), editor.state.holidayYear), /whole holiday year/);
+  }
+  for (const value of [current, current + 1, 9998]) {
+    input.props.onChange({ currentTarget: { value: String(value) } });
+    assert.equal(nodes(editor.renderSettings()).find(n => n.type === 'button' && n.props['aria-label'] === 'Add Federal Holiday Year').props.disabled, false);
+    assert.ok(addHolidayYear(defaultPlanningSettings(), value).exclusions.length > 0);
+  }
+  const historical = defaultPlanningSettings();
+  historical.holidayYears = [current - 1];
+  historical.exclusions = [{ date: (current - 1) + '-01-01', title: 'Saved Holiday' }];
+  assert.equal(addHolidayYear(historical, current).exclusions[0].title, 'Saved Holiday');
+});
+
+test('Timezone dropdown includes worldwide ICU zones, UTC, browser detection and saved aliases', () => {
+  const f = registrationFixture();
+  const panel = f.c.renderPlanning(true, true);
+  const editor = f.synchronous(new panel.type(panel.props));
+  editor.state.settings.timezone = 'US/Eastern';
+  const select = nodes(editor.renderSettings()).find(n => n.type === 'select' && n.props['aria-label'] === 'Timezone');
+  assert.equal(select.props.value, 'US/Eastern');
+  const values = nodes(select).filter(n => n.type === 'option').map(n => n.props.value);
+  for (const zone of ['', 'UTC', 'US/Eastern'].concat(Intl.supportedValuesOf('timeZone'))) {
+    assert.ok(values.includes(zone), 'Timezone can be selected: ' + zone);
+  }
+  select.props.onChange({ currentTarget: { value: 'Pacific/Auckland' } });
+  assert.equal(editor.state.settings.timezone, 'Pacific/Auckland');
+  select.props.onChange({ currentTarget: { value: '' } });
+  assert.equal(editor.state.settings.timezone, '');
+});
+
+test('Dismissing global settings lets an in-flight save finish once without reloading the dismissed panel', async () => {
+  const f = registrationFixture();
+  const c = f.c;
+  c.state.initialized = true; c.state.organizer = true; c.state.settingsVisible = true;
+  const modal = nodes(c.render()).find(n => typeof n.type === 'function' && n.props.title === 'Global Settings');
+  const settings = modal.props.children;
+  const editor = f.synchronous(new settings.type(settings.props));
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  let finished;
+  const completion = new Promise(resolve => { finished = resolve; });
+  const busy = [];
+  editor.props = Object.assign({}, editor.props, {
+    onBusyChange(value) { busy.push(value); settings.props.onBusyChange(value); if (!value) { finished(); } }
+  });
+  let saves = 0;
+  let reloads = 0;
+  editor.service.saveSettings = async () => { saves++; await pending; };
+  editor.load = async () => { reloads++; };
+  nodes(editor.renderSettings()).find(n => n.type === 'button' && n.props['aria-label'] === 'Save Global Settings').props.onClick();
+  assert.equal(c.state.settingsBusy, true);
+  modal.props.onClose();
+  editor.componentWillUnmount();
+  assert.equal(c.state.settingsVisible, false);
+  assert.equal(saves, 1);
+  release();
+  await completion;
+  assert.equal(saves, 1);
+  assert.equal(reloads, 0);
+  assert.equal(c.state.settingsVersion, 1);
+  assert.equal(c.state.settingsBusy, false);
+  assert.deepEqual(busy, [true, false]);
+});
+
+test('Regular event review uses the shared calendar for every occurrence and occupied local date', async () => {
+  const f = registrationFixture();
+  const service = f.c.service;
+  const { defaultPlanningSettings } = f.load('helpers\\planning.ts');
+  const settings = defaultPlanningSettings();
+  settings.timezone = 'America/Los_Angeles';
+  settings.exclusions = [{ date: '2027-01-18', title: 'Martin Luther King Jr. Day' }];
+  service.getRows = async key => {
+    assert.equal(key, 'planningSettings');
+    return [{ ERJson: JSON.stringify(settings) }];
+  };
+  const draft = Object.assign({}, f.c.state.draft, {
+    title: 'Regular Training', firstStart: '2027-01-15T23:00', firstEnd: '2027-01-16T00:00',
+    recurrenceType: 'none', recurrenceUntil: '', registrationOpen: '', registrationClose: ''
+  });
+  let review = await service.reviewEventSchedule(draft);
+  assert.deepEqual(json(review.warnings), [], 'exclusive midnight end does not include Saturday');
+  assert.equal(review.draft.firstStart, '2027-01-16T07:00:00.000Z', 'review uses configured local date, not UTC date');
+  assert.equal(draft.firstStart, '2027-01-15T23:00', 'review never mutates the editable draft');
+  draft.firstStart = '2027-01-15T09:00'; draft.firstEnd = '2027-01-18T10:00';
+  review = await service.reviewEventSchedule(draft);
+  assert.equal(review.warnings.length, 3);
+  assert.match(review.warnings.join('\n'), /2027-01-16 \(Saturday\)/);
+  assert.match(review.warnings.join('\n'), /2027-01-17 \(Sunday\)/);
+  assert.match(review.warnings.join('\n'), /2027-01-18 is excluded: Martin Luther King Jr. Day/);
+  draft.firstEnd = '2027-01-15T10:00'; draft.recurrenceType = 'daily'; draft.recurrenceUntil = '2027-01-18T09:00';
+  review = await service.reviewEventSchedule(draft);
+  assert.equal(review.warnings.length, 3, 'later recurring occurrences are reviewed, not just the first');
+  settings.weekdays.push(6);
+  review = await service.reviewEventSchedule(draft);
+  assert.equal(review.warnings.length, 2, 'configured working Saturdays are not treated as weekends');
+  draft.timing = 'anytime'; draft.completeBy = '2027-01-18T09:00';
+  review = await service.reviewEventSchedule(draft);
+  assert.equal(review.warnings.length, 0, 'anytime deadlines do not reserve calendar dates');
+  service.getRows = async () => { throw new Error('Calendar unavailable'); };
+  await assert.rejects(() => service.reviewEventSchedule(draft), /Calendar unavailable/);
+});
+
+test('Schedule warnings prevent writes until explicit current-calendar confirmation and never replay a save', async () => {
+  const f = registrationFixture();
+  const c = f.c;
+  const { defaultPlanningSettings } = f.load('helpers\\planning.ts');
+  const settings = defaultPlanningSettings(); settings.timezone = 'UTC';
+  c.service.getGlobalSettings = async () => settings;
+  c.state.loading = false;
+  Object.assign(c.state.draft, { title: 'Weekend Training', firstStart: '2027-01-16T08:00',
+    firstEnd: '2027-01-16T09:00', recurrenceUntil: '', registrationOpen: '', registrationClose: '' });
+  const writes = [];
+  c.service.saveEvent = async draft => { writes.push(draft); return { Id: 90, Title: draft.title }; };
+  c.service.generateSessionsForEvent = async () => ({ created: 1, existing: 0 });
+  c.publishCompletedOperation = async () => ({ errors: [] });
+  c.reload = async () => { c.setState({ loading: false }); };
+  await c.saveEvent();
+  assert.equal(writes.length, 0);
+  assert.equal(c.state.pendingSchedule.warnings.length, 1);
+  const modal = nodes(c.render()).find(n => typeof n.type === 'function' && n.props.title === 'Schedule Warnings');
+  snapshots.push('<h2>Schedule Conflict Confirmation</h2>' + f.markup(f.React.createElement('div', {}, modal.props.children)));
+  modal.props.onClose();
+  assert.equal(c.state.pendingSchedule, undefined);
+  assert.equal(writes.length, 0);
+  await c.saveEvent();
+  const stale = c.state.pendingSchedule;
+  settings.exclusions.push({ date: '2027-01-16', title: 'Family Day' });
+  await c.saveEvent(stale);
+  assert.equal(writes.length, 0);
+  assert.equal(c.state.pendingSchedule.warnings.length, 2, 'changed calendar requires renewed consent');
+  const approved = c.state.pendingSchedule;
+  const first = c.saveEvent(approved);
+  const duplicate = c.saveEvent(approved);
+  await Promise.all([first, duplicate]);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].firstStart, '2027-01-16T08:00:00.000Z');
+  assert.equal(c.state.pendingSchedule, undefined);
+  Object.assign(c.state.draft, { title: 'Weekday Training', firstStart: '2027-01-19T08:00',
+    firstEnd: '2027-01-19T09:00', recurrenceUntil: '', registrationOpen: '', registrationClose: '' });
+  await c.saveEvent();
+  assert.equal(writes.length, 2, 'nonconflicting events save normally');
+  c.service.getGlobalSettings = async () => { throw new Error('Calendar permission denied'); };
+  await c.saveEvent();
+  assert.equal(writes.length, 2);
+  assert.match(c.state.error, /Calendar permission denied/);
+});
+
+test('Global dialogs mount outside the control, trap focus, close with Escape and restore focus without an icon font', () => {
+  const f = fixture('EventRegistration');
+  const previousWindow = global.window;
+  const previousDocument = global.document;
+  global.window = f.window; global.document = f.document;
+  const ReactDOM = require('../EventRegistration/node_modules/react-dom');
+  const Dialog = f.load('components\\RegistrationDialog.tsx').default;
+  const trigger = f.document.createElement('button');
+  const container = f.document.createElement('div');
+  f.document.body.appendChild(trigger); f.document.body.appendChild(container);
+  trigger.focus();
+  let closed = 0;
+  try {
+    ReactDOM.render(f.React.createElement(Dialog, { title: 'Global Settings', help: 'Shared Calendar Settings',
+      onClose: () => { closed++; } }, f.React.createElement('input', { 'aria-label': 'Timezone' })), container);
+    const dialog = f.document.querySelector('[role="dialog"]');
+    assert.ok(dialog && !container.contains(dialog), 'body-mounted modal escapes clipped web-part containers');
+    assert.equal(dialog.getAttribute('aria-modal'), 'true');
+    assert.ok(f.document.activeElement === dialog, 'dialog receives initial focus');
+    const close = dialog.querySelector('button[aria-label="Close"]');
+    const icon = close.getElementsByTagNameNS('http://www.w3.org/2000/svg', 'svg')[0];
+    assert.ok(icon && icon.getElementsByTagNameNS('http://www.w3.org/2000/svg', 'path').length,
+      'close icon does not depend on Fabric font: ' + close.outerHTML);
+    assert.equal(close.querySelector('i'), null);
+    const input = dialog.querySelector('input');
+    [close, input].forEach(element => { element.getClientRects = () => [{}]; });
+    const tab = new f.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    input.focus(); input.dispatchEvent(tab);
+    assert.ok(f.document.activeElement === close, 'Tab wraps to the close button');
+    const backTab = new f.window.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true });
+    close.dispatchEvent(backTab);
+    assert.ok(f.document.activeElement === input, 'Shift+Tab wraps to the last input');
+    trigger.focus();
+    assert.ok(f.document.activeElement === dialog, 'focus cannot escape the modal');
+    dialog.dispatchEvent(new f.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    assert.equal(closed, 1);
+    close.click(); assert.equal(closed, 2);
+    snapshots.push('<h2>Global Settings Dialog Chrome</h2>' + dialog.outerHTML.replace('data-er-dialog="true"', 'data-preview-dialog="true"'));
+    ReactDOM.unmountComponentAtNode(container);
+    assert.ok(f.document.activeElement === trigger, 'closing restores focus to the trigger');
+    assert.equal(f.document.querySelector('[role="dialog"]'), null);
+    assert.ok(!f.document.body.classList.contains(f.classes.dialogOpen));
+  } finally {
+    ReactDOM.unmountComponentAtNode(container);
+    global.window = previousWindow; global.document = previousDocument;
+  }
+});
+
+function planningFixture(properties = {}) {
+  const f = registrationFixture(), Planning = f.load('components\\PlanningPanel.tsx').default;
+  const c = f.synchronous(new Planning(Object.assign({
+    webUrl: 'https://example.test', prefix: 'Test', diagnostics: false, organizerGroupId: 77, ownerGroupId: 88,
+    organizer: true, user: f.c.state.user, people: [], selectedPeople: [], singular: 'Event', plural: 'Events',
+    personPicker: (label, id) => f.React.createElement('span', null, label + ': Selected Person ' + id),
+    command: (label, icon, action, disabled, iconOnly) => f.c.commandButton(label, icon, action, disabled, false, false, iconOnly)
+  }, properties)));
+  return Object.assign(f, { panel: c });
+}
+
+test('Single-person picker loads only the saved identity, debounces search and rejects stale resolutions', async () => {
+  const f = registrationFixture(), Picker = f.load('components\\PersonPicker.tsx').default;
+  const loaded = [], chosen = [];
+  let resolveSearch, resolveSelection;
+  const c = f.synchronous(new Picker({ label: 'Overall Owner', value: 7,
+    command: (...args) => f.c.commandButton(...args),
+    onChange: person => chosen.push(person.id),
+    service: { getPerson: async id => { loaded.push(id); return { id, title: 'Saved Owner' }; },
+      searchPeople: query => new Promise(resolve => { resolveSearch = resolve; }),
+      resolvePerson: person => new Promise(resolve => { resolveSelection = resolve; }) }
+  }));
+  c.componentDidMount(); await new Promise(setImmediate);
+  assert.deepEqual(loaded, [7]);
+  assert.match(f.markup(c.render()), /Saved Owner/);
+  c.search('Al'); c.search('Alex'); assert.equal(f.timers.size, 1);
+  f.flushTimers();
+  c.search('Be'); resolveSearch([{ id: 0, title: 'Stale', loginName: 'stale' }]);
+  await new Promise(setImmediate); assert.equal(c.state.results.length, 0);
+  f.flushTimers(); resolveSearch([{ id: 0, title: 'Bea', loginName: 'bea' }]);
+  await new Promise(setImmediate);
+  nodes(c.render()).find(node => node.type === 'button').props.onClick();
+  assert.deepEqual(chosen, []);
+  c.props = Object.assign({}, c.props, { value: 8, person: { id: 8, title: 'Next Owner' } });
+  c.componentDidUpdate({ value: 7, service: c.props.service });
+  resolveSelection({ id: 9, title: 'Bea' }); await new Promise(setImmediate);
+  assert.deepEqual(chosen, []); assert.equal(c.state.selected.id, 8);
+  c.props.service.resolvePerson = async () => { throw new Error('Account resolution failed'); };
+  c.select({ id: 0, loginName: 'bea' }); await new Promise(setImmediate);
+  assert.match(f.markup(c.render()), /role="alert".*Account resolution failed/);
+  c.props.service.resolvePerson = async () => ({ id: 9, title: 'Bea' });
+  c.select({ id: 0, loginName: 'bea' }); await new Promise(setImmediate);
+  assert.deepEqual(chosen, [9]);
+  c.props = Object.assign({}, c.props, { value: 9 }); f.c.props.buttonDisplayMode = 'iconAndText';
+  c.state.query = 'Be'; c.state.results = [{ id: 0, title: 'Bea Example', email: 'bea@example.test', loginName: 'bea' }];
+  snapshots.push('<section id="single-owner-picker"><h2>Search And Pick An Owner</h2>' + f.markup(c.render()) + '</section>');
+  c.search('Late'); f.flushTimers(); c.componentWillUnmount();
+  resolveSearch([{ id: 0, title: 'Late' }]); await new Promise(setImmediate);
+  assert.equal(c.state.results.length, 0);
+});
+
+test('Existing event actions use standard commands, retain user titles and expose neutral completion wording', () => {
+  const f = registrationFixture(), c = f.c;
+  c.state.loading = false; c.props.buttonDisplayMode = 'iconAndText';
+  c.state.events[0].Title = 'Customer Training';
+  const tree = c.renderEventsAdmin(), html = f.markup(tree);
+  const edit = nodes(tree).find(node => node.type === 'button' && node.props.title === 'Edit');
+  assert.ok(edit); assert.ok(!edit.props.className.includes(f.classes.secondary));
+  assert.equal(nodes(edit).filter(node => node.type === 'i').length, 1);
+  assert.ok(nodes(tree).some(node => node.props.className && node.props.className.includes(f.classes.existingEvent)));
+  assert.match(html, /Customer Training/); assert.match(html, /Enable Completion Tracking/);
+  assert.doesNotMatch(html, /Enable Training|Anytime Training/);
+  snapshots.push('<section id="existing-events"><h2>Existing Event Actions</h2>' + html + '</section>');
+});
+
+test('New Plan resets authoring while generation keys are automatic, editable and stable across retries', () => {
+  const f = planningFixture(), c = f.panel;
+  const plan = Object.assign({}, json(c.state.draft), { key: 'workshop', title: 'Workshop Plan', revision: 2 });
+  c.state.plans = [plan];
+  nodes(c.renderPlans()).find(node => node.type === 'select').props.onChange({ currentTarget: { value: 'workshop' } });
+  const initial = c.state.generationKey;
+  assert.match(initial, /^workshop-.+/); assert.match(f.markup(c.renderPlans()), /Save Plan Revision/);
+  const generation = c.renderGeneration();
+  assert.match(f.markup(generation), /Overall Owner: Selected Person 1/);
+  nodes(generation).find(node => node.type === 'input' && node.props['aria-label'] === 'Generation Key')
+    .props.onChange({ currentTarget: { value: 'my-occurrence' } });
+  c.renderGeneration(); assert.equal(c.state.generationKey, 'my-occurrence');
+  nodes(c.render()).find(node => node.type === 'button' && node.props.title === 'Generate Events').props.onClick();
+  assert.equal(c.state.generationKey, 'my-occurrence');
+  nodes(c.renderGeneration()).find(node => node.type === 'select').props.onChange({ currentTarget: { value: 'workshop' } });
+  assert.notEqual(c.state.generationKey, initial);
+  c.state.owners = { subject: 99 }; c.state.preview = { warnings: [], subjects: [] }; c.state.reviewed = true;
+  nodes(c.renderPlans()).find(node => node.type === 'button' && node.props.title === 'New Plan').props.onClick();
+  assert.equal(c.state.draft.revision, 0); assert.equal(c.state.draft.key, '');
+  assert.equal(c.state.generationKey, ''); assert.deepEqual(json(c.state.owners), {});
+  assert.equal(c.state.preview, undefined); assert.equal(c.state.reviewed, false);
+  assert.match(f.markup(c.renderPlans()), /Create Plan/);
+  assert.doesNotMatch(f.markup(c.render()), /My Assigned Events \/ Transcripts/);
+});
+
+test('Owner records exclude unowned participant records and keep authoring data out of owner mode', async () => {
+  const f = planningFixture({ organizer: false, recordsOnly: true, ownerOnly: true }), c = f.panel;
+  const row = (id, ownerIds) => ({ Id: id, value: { person: { id: 1, title: 'Attendee' },
+    ownerIds, eventId: id, eventTitle: 'Event ' + id, runKey: 'Occurrence', subjectKey: 'child',
+    membership: 'confirmed', attendance: 'Not Recorded', scheduled: [], completed: false, completedOn: '',
+    pendingActions: [], history: [], planTitle: 'Workshop', revision: 1 } });
+  c.service.isOwnerRole = async () => true;
+  c.service.ownedEvents = async () => [{ Id: 10, Title: 'Event 10', ERStatus: 'open', ERTiming: 'scheduled' }];
+  c.service.records = async key => { assert.equal(key, 'participation'); return [row(10, [1]), row(11, [2])]; };
+  c.service.settings = c.service.mapping = async () => { throw new Error('Owner view must not load authoring data'); };
+  await c.load();
+  assert.deepEqual(json(c.filteredRecords()).map(record => record.Id), [10]);
+  let html = f.markup(c.render());
+  assert.match(html, /My Events Dashboard/);
+  assert.doesNotMatch(html, /Overall Cohort Additions/);
+  nodes(c.render()).find(node => node.type === 'button' && node.props.title === 'Attendance').props.onClick();
+  html = f.markup(c.render());
+  assert.match(html, /Take Attendance And Record Completion/); assert.match(html, /Save Attendance \/ Completion/);
+  assert.doesNotMatch(html, /Event 11|Create Plan|Planning Storage Access/);
+  snapshots.push('<section id="owner-records">' + html + '</section>');
+  const main = f.c; main.props.displayMode = 'owner'; main.props.ownerGroupId = 88;
+  main.service.getAssignments = async (organizer, group) => { assert.equal(organizer, false); assert.equal(group, 88); return []; };
+  main.service.getEvents = async () => { throw new Error('Owner reload must not request the organizer catalog'); };
+  await main.reload();
+  assert.equal(main.state.initialized, true); assert.equal(main.canManage(), false);
+  assert.match(f.markup(main.renderMainNavigation()), /My Owned Events/);
+  assert.doesNotMatch(f.markup(main.renderMainNavigation()), /Plans|My Assigned Events/);
+});
+
+function ownerParticipation(id, changes = {}) {
+  return { Id: id, key: 'record-' + id, etag: '"3"', value: Object.assign({
+    person: { id: id + 20, title: 'Person ' + id }, ownerIds: [1], eventId: 10, eventTitle: 'Workshop',
+    runKey: 'January Workshop', subjectKey: 'child', membership: 'confirmed', attendance: 'Not Recorded',
+    scheduled: [{ start: '2026-12-01T13:00:00Z', end: '2026-12-01T14:00:00Z' }],
+    completed: false, completedOn: '', pendingActions: [], history: [], planTitle: 'Workshop Plan',
+    revision: 1, childManagement: false
+  }, changes) };
+}
+
+test('Owner dashboard counts scoped attendance places without double-counting parents and marks unsynced data unavailable', () => {
+  const f = planningFixture({ organizer: false, recordsOnly: true, ownerOnly: true }), c = f.panel;
+  c.state.loaded = c.state.ownerRole = true;
+  c.state.ownedEvents = [{ Id: 10, Title: 'Workshop' }, { Id: 12, Title: 'Uninitialized Event' }];
+  c.state.participation = [
+    ownerParticipation(1, { subjectKey: 'parent' }),
+    ownerParticipation(2, { attendance: 'Attended', completed: true, completedOn: '2026-12-01' }),
+    ownerParticipation(3, { membership: 'waitlisted' }),
+    ownerParticipation(4, { standalone: true, attendance: 'No Show', eventId: 11, eventTitle: 'Session Event' }),
+    ownerParticipation(5, { ownerIds: [99], person: { id: 1, title: 'Other Owner Record' }, completed: true })
+  ];
+  let tree = c.renderOwnerDashboard(c.filteredRecords());
+  assert.deepEqual(nodes(tree).filter(node => node.type === 'dd').map(node => node.props.children), [2, 1, 1, 1, 1, 1]);
+  assert.doesNotMatch(f.markup(tree), /Other Owner Record/);
+  const unsynced = nodes(tree).find(node => node.type === 'tr' && nodes(node).some(child => child.props.children === 'Uninitialized Event'));
+  assert.deepEqual(nodes(unsynced).filter(node => node.type === 'td').map(node => node.props.children),
+    ['N/A', 'N/A', 'N/A', 'N/A', 'Roster Sync Required / No Synced Records']);
+  snapshots.push('<section id="owner-dashboard">' + f.markup(c.render()) + '</section>');
+  nodes(c.render()).find(node => node.type === 'select' && node.props['aria-label'] === 'Event')
+    .props.onChange({ currentTarget: { value: '11' } });
+  tree = c.renderOwnerDashboard(c.filteredRecords());
+  assert.deepEqual(nodes(tree).filter(node => node.type === 'dd').map(node => node.props.children), [1, 0, 0, 1, 0, 0]);
+  c.state.recordEvent = '12';
+  tree = c.renderOwnerDashboard(c.filteredRecords());
+  assert.ok(nodes(tree).filter(node => node.type === 'dd').every(node => node.props.children === 'N/A'));
+  assert.match(f.markup(c.render()), /ask an organizer to Sync Overall Rosters/);
+});
+
+test('Owner attendance grid saves one person with the displayed ETag and retains edits on a failed save', async () => {
+  const f = planningFixture({ organizer: false, recordsOnly: true, ownerOnly: true }), c = f.panel;
+  c.state.loaded = c.state.ownerRole = true; c.state.ownerSection = 'attendance';
+  c.state.participation = [ownerParticipation(1, { subjectKey: 'parent' }), ownerParticipation(2),
+    ownerParticipation(3, { membership: 'waitlisted' })];
+  const select = nodes(c.render()).find(node => node.type === 'select' && /^Attendance For/.test(node.props['aria-label']));
+  assert.deepEqual(nodes(select).filter(node => node.type === 'option').map(node => node.props.value),
+    ['Not Recorded', 'Attended', 'No Show', 'Medical/Sick', 'Excused', 'Other']);
+  select.props.onChange({ currentTarget: { value: 'Attended' } });
+  nodes(c.render()).find(node => node.type === 'input' && node.props.type === 'checkbox')
+    .props.onChange({ currentTarget: { checked: true } });
+  nodes(c.render()).find(node => node.type === 'input' && node.props.type === 'date')
+    .props.onChange({ currentTarget: { value: '2026-12-01' } });
+  const saves = nodes(c.render()).filter(node => node.type === 'button' && node.props.title === 'Save Attendance / Completion');
+  assert.equal(saves.length, 1, 'Only admitted non-parent records have an outcome editor');
+  let saved, reloads = 0;
+  c.service.updateOutcome = async (...args) => { saved = args; throw new Error('Participation changed. Refresh before updating.'); };
+  c.load = async () => { reloads++; };
+  saves[0].props.onClick(); await new Promise(setImmediate);
+  assert.match(c.state.error, /Participation changed/); assert.equal(reloads, 0);
+  assert.equal(c.state.participation[1].value.completed, true);
+  c.service.updateOutcome = async (...args) => { saved = args; };
+  nodes(c.render()).find(node => node.type === 'button' && node.props.title === 'Save Attendance / Completion').props.onClick();
+  await new Promise(setImmediate);
+  assert.equal(saved[0].Id, 2); assert.equal(saved[0].etag, '"3"');
+  assert.deepEqual(saved.slice(1), ['Attended', true, '2026-12-01', false]); assert.equal(reloads, 1);
+  assert.equal(c.state.participation[0].value.attendance, 'Not Recorded');
+  assert.equal(c.state.participation[2].value.membership, 'waitlisted');
+  snapshots.push('<section id="owner-attendance-grid">' + f.markup(c.render()) + '</section>');
+});
+
+test('Owner waitlist separates overall, child and session queues and exposes only authorized child admission', async () => {
+  const f = planningFixture({ organizer: false, recordsOnly: true, ownerOnly: true }), c = f.panel;
+  c.state.loaded = c.state.ownerRole = true; c.state.ownerSection = 'waitlist';
+  c.state.participation = [
+    ownerParticipation(1, { subjectKey: 'parent', membership: 'waitlisted' }),
+    ownerParticipation(2, { membership: 'waitlisted' }),
+    ownerParticipation(3, { standalone: true, membership: 'waitlisted' }),
+    ownerParticipation(4, { ownerIds: [9, 1], membership: 'waitlisted' }),
+    ownerParticipation(5, { ownerIds: [99], membership: 'waitlisted' })
+  ];
+  const tree = c.render();
+  const admits = nodes(tree).filter(node => node.type === 'button' && node.props.title === 'Admit To This Child Only');
+  assert.equal(admits.length, 1);
+  const html = f.markup(tree);
+  assert.match(html, /Overall Waitlist \(1 Synced Records\)/); assert.match(html, /Subject Waitlist \(2 Synced Records\)/);
+  assert.match(html, /Session Waitlist \(1 Synced Records\)/);
+  assert.match(html, /Child Management Is Not Enabled For This Owner/);
+  assert.equal(nodes(tree).filter(node => node.type === 'button' && /Promote/.test(node.props.title)).length, 0);
+  let admitted;
+  c.service.admitChild = async record => { admitted = record; throw new Error('No child seat is available.'); };
+  c.load = async () => {};
+  admits[0].props.onClick(); await new Promise(setImmediate);
+  assert.equal(admitted.Id, 2); assert.match(c.state.error, /No child seat/);
+  assert.equal(c.state.participation[1].value.membership, 'waitlisted');
+  snapshots.push('<section id="owner-waitlist">' + f.markup(c.render()) + '</section>');
+  c.state.ownerSection = 'cohort'; c.state.participation = [ownerParticipation(4, { ownerIds: [9, 1] })];
+  assert.doesNotMatch(f.markup(c.render()), /Overall Cohort Additions/);
+});
+
+function ownerServiceFixture() {
+  const f = registrationFixture(), Service = f.load('services\\EventRegistrationService.ts').default;
+  const service = new Service('https://example.test', undefined, 'Test', false, 77);
+  const actor = { id: 1, title: 'Owner' }, events = [
+    { Id: 10, Title: 'Owned Anytime Event', EROrganizerId: 1, ERTiming: 'anytime' },
+    { Id: 11, Title: 'Other Event', EROrganizerId: 2, ERTiming: 'anytime' },
+    { Id: 12, Title: 'Owned Scheduled Event', EROrganizerId: 1, ERTiming: 'scheduled' }
+  ];
+  const row = { Id: 5, EREventId: 10, ERPersonId: 2, ERProgress: 'submitted', ERRequired: true,
+    ERCompletedOn: '2026-01-01T12:00:00Z', ERHistory: '[]' };
+  const reads = [], writes = [];
+  const access = { owner: true, organizer: false, etag: '"1"' };
+  service.getCurrentUser = async () => actor;
+  service.isOrganizer = async group => group === 88 ? access.owner : access.organizer;
+  service.getRows = async (key, query) => {
+    reads.push({ key, query });
+    if (key === 'events') {
+      assert.match(query, /EROrganizerId eq 1/); return events.filter(event => event.EROrganizerId === 1);
+    }
+    assert.match(query, /&\$filter=EREventId eq 10/); assert.doesNotMatch(query, /\$filter=[^&]*EREvent\//);
+    return [row];
+  };
+  service.getItem = async (key, id) => Object.assign({}, events.find(event => event.Id === id));
+  service.trainingState = async () => ({ item: Object.assign({}, row), etag: access.etag });
+  service.updateItem = async (key, id, body, etag) => writes.push({ key, id, body: json(body), etag });
+  return Object.assign(f, { service, actor, events, row, reads, writes, access });
+}
+
+test('Anytime owners read only their events and approve or return submitted assignments with exact ETags', async () => {
+  const f = ownerServiceFixture(), s = f.service;
+  const rows = await s.getAssignments(false, 88);
+  assert.equal(rows.length, 1); assert.equal(rows[0].EREvent.EROrganizerId, 1);
+  assert.equal(f.reads.filter(read => read.key === 'assignments').length, 1);
+  await s.updateAssignment(5, '"1"', 'completed', {}, 88);
+  assert.equal(f.writes[0].body.ERConfirmedById, 1); assert.equal(f.writes[0].etag, '"1"');
+  await s.updateAssignment(5, '"1"', 'inProgress', { notes: 'Please review your evidence' }, 88);
+  assert.equal(f.writes[1].body.ERProgress, 'inProgress');
+  assert.equal(JSON.parse(f.writes[1].body.ERHistory)[0].by, 1);
+});
+
+test('Anytime owner review denies other owners, wrong groups, changed ownership, non-submitted work and requirement changes', async () => {
+  const f = ownerServiceFixture(), s = f.service;
+  await assert.rejects(s.getOwnedEvents(0), /Configure the Event Owner/);
+  f.access.owner = false;
+  await assert.rejects(s.getAssignments(false, 88), /Membership/);
+  await assert.rejects(s.updateAssignment(5, '"1"', 'completed', {}, 88), /cannot change/);
+  f.access.owner = true; f.events[0].EROrganizerId = 2;
+  await assert.rejects(s.updateAssignment(5, '"1"', 'completed', {}, 88), /cannot change/);
+  f.access.organizer = true;
+  await assert.rejects(s.updateAssignment(5, '"1"', 'completed', {}, 88), /cannot change/);
+  f.access.organizer = false; f.events[0].EROrganizerId = 1;
+  f.events[0].ERTiming = 'scheduled';
+  await assert.rejects(s.updateAssignment(5, '"1"', 'completed', {}, 88), /cannot change/);
+  f.events[0].ERTiming = 'anytime'; f.access.etag = '"2"';
+  await assert.rejects(s.updateAssignment(5, '"1"', 'completed', {}, 88), /changed/);
+  f.access.etag = '"1"';
+  await assert.rejects(s.updateAssignment(5, '"1"', 'completed', { required: false }, 88), /requirement/);
+  await assert.rejects(s.updateAssignment(5, '"1"', 'waived', { notes: 'Not needed' }, 88), /Only the assigned/);
+  f.row.ERProgress = 'notStarted';
+  await assert.rejects(s.updateAssignment(5, '"1"', 'inProgress', {}, 88), /Only the assigned/);
+  assert.equal(f.writes.length, 0);
+});
+
+test('Planning access reports missing group separately from admin status and renders readable grants without raw IDs', async () => {
+  const f = planningFixture(), c = f.panel, s = c.service;
+  s.organizer = async () => {};
+  const actor = { id: 1, isSiteAdmin: true };
+  s.events.getCurrentUser = async () => actor;
+  s.organizerGroupId = 0;
+  s.rest = { escape: value => value, item: value => value, get: async () => ({ data: { HasUniqueRoleAssignments: true } }) };
+  s.collection = async () => [{ PrincipalId: 77123, Member: { Title: 'Event Organizers' },
+    RoleDefinitionBindings: { results: [{ Id: 1073741829, Name: 'Full Control' }] } }];
+  let review = await s.reviewNativeAccess();
+  assert.match(review.blockedReason, /Select an Organizer SharePoint Group/);
+  await assert.rejects(s.applyNativeAccess(review), /Select an Organizer SharePoint Group/);
+  s.organizerGroupId = 77; actor.isSiteAdmin = false;
+  await assert.rejects(s.applyNativeAccess(review), /Only a Site Collection Administrator/);
+  actor.isSiteAdmin = true; review = await s.reviewNativeAccess();
+  assert.equal(review.blockedReason, '');
+  c.state.accessReview = review;
+  const html = f.markup(c.renderAccess());
+  assert.match(html, /Event Organizers: Full Control/);
+  assert.doesNotMatch(html, /77123|1073741829/);
+  snapshots.push('<section id="planning-access">' + html + '</section>');
+  s.organizerGroupId = 78;
+  await assert.rejects(s.applyNativeAccess(review), /Permissions changed/);
 });
 
 test.after(() => {

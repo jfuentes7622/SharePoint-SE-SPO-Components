@@ -1,6 +1,66 @@
 import { assert } from 'chai';
 import EventRegistrationService from '../services/EventRegistrationService';
 import EventRegistrationWebPart from '../EventRegistrationWebPart';
+import { installDialogChrome } from '../helpers/dialogChrome';
+
+describe('Event Registration embedded dialog chrome', function(): void {
+  var frame: HTMLIFrameElement;
+  var frameDocument: Document;
+
+  beforeEach(function(): void {
+    frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    frameDocument = frame.contentDocument;
+  });
+
+  afterEach(function(): void {
+    document.body.removeChild(frame);
+  });
+
+  it('leaves normal pages and unflagged iframes unchanged', function(): void {
+    assert.isUndefined(installDialogChrome(frameDocument, false, '?IsDlg=1'));
+    assert.isUndefined(installDialogChrome(frameDocument, true, '?eventid=7'));
+    assert.isUndefined(installDialogChrome(frameDocument, true, '?IsDlg=0'));
+    assert.isUndefined(installDialogChrome(frameDocument, true, '?return=?IsDlg=1'));
+    assert.isNull(frameDocument.querySelector('[data-spse-dialog-chrome]'));
+  });
+
+  it('hides classic and modern chrome, including late-rendered headers, without hiding registration content', function(): void {
+    frameDocument.body.innerHTML = '<div id="suiteBarDelta">Suite</div><div id="s4-titlerow">Title</div>'
+      + '<div id="sideNavBox">Navigation</div><div id="spSiteHeader">Site Header</div>'
+      + '<div data-automation-id="pageCommandBar">Commands</div>'
+      + '<main id="contentBox"><form>Registration Content</form></main>';
+    var layout = frameDocument.createElement('style');
+    layout.textContent = '#contentBox { margin-left: 200px; }';
+    frameDocument.head.appendChild(layout);
+    installDialogChrome(frameDocument, true, '?eventid=7&isdlg=1&sessionid=42');
+    ['#suiteBarDelta', '#s4-titlerow', '#sideNavBox', '#spSiteHeader', '[data-automation-id="pageCommandBar"]']
+      .forEach(function(selector: string): void {
+        assert.equal(frame.contentWindow.getComputedStyle(frameDocument.querySelector(selector)).display, 'none');
+      });
+    var header = frameDocument.createElement('header');
+    header.id = 'SuiteNavWrapper';
+    frameDocument.body.appendChild(header);
+    assert.equal(frame.contentWindow.getComputedStyle(header).display, 'none');
+    assert.notEqual(frame.contentWindow.getComputedStyle(frameDocument.querySelector('form')).display, 'none');
+    assert.equal(frame.contentWindow.getComputedStyle(frameDocument.getElementById('contentBox')).marginLeft, '0px');
+  });
+
+  it('removes its own chrome stylesheet on disposal without removing another instance style', function(): void {
+    var first = installDialogChrome(frameDocument, true, '?IsDlg=1');
+    var second = installDialogChrome(frameDocument, true, '?IsDlg=1');
+    var webPart: any = Object.create(EventRegistrationWebPart.prototype);
+    webPart.domElement = frameDocument.createElement('div');
+    webPart.unsubscribeCalendar = function(): void { return; };
+    webPart.dialogChromeStyle = first;
+    webPart.onDispose();
+    assert.isNull(first.parentNode);
+    assert.strictEqual(second.parentNode, frameDocument.head);
+    webPart.dialogChromeStyle = second;
+    webPart.onDispose();
+    assert.isNull(frameDocument.querySelector('[data-spse-dialog-chrome]'));
+  });
+});
 
 describe('Event Registration Sessions calendar provisioning', function(): void {
   var service: any;

@@ -106,4 +106,89 @@ describe('Event Registration REST protocol', function(): void {
       assert.include(error.message, 'Invalid list schema');
     });
   });
+
+  ['Physical', 'Online', 'Hybrid', 'To Be Determined', undefined].forEach(function(locationType: string): void {
+    it('persists and reads optional location type ' + String(locationType) + ' with existing details', function(): Promise<void> {
+      var service: any = new EventRegistrationService('https://example.test', undefined, 'Test', false);
+      service.rest = rest;
+      service.entityTypes.events = 'SP.Data.EventsListItem';
+      return service.saveEvent({
+        title: 'Location Event', maxSeatsPerRegistration: 1, locationType: locationType,
+        location: locationType === 'Online' ? '' : 'Original Room'
+      }).then(function(): Promise<any[]> {
+        var saved = JSON.parse(requestOptions.body);
+        assert.equal(saved.ERLocationType, locationType || 'To Be Determined');
+        assert.equal(saved.ERLocation, locationType === 'Online' ? '' : 'Original Room');
+        responseBody = JSON.stringify({ value: [saved] });
+        return service.getEvents();
+      }).then(function(events: any[]): void {
+        assert.include(requestedUrl, 'ERLocationType');
+        assert.equal(events[0].ERLocationType, locationType || 'To Be Determined');
+        assert.equal(events[0].ERLocation, locationType === 'Online' ? '' : 'Original Room');
+      });
+    });
+  });
+
+  it('rejects unsupported location types before sending a write', function(): Promise<void> {
+    var service = new EventRegistrationService('https://example.test', undefined, 'Test', false);
+    var draft: any = { title: 'Location Event', maxSeatsPerRegistration: 1, locationType: 'Conference Room' };
+    return service.saveEvent(draft).then(function(): void {
+      assert.fail('Expected invalid location type to fail');
+    }, function(error: Error): void {
+      assert.include(error.message, 'Choose a valid Location Type.');
+    });
+  });
+
+  ['value', 'named', 'verbose'].forEach(function(format: string): void {
+    it('reads ' + format + ' people search responses without changing claims keys', function(): Promise<void> {
+      var service: any = new EventRegistrationService('https://example.test', undefined, 'Test', false);
+      service.rest = rest;
+      var trustedKey = 'i:0e.t|test-issuer|attendee';
+      var windowsKey = 'i:0#.w|test\\attendee';
+      var serializedPeople = JSON.stringify([
+        { Key: trustedKey, DisplayText: 'Trusted Attendee', EntityType: 'User', IsResolved: true, EntityData: {} },
+        { Key: windowsKey, DisplayText: 'Windows Attendee', EntityType: 'User', IsResolved: true,
+          EntityData: { Email: 'attendee@example.test' } },
+        { Key: 'unresolved', DisplayText: 'Unresolved', EntityType: 'User', IsResolved: false },
+        { Key: 'group', DisplayText: 'Group', EntityType: 'SecGroup', IsResolved: true }
+      ]);
+      responseBody = JSON.stringify(format === 'value' ? { value: serializedPeople }
+        : format === 'named' ? { ClientPeoplePickerSearchUser: serializedPeople }
+        : { d: { ClientPeoplePickerSearchUser: serializedPeople } });
+      return service.searchPeople('attendee').then(function(people: any[]): void {
+        assert.deepEqual(people, [
+          { id: 0, title: 'Trusted Attendee', loginName: trustedKey, email: '' },
+          { id: 0, title: 'Windows Attendee', loginName: windowsKey, email: 'attendee@example.test' }
+        ]);
+      });
+    });
+  });
+
+  it('accepts an empty directory search without treating it as an error', function(): Promise<void> {
+    var service: any = new EventRegistrationService('https://example.test', undefined, 'Test', false);
+    service.rest = rest;
+    responseBody = '{"value":"[]"}';
+    return service.searchPeople('absent').then(function(people: any[]): void {
+      assert.deepEqual(people, []);
+    });
+  });
+
+  [
+    { body: '{}', message: 'unexpected people search response' },
+    { body: '{"value":[]}', message: 'unexpected people search response' },
+    { body: '{"value":"{}"}', message: 'invalid people search results' },
+    { body: '{"value":"not JSON"}', message: '' }
+  ].forEach(function(test: { body: string; message: string }): void {
+    it('rejects malformed people search response ' + test.body, function(): Promise<void> {
+      var service: any = new EventRegistrationService('https://example.test', undefined, 'Test', false);
+      service.rest = rest;
+      responseBody = test.body;
+      return service.searchPeople('attendee').then(function(): void {
+        assert.fail('Expected malformed people search to fail');
+      }, function(error: Error): void {
+        assert.instanceOf(error, Error);
+        if (test.message) { assert.include(error.message, test.message); }
+      });
+    });
+  });
 });

@@ -1,7 +1,7 @@
-export type EventRegistrationDisplayMode = 'combined' | 'catalog' | 'registration' | 'organizer';
+export type EventRegistrationDisplayMode = 'combined' | 'catalog' | 'registration' | 'organizer' | 'owner';
 
 export function getDisplayMode(value: string): EventRegistrationDisplayMode {
-  return value === 'catalog' || value === 'registration' || value === 'organizer' ? value : 'combined';
+  return value === 'catalog' || value === 'registration' || value === 'organizer' || value === 'owner' ? value : 'combined';
 }
 
 export function getRegistrationPageUrl(pageUrl: string, currentUrl: string, eventId: number): string {

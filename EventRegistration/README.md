@@ -3,17 +3,36 @@
 **Event Registration** is a SharePoint Framework 1.5.1 web part for SharePoint
 Subscription Edition. It provides participant registration, named multi-seat
 attendees, organizer administration, deterministic recurrence, ETag-protected
-capacity, waitlists, Required/Optional training assignments, participant history,
+capacity, waitlists, Required/Optional completion assignments, participant history,
 completion percentages, an organizer dashboard, CSV export, and a Power Automate
 notification contract.
+
+## Illustrated Guides And Email
+
+- [Scenario-based page configuration and training-with-plans walkthrough](docs/Training-Plans-Guide.md).
+- [Illustrated HTML email](docs/Training-Plans-Email.html) for administrators,
+  training organizers and event owners.
+- [Email draft with embedded screenshots](docs/Training-Plans-Email.eml).
+  Open in a compatible mail client, supply recipients and review before sending.
+  If it opens read-only, forward/edit it or use the HTML version and insert the
+  supplied images inline. No email has been sent.
+
+The locally stored screenshots show the current rendered control with fictional
+data, clearly marked **Illustrative Demo**. They are not SharePoint deployment
+evidence. The guide covers page placement, exact property choices, shared
+storage, permissions, plans, scheduling, attendance and waitlist operations.
+
+![Reusable training plan with three classes and separate duration controls](docs/images/plan-editor.png)
+
+![Owner dashboard with separate attendance and waitlist sections](docs/images/owner-dashboard.png)
 
 ## Versions and package
 
 | Artifact | Version |
 |---|---|
-| npm package | `1.3.0` |
-| SPFx solution | `1.3.0.1` |
-| SPFx feature | `1.3.0.1` |
+| npm package | `1.5.1` |
+| SPFx solution | `1.5.1.1` |
+| SPFx feature | `1.5.1.1` |
 | React | `15.6.2` |
 | TypeScript | `2.4.2` |
 | `@microsoft/sp-*` | `1.5.1` |
@@ -29,11 +48,258 @@ inspection, central package copies and authorized SE-farm acceptance.
 The 1.3.0.1 history/dashboard update does not require list recreation. When upgrading
 from an older schema, rerun non-destructive provisioning to add missing fields/lists.
 
-## Training Assignments And Eligible Attendees
+## Reusable Plans, Scheduling And Transcripts
+
+Open **Plans** from the top navigation in Combined or Organizer mode.
+Choose **New Plan** to start a separate plan. **Create Plan** saves its first
+revision; **Save Plan Revision** appends a revision to the selected plan.
+Attendance and transcripts have their own top-level entry point, not a second
+link inside plan authoring.
+**Global Settings** is a separate header command beside **Refresh**, available to
+organizers in those modes. It opens a scrollable modal with a borderless X close
+icon, Escape dismissal, keyboard focus containment and return focus.
+Breaks and excluded dates use numbered editable grids. The compact Holiday Year
+control accepts whole years from the current year through 9998, with its add
+command beside it; previously saved historical exclusions remain editable.
+Timezone is selected from a bundled worldwide IANA/ICU list, including UTC and
+any saved legacy timezone alias. **Browser Timezone** retains automatic detection.
+Dialog actions follow the web part's button display setting; **Icons and names**
+shows both. **Cancel** and **Save Global Settings** are separated from the date
+grid in the bottom-right footer. Cancel discards unsaved edits; dismissing during
+an active save does not cancel or replay that save.
+Plans have a stable key, append-only application-managed revisions, ordered child
+subjects, compound days/hours/minutes, overall capacity/waitlist limits, exposure
+and self-unregistration policies. Parent/child is supported; there is no third
+hierarchy level or parallel-track/class-shopping mode.
+
+**Global Settings** applies to plans and regular events sharing the site and list
+prefix, not a farm-wide setting or web-part properties. It configures timezone,
+working weekdays (including weekends),
+daily start/end, net instructional hours, lunch/breaks, and annual exclusions.
+The initial calendar offers observed U.S. federal holidays; initialize other years
+explicitly and maintain local closures/family days. A year is initialized only once
+so removing a holiday is not undone by a preset refresh. A duration day is the
+configured net working hours. Breaks must fit, not overlap, and reconcile with net
+hours. No setup/travel buffers are inserted.
+
+Preview before generation. Default behavior blocks class/day/break conflicts;
+explicit continuation, overtime, manual start overrides, weekend and holiday
+overrides are reviewed and snapshotted. Timezone falls back to the browser only
+when global timezone is blank. Invalid/unavailable timezones and ambiguous,
+nonexistent or clock-changing instructional segments fail explicitly. Standalone
+event creation resolves its start/end against the configured/browser timezone too.
+Regular scheduled-event saves review every generated occurrence and every date
+spanned against the shared working weekdays and named exclusions. End times are
+exclusive, so an occurrence ending at midnight does not occupy the following day.
+Conflicts open **Schedule Warnings** before any event/session writes and require
+**Continue Anyway**; **Back To Editing**, Escape or X dismisses without saving.
+Confirmation rechecks the current calendar and draft; changes require a fresh
+review. A failed calendar read is an error, not permission to save unchecked.
+Anytime events have no scheduled occurrences and are excluded from these warnings.
+Warnings do not automatically move dates, rewrite existing sessions, or apply plan
+lunch/break splitting to standalone events. Closing Global Settings does not cancel
+an in-flight save; reopening is unavailable until that operation finishes.
+
+**CSV Import / Export** supports column mappings, quoted fields/newlines, stable
+plan/subject keys, validation and change previews. Missing rows remain; remove a
+subject explicitly in the plan editor. Imports create new revisions rather than
+rewriting generated events. Reimporting unchanged rows creates no revision.
+The subject key `parent` is reserved for the overall cohort record.
+Mappings are saved only after reviewed application. Exports guard spreadsheet
+formula prefixes with an apostrophe.
+
+Generation requires a saved revision, resolved overall/child owners and a reviewed
+schedule. **Event Owner Same For All Sub Events** assigns one owner everywhere.
+Choosing a saved plan supplies an editable unique **Generation Key**. Entering
+generation with a saved plan already selected also initializes it. The key stays
+unchanged during preview, edits and retries; selecting another plan creates a new
+key. Organizer, Overall Owner and individual child owners use a debounced
+SharePoint search-and-pick control, not a dropdown of every site user. Saved
+selections load only their specific identity; new selections resolve via
+`ensureuser` before changing the owner. Search errors remain visible.
+The shared cohort fills parent seats then the parent waitlist. The manifest,
+source revision/calendar, schedule and participation facts are retained separately.
+Generation is not an atomic SharePoint transaction. Failed work retains a lock;
+stop any other attempt, wait ten minutes, acknowledge that it stopped, then use
+**Resume Interrupted Generation**, load the original snapshot/cohort and retry.
+Matching events/registrations are reused; conflicting records are not overwritten.
+Do not run concurrent generation attempts or clear a live generation lock.
+
+### Native Access And Operational Reconciliation
+
+Configure **Organizer SharePoint Group** and **Event Owner SharePoint Group** in
+web-part properties. Site admins provision the additive schema. Before storing
+plan/cohort data, a Site Collection Administrator must **Review Planning Access**
+and **Apply Reviewed Planning Access**. This explicitly replaces inherited grants
+on the five new planning lists, retains the applying administrator, and grants the
+organizer group Full Control on those lists only. Private participation/seat items
+are then scoped to assigned owners; people receive Read on their own participation.
+Changing organizer groups after private item scopes exist requires native admin
+migration; automatic access replacement is blocked.
+The review shows principal names and permission-level names instead of raw ID
+lists. Numeric permission fingerprints remain internal (or diagnostic-console
+output when enabled). Site administrator status and a configured Organizer
+SharePoint Group are separate prerequisites: with the default group value of
+zero, select a real group in web-part properties and review again. The dialog
+explains that prerequisite rather than incorrectly suggesting that an
+administrator lacks administrator rights. Applying still rechecks the exact
+reviewed native grants and group configuration.
+
+Owners need configured group membership *and* matching ownership in the control.
+Their record-level native Contribute rights also permit direct editing/deletion
+outside the control. This is native SharePoint record-access enforcement, not a
+server-enforced field/workflow boundary or tamper-proof archive. Existing Events,
+Sessions, Registrations, Slots and Notification Events are **not** silently
+repermissioned: an administrator must review their native access and privacy,
+including any owner booking-management rights, on the target farm.
+
+**Sync Overall Rosters** is an organizer operation after public registrations,
+overall additions/removals, transfers or waitlist promotions. It provisions the
+corresponding private child records/ACLs, preserves completed history and local
+exceptions, and reports child-seat conflicts for a decision. Those changes are
+not automatically synchronized by an elevated browser service. Moving a person
+uses an explicit overall removal and addition; review capacity on the destination.
+
+**Sub Owners Can Manage Event Attendees** defaults off. When enabled, explicit
+child exclusion releases only that seat; attendance statuses alone do not release
+it. A waitlisted person can be admitted to that child using an ETag-claimed child
+seat without changing parent/sibling membership. Interrupted releases remain
+visible as `releasing`; use **Finish Child Seat Release** to retry safely.
+Organizers and the overall owner retain child management; standalone sessions
+do not use child-seat overrides.
+
+**My Assigned Events / Transcripts** provides authorized parent/child participation,
+separate attendance/completion, actor/time correction history, filters, CSV and
+browser **Print / Save Transcript As PDF**. Completion requires an owner-confirmed
+Attended outcome and completion date; booking/elapsed time is not completion.
+An organizer's **Sync Overall Rosters** also initializes per-session attendance
+records for booked standalone events with an assigned owner. These retain their
+original session snapshot and support the same owner-confirmed outcomes and
+transcripts. Owner changes on existing private records require native permission
+review/migration. Self-reported completion assignments remain separate.
+Generated plans do not enable that legacy completion system. Overall cohort rows
+are not completion assertions; subject rows carry the verified outcomes.
+No medical diagnoses, refresher/expiry engine or JSON archive library is introduced.
+
+### Event Owner View
+
+Set **Display Mode** to **Event Owner Management** for a dedicated owner page.
+Combined and Organizer modes also offer **My Owned Events**. This view does not
+load plan authoring data or provide organizer setup/access-management commands.
+Assigned overall and child owners can filter their authorized events and people,
+see scheduled rosters, and save attendance/completion. Other records are excluded,
+even when the owner is also a participant in an unrelated event. An organizer
+must **Sync Overall Rosters** to initialize private attendance records after
+bookings; configure the Event Owner Group and native list/item permissions first.
+
+The owner workspace has four sections:
+
+- **Dashboard**: event-level confirmed/waitlisted places, attendance and completion
+  totals, following the event, occurrence and person filters. Attendance totals
+  exclude parent cohort rows; one person in several sessions has one place per
+  session. Outcomes include retained history. Events without synced records show
+  **N/A** and **Roster Sync Required / No Synced Records**, not zero bookings.
+- **Attendance**: one row per person/sub-event or person/session. Select
+  **Attendance** (Not Recorded, Attended, No Show, Medical/Sick, Excused or Other)
+  and choose **Save Attendance / Completion** on that row. To confirm completion,
+  choose **Attended**, check **Completed** and enter a valid nonfuture
+  **Completion Date**. Overall cohort rows are not completion records.
+  Waitlisted/excluded/withdrawn people have read-only outcomes until admitted.
+- **Waitlist**: separate overall, child and standalone session queues, plus
+  excluded children eligible for readmission. Existing automatic overall/session
+  promotion remains unchanged; there is no manual promotion or queue reordering.
+  **Admit To This Child Only** requires existing child-management permission and
+  an available child seat. It never grants parent or sibling membership.
+- **Cohort**: overall additions/removals appear only with an authorized overall
+  record. They are separate from attendance and waitlist operations.
+
+Attendance and waitlist data are saved roster snapshots, not a live booking
+dashboard. **Refresh Records** rereads them; only organizer **Sync Overall Rosters**
+reconciles booking changes and initializes missing records. If no rows appear,
+clear filters, sync and verify native permissions. Anytime completion review
+remains separate from scheduled attendance.
+
+**Anytime Completion Review** separately shows completion assignments for
+Anytime events whose current Organizer is the signed-in owner. Authorized owners
+may **Confirm Completion** or **Return To In Progress** only for submitted work.
+Every write rechecks current event ownership, timing, configured group access and
+the assignment ETag. Requirement changes, new assignments, waivers and withdrawals
+remain organizer operations. Native permissions on the existing assignment and
+event lists are not automatically expanded by this mode.
+
+**Singular Display Term**/**Plural Display Term** are presentation-only web-part
+settings. They configure planning/transcript terminology, common registration
+captions, dashboard/assignment/registration CSV headings and default registration
+title. Set them consistently on related page instances. Custom titles/user data,
+internal column/query names and list identities remain unchanged. List prefix is
+locked in the property pane after successful initialization.
+
+**Child Singular Display Term**/**Child Plural Display Term** separately name plan
+items (defaults **Subject**/**Subjects**, for example **Class**/**Classes** or
+**Course**/**Courses**). The plan editor shows one item per table row, with shared
+Key, Title, Days, Hours, Minutes and Location Details headings and icon-only reorder
+and remove actions. Duration components are nonnegative whole numbers and must
+total more than zero. Narrow views scroll horizontally. These presentation settings
+do not rename stored keys, CSV field identifiers, lists or existing records.
+
+### Durable Workflow Actions
+
+Business changes persist their pending intent with the event/participation record.
+**Publish Pending Notifications** reconciles these to existing **Notification Events**
+using `ERNotificationType=workflowAction`, `ERActionKey`, payload version 1,
+processing status and attempt fields. On upgrade, the first publication adds the
+workflowAction choice non-destructively (requires native field-management rights).
+Legacy registration notification types are retained; do not treat workflowAction
+as registrationConfirmed.
+
+Payloads contain an allowlisted action name, stable action ID, timestamp and
+event/participation references; the worker reads protected business details with
+its authorized identity. Owner outcome/child-seat actions remain explicitly
+pending until reconciliation. An external scheduled reconciler is required if
+publication must continue without an organizer returning to the page. Configure
+Power Automate/worker connectivity, gateway, ownership validation, durable
+action-ID deduplication, processing/errors/attempts and controlled retries
+externally. The web part deploys no flow, credentials, background worker or email
+service. SharePoint saves and outbox publication are not one transaction;
+retrying publication can produce duplicate rows, so consumers must be idempotent.
+Do not also send the same notifications through Flow Control.
+
+## Calendar Dialog Display
+
+With Calendar **1.1.0.46** or later, registration dialogs add `IsDlg=1` to the
+iframe URL. Event Registration suppresses SharePoint suite/site headers,
+navigation, page title, and page command bars only when both the flag and iframe
+embedding are present. The registration interface remains visible and scrollable;
+Calendar retains its Close and **Open Full Page** controls.
+
+Normal page visits, other iframes without the flag, and **Open Full Page** retain
+their normal chrome. Dialog styles are removed when the web part is disposed.
+Deploy both updated packages and verify the actual farm's classic/modern page
+layout; custom master-page chrome may use additional selectors. No list/schema
+changes are needed for this display fix.
+
+## Event Locations
+
+- **Location Type** offers **Physical**, **Online**, **Hybrid**, and
+  **To Be Determined**. **Location Details** is optional free-form text for room
+  names, addresses, meeting information, or other instructions. There is no
+  separate Meeting URL field; details are displayed as text, not an automatic link.
+- Both controls remain visible for every type, and details may be blank.
+  New and unclassified events use **To Be Determined**.
+- Catalog, event-detail, and Combined participant views display the type and
+  details. Catalog search includes both.
+- After upgrading to `1.3.1.1`, run the existing non-destructive provisioning
+  action to add the optional `ERLocationType` Choice column to the Events list.
+  Existing `ERLocation` text and its internal name remain unchanged; the form
+  labels it **Location Details**. No lists need to be recreated.
+
+## Completion Assignments And Eligible Attendees
 
 Normal events default to Scheduled, Open Enrollment, with completion tracking off.
 Existing bookings, recurrence, capacity, waitlists and Calendar integration remain
-separate from training records.
+separate from completion records. UI wording is event-neutral; existing
+`Training Assignments` list names, internal fields and stored values are retained
+for upgrade compatibility.
 
 ### Upgrade And Configure
 
@@ -41,11 +307,17 @@ separate from training records.
    In an organizer management/Combined view, run **Settings / list setup** >
    **Validate / provision**. Setup adds missing event fields and three lists:
    **Attendee Policy**, **Eligible Attendees**, and **Training Assignments**.
-   There are now nine lists per prefix. Existing rows and IDs are preserved.
+   There are 14 lists per prefix: nine core registration/assignment lists plus
+   five planning lists. Existing rows and IDs are preserved.
    Unique indexed keys protect policy, roster and event/person assignment creation.
    Incompatible fields are reported, not silently replaced.
 2. Under **Eligible Attendees**, search your organization by name/email
    and select a result to add it. Activate/deactivate existing entries there.
+   To remove an entry, deactivate it, select **Remove Attendee**, then
+   **Confirm Removal**. **Keep Attendee** cancels without changing the roster.
+   Removal requires organizer access and the displayed entry version; stale or
+   failed requests remain visible and require refresh before retrying. It removes
+   only that roster entry, not the SharePoint account, bookings, or completion history.
    Search uses SharePoint People Picker's configured identity providers (normally
    AD on SE, or Entra-backed SharePoint discovery on Online), not just existing
    site users. People need not have visited this site. Selecting a result uses
@@ -59,7 +331,7 @@ separate from training records.
    the same organizer group on those pages. Restricted mode limits all new booking
    and assignment selections to active roster members; write-time checks re-read
    eligibility. Directory/network errors never silently switch to Open mode.
-   Adding a roster member does not assign training. Deactivation retains bookings,
+   Adding a roster member does not create an assignment. Deactivation retains bookings,
    assignments and the ability to report completion.
 
 ### Startup Errors
@@ -88,7 +360,7 @@ Participant history queries use the authenticated user, not a configurable ID.
 **My Assignments** also offers Current/History. Completed, Waived and Withdrawn
 are historical; unfinished overdue work stays Current, including Submitted For
 Review. The overview shows overall, Required and Optional completion percentages:
-organizer-confirmed Completed / applicable assignments. Waived/Withdrawn are
+confirmed Completed / applicable assignments. Waived/Withdrawn are
 excluded and counted separately; no applicable work is **N/A**, not 100%.
 Percentages measure assignments, not progress through lesson content. Session
 attendance or a participant's submission does not prove confirmed completion.
@@ -104,10 +376,10 @@ and claimed-slot occupancy. It uses only this web and list prefix. Organizer-wid
 history reads independently verify organizer authorization. Existing SharePoint
 list permissions remain authoritative; this UI is not a security boundary.
 
-Filter by event, inclusive local From/To dates, training status and registration
+Filter by event, inclusive local From/To dates, completion status and registration
 status. Date semantics are explicit:
 
-- Training uses **Complete By**; undated assignments are excluded with a date range.
+- Assignments use **Complete By**; undated assignments are excluded with a date range.
 - Bookings use creation date; sessions use start date.
 - Seat occurrences intersect the filtered bookings and sessions. A series is one
   booking, but each person/session is a separate seat occurrence.
@@ -123,39 +395,40 @@ remain visible and never become zero totals. A previous successful snapshot is
 labelled with its timestamp after a subsequent error.
 
 Farm acceptance should cover a person registered by someone else, closed events,
-past and ongoing series, cancelled attendance, overdue unfinished training,
+past and ongoing series, cancelled attendance, overdue unfinished assignments,
 zero-denominator rates, waived/withdrawn/submitted statuses, report date boundaries,
 multi-page lists, filtered exports, organizer permissions and refresh failures.
 
-### Create And Assign Training
+### Create Completion Assignments
 
-1. Under **Events**, enable **Enable Training and Completion Tracking** for a Scheduled event, or choose
-   **Anytime Training**. Anytime requires **Complete By** and hides irrelevant
+1. Under **Events**, enable **Enable Completion Tracking** for a Scheduled event, or choose
+   **Anytime**. Anytime requires **Complete By** and hides irrelevant
    session/recurrence/capacity inputs. It never generates sessions, slots or
    waitlists; the deadline is not a fake calendar session or completion date.
 2. Choose **Open Enrollment** (people may enroll themselves as Optional) or
    **Assigned Only** (an organizer must create an assignment first). Scheduled
    Assigned Only bookings require an active assignment for every selected attendee.
-3. Under **Training Assignments**, select a saved training event, pick people,
-   select Required or Optional, and select **Assign Training**. Each person has
+3. Under **Assignments**, select a saved event with completion tracking, pick people,
+   select Required or Optional, and select **Create Assignments**. Each person has
    an independent assignment. Use **Make Required**/**Make Optional** to change
    individual active requirements. An assignment never reserves a scheduled seat;
-   a booking never creates an assignment or confirms training completion.
+   a booking never creates an assignment or confirms completion.
 4. Publish the event as Open when ready. Timing cannot change once sessions or
    assignments exist, and completion tracking cannot be disabled once assignment
-   history exists. Use a new event for another training cycle.
+   history exists. Use a new event for another assignment cycle.
 
 ### Report And Confirm Completion
 
 - Participants use **My Assignments**, including assignments whose events/sessions
-  have passed. **Start Training** moves Not Started to In Progress.
+  have passed. **Start** moves Not Started to In Progress.
 - Enter optional notes/evidence (HTTP/HTTPS link), optionally set **Actual
   Completion Date**, and select **Submit For Review**. A blank date uses the current
   time; future dates are rejected. Late submissions remain possible. **Complete
   By**, **Completed On** and **Confirmed On** are distinct.
-- Organizers use **Training Assignments** > **Submitted For Review** to **Confirm
+- Organizers use **Assignments** > **Submitted For Review** to **Confirm
   Completion**, or **Return To In Progress** for more work. Confirmation records
-  the authenticated organizer's user ID/time without overwriting actual completion.
+  the authenticated reviewer's user ID/time without overwriting actual completion.
+  Assigned owners can review their Anytime events in **My Owned Events** as above.
 - Participants cannot change Required status, waive, confirm, or withdraw Required
   work. Required attendee bookings also cannot be removed/cancelled by participants
   until an organizer withdraws/waives the assignment. Organizers can manage bookings
@@ -169,7 +442,7 @@ multi-page lists, filtered exports, organizer permissions and refresh failures.
   saved records before retrying. No automatic replay or success-shaped fallback.
 - Filters include Required, Optional, workflow status and Overdue. Overdue is
   computed from the current event deadline for unfinalized assignments, including
-  submissions awaiting review. **Download Training CSV** exports the current
+  submissions awaiting review. **Download Assignment CSV** exports the current
   filtered organizer report, including actual/confirmation dates and history.
 
 ### Permissions And Acceptance
@@ -178,7 +451,7 @@ These are application checks, **not SharePoint security boundaries or tamper-pro
 compliance records**. Setup does not grant access or configure item-level permissions.
 Participants need Read on events, sessions, shared policy and roster, and appropriate
 read/add/update rights for their assignment workflow and existing booking lists.
-Organizers need management rights for all nine lists. Use real SharePoint list/item
+Organizers need the appropriate management rights across the 14-list schema. Use real SharePoint list/item
 permissions or a separately secured service if users must be unable to access or
 modify other people's records outside the web part. "Read/Edit Items Created By The
 User" alone does not grant access to organizer-created assignments.
@@ -205,6 +478,10 @@ ETag conflicts, waiver/withdrawal history and filtered CSV with appropriate acco
   storing the local person ID; this does not grant site access. Search and
   resolution failures remain visible. The configured per-registration limit
   still applies.
+- People search accepts both OData `value` and named
+  `ClientPeoplePickerSearchUser` response envelopes (including verbose `d`).
+  Trusted-issuer/custom-provider claims keys are preserved exactly. The 300 ms
+  typing delay is not a request timeout; slow searches are not cancelled by it.
 - The assignment form separates **Existing Attendees** from **New Named
   Attendees**. The latter count is the new selection, not occupancy. Participants
   see attendees only in registrations they created; authorized organizer
@@ -244,13 +521,16 @@ The property pane provides:
 
 - **List name prefix** (default `SPS Event Registration`).
 - **Organizer SharePoint group**, loaded from site groups.
+- **Event Owner SharePoint Group**, required alongside assigned ownership for
+  owner attendance and completion workflows.
 - **Preferred Calendar instance**, discovered from available Dynamic Data
   sources whose alias is `CalendarWebPart`.
 - **Button display** (`text`, `iconText`, or `icon`).
 - **Enable diagnostics logging**.
 - **Title** and optional multiline **Description**, displayed above the registration views.
 - **Display mode**: Combined (fallback for existing instances), Event catalog
-  (default for newly added instances), Single event registration, or Organizer management.
+  (default for newly added instances), Single event registration, Organizer
+  Management, or Event Owner Management.
 - **Default event ID**, used by Single event registration when no URL or
   Calendar event selection is available.
 - **Registration page URL**, an optional same-origin destination for catalog
@@ -278,10 +558,12 @@ Administrator may run setup. Participants can browse open events, register
 named users, view their own registrations, and cancel only registrations they
 created. Organizer views load and manage all registrations.
 
-List permissions remain normal SharePoint permissions. For participant
-self-service, authenticated participants require read/add/update rights on the
-nine configured lists, scoped by workflow as described above. Use SharePoint list permissions appropriate to the site;
-the web part's ownership checks are not a substitute for list security.
+List permissions remain normal SharePoint permissions. Scope core list
+read/add/update rights to the booking and assignment workflows actually used.
+Planning participation grants participants Read on their own private records;
+do not grant everyone write access to the five private planning lists.
+Use SharePoint list/item permissions appropriate to the site; the web part's
+ownership checks are not a substitute for list security.
 
 ## Pages and display modes
 
@@ -294,6 +576,7 @@ duplicate event lists are required.
 | Event catalog | Search published, upcoming events by title, description, or location; see the next session and its seat/waitlist availability; open **View / Register**. |
 | Single event registration | Focus on one selected event, its sessions and registration rules, attendee selection, and confirmation. **My registrations** remains available. |
 | Organizer management | Authorized organizers create/edit events, manage sessions/capacity, registrations, waitlists, and exports. Opens on **Events**; technical provisioning is under **Settings / list setup**. |
+| Event Owner Management | Assigned owners use **Dashboard**, **Attendance**, **Waitlist** and **Cohort**, plus separate Anytime completion review. Requires the Event Owner Group and native record access; it does not grant organizer permissions. |
 
 Recommended page setup:
 
@@ -309,9 +592,16 @@ Recommended page setup:
    rejected with a visible error.
 4. Leave **Registration page URL** blank if you prefer the catalog and event
    details on the same page. **Back to events** returns to the filtered catalog.
+5. Add an owner page with **Event Owner Management**. Use the same SharePoint web,
+   List Name Prefix, Organizer Group, Event Owner Group and presentation terms.
+   After booking changes an organizer syncs rosters; owners then refresh records.
+
+For complete settings per page and examples of Combined, split-page, planned
+training, Anytime, restricted-roster and Calendar scenarios, see the
+[illustrated configuration guide](docs/Training-Plans-Guide.md).
 
 Catalog cards include published (`open`) Scheduled events with upcoming open sessions,
-and Anytime training even without sessions,
+and Anytime events even without sessions,
 even before registration opens or after the registration window closes.
 Details show the registration window, but registration controls are available
 only while that window is open. Draft/closed/cancelled events are not exposed
@@ -329,7 +619,7 @@ configured separately.
 
 ## Setup
 
-Until all nine configured lists and their required fields exist, the web part shows **Setup required**
+Until all 14 configured lists and their required fields exist, the web part shows **Setup required**
 and, for authorized organizers, **Provision lists and fields**, without a raw
 missing-list REST error. It checks list availability before requesting event
 data. It validates field internal names, types, required flags, and lookup
@@ -340,7 +630,7 @@ still surface as errors.
 An authorized organizer opens **Organizer > Settings / list setup** and selects **Validate /
 provision**. Setup:
 
-1. Creates any missing lists in the nine-list schema, retaining existing data.
+1. Creates any missing lists in the 14-list schema, retaining existing data.
 2. Creates fields with SharePoint SE-compatible
    `fields/CreateFieldAsXml` calls and `AddFieldInternalNameHint` (`Options: 8`)
    to preserve the `ER` internal names independently of their display labels.
@@ -390,7 +680,7 @@ list creation to fail with a JSON Light parsing error.
 
 In the web part property pane, open **Configuration** and set **List Name Prefix**.
 The default is `SPS Event Registration`. Prefixes such as `TRN` and `HR` create
-separate nine-list datasets in the same web; configure the organizer group and
+separate 14-list datasets in the same web; configure the organizer and owner groups and
 run setup for each. Participant and organizer pages intended to share events,
 rosters, assignments and reports must use the same prefix and organizer group.
 Save the page and refresh after changing the prefix. This selects different
@@ -469,6 +759,15 @@ Unique indexed `ERAssignmentKey`, `EREvent`, indexed `ERPerson`, `ERRequired`,
 `ERRecipientEmails`, `ERPayloadJson`, `ERProcessed`, and `ERErrorText`.
 Notification types are `registrationConfirmed`, `registrationWaitlisted`,
 `registrationCancelled`, and `waitlistPromoted`.
+
+### Private Planning Lists
+
+`<prefix> Planning Settings`, `<prefix> Plans`, `<prefix> Plan Runs`,
+`<prefix> Plan Seats` and `<prefix> Participation` use unique `ERRecordKey`
+identities and `ERJson` snapshots. Settings/mappings, plan revisions, generation
+manifests, child-seat allocations and per-person outcomes are separate records.
+Review native planning access before using them; participants and owners have
+scoped item access, not blanket access to all planning data.
 
 ## Recurrence semantics
 
@@ -571,11 +870,11 @@ Dynamic Data properties for future integrations.
 ## Organizer user interface
 
 Organizer tabs provide Events, Sessions, Registrations / Attendees,
-Waitlist, CSV Export, Eligible Attendees, Training Assignments, Dashboard, and
+Waitlist, CSV Export, Eligible Attendees, Assignments, Dashboard, and
 Settings / list setup. Event editing includes Scheduled/Anytime timing,
-enrollment, training completion tracking, recurrence and session generation.
+enrollment, completion tracking, recurrence and session generation.
 Session editing enforces capacity rules. Registration views show named attendees
-and allow organizer cancellation. Training Assignments manages requirements and
+and allow organizer cancellation. Assignments manages requirements and
 completion review; Dashboard provides filtered summaries, details and its own CSV.
 The existing registration CSV contains registration and attendee rows.
 Participant and organizer operations expose

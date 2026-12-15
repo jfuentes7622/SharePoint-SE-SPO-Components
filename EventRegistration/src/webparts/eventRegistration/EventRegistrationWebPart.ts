@@ -17,6 +17,7 @@ import { IRegistrationSelection } from './models';
 import EventRegistrationService from './services/EventRegistrationService';
 import { applyAppearance, getAppearanceMode, IEventRegistrationAppearance, IEventRegistrationTheme } from './helpers/appearance';
 import { getDisplayMode } from './helpers/displayMode';
+import { installDialogChrome } from './helpers/dialogChrome';
 
 const packageSolutionConfig: any = require('../../../config/package-solution.json');
 
@@ -29,6 +30,12 @@ export interface IEventRegistrationWebPartProps extends IEventRegistrationAppear
   excludeFromTabs?: boolean;
   listPrefix: string;
   organizerGroupId: number;
+  ownerGroupId?: number;
+  singularTerm?: string;
+  pluralTerm?: string;
+  childSingularTerm?: string;
+  childPluralTerm?: string;
+  initializedListPrefix?: string;
   preferredCalendarInstanceId: string;
   buttonDisplayMode: string;
   enableDiagnostics?: boolean;
@@ -52,6 +59,7 @@ export default class EventRegistrationWebPart extends BaseClientSideWebPart<IEve
   private dynamicEventId: number = 0;
   private dynamicSessionId: number = 0;
   private selectedRegistration: IRegistrationSelection = { id: 0, status: '', confirmation: '' };
+  private dialogChromeStyle: HTMLStyleElement;
 
   public get id(): string {
     return this.context.instanceId;
@@ -89,6 +97,7 @@ export default class EventRegistrationWebPart extends BaseClientSideWebPart<IEve
   }
 
   protected onInit(): Promise<void> {
+    this.dialogChromeStyle = installDialogChrome(document, window.self !== window.top, window.location.search);
     this.properties.listPrefix = String(this.properties.listPrefix || 'SPS Event Registration').trim()
       || 'SPS Event Registration';
     this.properties.buttonDisplayMode = this.normalizeButtonMode(this.properties.buttonDisplayMode);
@@ -115,7 +124,8 @@ export default class EventRegistrationWebPart extends BaseClientSideWebPart<IEve
     this.domElement.setAttribute('data-spse-exclude-from-tabs', String(this.properties.excludeFromTabs === true));
     var query = this.readQuerySelection();
     var element = React.createElement<IEventRegistrationProps>(EventRegistration, {
-      title: this.properties.title === undefined ? 'Event Registration' : this.properties.title,
+      title: this.properties.title === undefined || this.properties.title === 'Event Registration'
+        ? String(this.properties.singularTerm || 'Event').trim() + ' Registration' : this.properties.title,
       description: this.properties.description || '',
       displayMode: getDisplayMode(this.properties.displayMode),
       registrationPageUrl: this.properties.registrationPageUrl || '',
@@ -124,6 +134,15 @@ export default class EventRegistrationWebPart extends BaseClientSideWebPart<IEve
       spHttpClient: this.context.spHttpClient,
       listPrefix: this.properties.listPrefix,
       organizerGroupId: Number(this.properties.organizerGroupId || 0),
+      ownerGroupId: Number(this.properties.ownerGroupId || 0),
+      singularTerm: String(this.properties.singularTerm || 'Event').trim(),
+      pluralTerm: String(this.properties.pluralTerm || 'Events').trim(),
+      childSingularTerm: String(this.properties.childSingularTerm || '').trim() || 'Subject',
+      childPluralTerm: String(this.properties.childPluralTerm || '').trim() || 'Subjects',
+      onListsInitialized: (): void => {
+        this.properties.initializedListPrefix = this.properties.listPrefix || 'SPS Event Registration';
+        this.context.propertyPane.refresh();
+      },
       buttonDisplayMode: this.normalizeButtonMode(this.properties.buttonDisplayMode),
       enableDiagnostics: this.properties.enableDiagnostics !== false,
       initialEventId: query.eventId || this.dynamicEventId || (getDisplayMode(this.properties.displayMode) === 'registration'
@@ -136,6 +155,10 @@ export default class EventRegistrationWebPart extends BaseClientSideWebPart<IEve
   }
 
   protected onDispose(): void {
+    if (this.dialogChromeStyle && this.dialogChromeStyle.parentNode) {
+      this.dialogChromeStyle.parentNode.removeChild(this.dialogChromeStyle);
+      this.dialogChromeStyle = undefined;
+    }
     ReactDom.unmountComponentAtNode(this.domElement);
     this.unsubscribeCalendar();
     if (this.dynamicDataProvider && this.availableSourcesChangedHandler
@@ -183,7 +206,8 @@ export default class EventRegistrationWebPart extends BaseClientSideWebPart<IEve
                   { key: 'combined', text: 'Combined (existing experience)' },
                   { key: 'catalog', text: 'Event catalog' },
                   { key: 'registration', text: 'Single event registration' },
-                  { key: 'organizer', text: 'Organizer management' }
+                  { key: 'organizer', text: 'Organizer Management' },
+                  { key: 'owner', text: 'Event Owner Management' }
                 ]
               }),
               PropertyPaneTextField('eventId', {
@@ -201,12 +225,22 @@ export default class EventRegistrationWebPart extends BaseClientSideWebPart<IEve
               }),
               PropertyPaneTextField('listPrefix', {
                 label: 'List name prefix',
-                description: 'Default: SPS Event Registration'
+                description: 'Default: SPS Event Registration. Locked once the configured lists are initialized.',
+                disabled: !!this.properties.initializedListPrefix
               }),
+              PropertyPaneTextField('singularTerm', { label: 'Singular Display Term', description: 'Default: Event. Does not rename lists or stored records.' }),
+              PropertyPaneTextField('pluralTerm', { label: 'Plural Display Term', description: 'Default: Events. Enter the complete plural, such as Classes.' }),
+              PropertyPaneTextField('childSingularTerm', { label: 'Child Singular Display Term', description: 'Default: Subject. For example, Class or Course. Presentation only.' }),
+              PropertyPaneTextField('childPluralTerm', { label: 'Child Plural Display Term', description: 'Default: Subjects. Enter the complete plural, such as Classes or Courses.' }),
               PropertyPaneDropdown('organizerGroupId', {
                 label: 'Organizer SharePoint group',
                 options: this.groupOptions,
                 selectedKey: Number(this.properties.organizerGroupId || 0)
+              }),
+              PropertyPaneDropdown('ownerGroupId', {
+                label: 'Event Owner SharePoint Group',
+                options: this.groupOptions,
+                selectedKey: Number(this.properties.ownerGroupId || 0)
               }),
               PropertyPaneDropdown('preferredCalendarInstanceId', {
                 label: 'Preferred Calendar instance',

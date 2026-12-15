@@ -538,6 +538,11 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
         });
         info.el.appendChild(editAction);
         this.applyEventElementStyle(info.el, eventStyle, sourceItemId, sourceItemKey);
+        if (this.registrationCancelled(info.event)) {
+          info.el.style.opacity = '0.5';
+          info.el.title = 'Cancelled: ' + String(info.el.title || info.event.title || '');
+          info.el.setAttribute('aria-label', 'Cancelled: ' + String(info.event.title || ''));
+        }
         this.logDiagnostic('Mounted event. id=' + String(info.event.id) + ', title="' + String(info.event.title)
           + '", start=' + String(info.event.start ? info.event.start.toISOString() : '(none)')
           + ', elementText="' + String(info.el.textContent || '').trim() + '"');
@@ -573,6 +578,14 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
       isMonthView && this.props.showMonthEventStartTime === true,
       isMonthView && this.props.showMonthEventDuration === true);
     content.appendChild(title);
+    if (this.registrationCancelled(event)) {
+      var cancelled = document.createElement('span');
+      cancelled.textContent = ' \u2298';
+      cancelled.setAttribute('role', 'img');
+      cancelled.setAttribute('aria-label', 'Cancelled');
+      cancelled.title = 'Cancelled';
+      content.appendChild(cancelled);
+    }
     if (event.extendedProps && event.extendedProps.isRecurring === true) {
       var recurringIcon = document.createElement('i');
       recurringIcon.className = 'ms-Icon ms-Icon--RecurringEvent ' + styles.recurringEventIcon;
@@ -941,6 +954,10 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
   }
 
   private renderRegistrationDialog(): React.ReactElement<any> {
+    var frameUrl = new URL(this.state.registrationDialogUrl, this.getWebUrl() + '/');
+    frameUrl.search = frameUrl.search.replace(/^\?/, '').split('&').filter((part: string): boolean =>
+      decodeURIComponent(part.split('=')[0]).toLowerCase() !== 'isdlg').join('&');
+    frameUrl.searchParams.set('IsDlg', '1');
     return (
       <div className={styles.newEventBackdrop} role='presentation'>
         <section className={styles.newEventPanel} role='dialog' aria-modal='true'
@@ -952,7 +969,7 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
             {strings.RegistrationOpenFullPage}
           </a>
           <p>{strings.RegistrationFrameHelp}</p>
-          <iframe className={styles.newEventFrame} src={this.state.registrationDialogUrl}
+          <iframe className={styles.newEventFrame} src={frameUrl.href}
             title={strings.RegistrationDialogTitle} style={{ height: '65vh' }} />
         </section>
       </div>
@@ -1015,7 +1032,7 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
     var selectedEventKey = String(event && event.extendedProps && event.extendedProps.sourceItemKey
       || event && event.id || '');
     this.props.onEventSelectionChange(itemId, 'view', selectedEventKey, itemId, this.getRegistrationParentEventId(event));
-    if (this.props.enableEventDetails !== false && event) {
+    if ((this.props.enableEventDetails !== false || this.registrationCancelled(event)) && event) {
       this.setState({ selectedEvent: event, selectedItemId: itemId, selectedEventKey: selectedEventKey },
         () => this.rerenderSelectedEvents());
     } else if (this.props.showLinkToItem === true) {
@@ -1230,7 +1247,7 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
 
   private renderEventDetails(): React.ReactElement<any> {
     var event = this.state.selectedEvent;
-    if (!event || this.props.enableEventDetails === false) {
+    if (!event || this.props.enableEventDetails === false && !this.registrationCancelled(event)) {
       return undefined;
     }
     var itemId = Number(event.extendedProps && event.extendedProps.sourceItemId || 0);
@@ -1248,6 +1265,7 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
           <button type='button' className={styles.eventDetailsClose} aria-label='Close event details'
             title='Close event details' onClick={() => this.closeEventDetails()}>&times;</button>
           <h2 className={styles.eventDetailsTitle}>{event.title}</h2>
+          {this.registrationCancelled(event) && <p role='status'><strong>Cancelled:</strong> This event or session has been cancelled. Registration is not available.</p>}
           <dl className={styles.eventDetailsList}>
             {this.getEventDetailFields(event).map((entry: any, index: number) => {
               var displayValue = this.formatEventDetailValue(event, entry);
@@ -1320,7 +1338,7 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
 
   private getRegistrationUrl(itemId: number, event?: any): string {
     var pageUrl = String(this.props.registrationPageUrl || '').trim();
-    if (this.props.enableRegistration !== true || !pageUrl || itemId <= 0) {
+    if (this.props.enableRegistration !== true || !pageUrl || itemId <= 0 || this.registrationCancelled(event)) {
       return '';
     }
     if (!/^https?:\/\//i.test(pageUrl)) {
@@ -1337,6 +1355,13 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
       registrationUrl = appendQueryParam(registrationUrl, 'return', window.location.href);
     }
     return registrationUrl;
+  }
+
+  private registrationCancelled(event: any): boolean {
+    var props = event && event.extendedProps || {};
+    var item = props.item || event || {};
+    return String(item.ERStatus || props.ERStatus || '').toLowerCase() === 'cancelled'
+      || String(item._registrationParentStatus || '').toLowerCase() === 'cancelled';
   }
 
   private getRegistrationParentEventId(event: any): number {
@@ -1550,6 +1575,7 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
                       && (!this.state.selectedEventKey
                         || String(laneEvent.extendedProps.sourceItemKey || '') === this.state.selectedEventKey);
                     var laneEventStyle: any = {
+                      opacity: this.registrationCancelled(laneEvent) ? 0.5 : 1,
                       backgroundColor: isSelected ? this.props.selectedEventBackgroundColor : eventStyle.backgroundColor,
                       borderColor: isSelected ? this.props.selectedEventBorderColor : eventStyle.borderColor,
                       color: isSelected ? this.props.selectedEventTextColor : eventStyle.textColor,
@@ -1565,10 +1591,12 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
                     return (
                       <button key={laneEvent.id} type='button' className={styles.swimlaneEvent} style={laneEventStyle}
                         aria-pressed={isSelected}
-                        title={laneEvent.title} onClick={() => this.handleEventActivated(parseInt(laneEvent.id, 10), laneEvent)}>
+                        aria-label={(this.registrationCancelled(laneEvent) ? 'Cancelled: ' : '') + laneEvent.title}
+                        title={laneEvent.title} onClick={() => this.handleEventActivated(Number(laneEvent.extendedProps.sourceItemId || laneEvent.id), laneEvent)}>
                         {eventTime && <span className={styles.swimlaneEventTime}>{eventTime}</span>}
                         <span className={styles.swimlaneEventContent}>
                           <span className={styles.swimlaneEventTitle}>{laneEvent.title}</span>
+                          {this.registrationCancelled(laneEvent) && <span role='img' aria-label='Cancelled'>{'\u2298'}</span>}
                           {laneEvent.extendedProps.isRecurring === true &&
                             <i className={'ms-Icon ms-Icon--RecurringEvent ' + styles.recurringEventIcon}
                               title={strings.RecurringEventFallback} aria-label={strings.RecurringEventFallback} role='img' />}
@@ -2328,6 +2356,59 @@ export default class Calendar extends React.Component<ICalendarProps, ICalendarS
       sourceItem.EventDate = sourceItem[startFieldName];
       sourceItem.EndDate = sourceItem[endFieldName] || sourceItem[startFieldName];
     });
+    if (this.props.enableRegistration === true && items.some((item: any): boolean => Number(item.EREventId) > 0)) {
+      var lookupResponse = await this.getWithAcceptFallback(webUrl + "/_api/web/lists/getByTitle('"
+        + escapeODataText(listName) + "')/fields/getByInternalNameOrTitle('EREvent')?$select=LookupList");
+      if (!lookupResponse.ok) { throw new Error('Cannot resolve registration event status. HTTP ' + lookupResponse.status); }
+      var lookupData = await lookupResponse.json();
+      var lookupId = String((lookupData.d || lookupData).LookupList || '').replace(/[{}]/g, '');
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(lookupId)) {
+        throw new Error('Invalid registration parent list identity.');
+      }
+      var parentIds: number[] = [];
+      items.forEach((item: any): void => {
+        var id = Number(item.EREventId);
+        if (id > 0 && parentIds.indexOf(id) < 0) { parentIds.push(id); }
+      });
+      var statuses: { [id: string]: string } = {};
+      var parentLinks: { [id: string]: number } = {};
+      var fieldResponse = await this.getWithAcceptFallback(webUrl + "/_api/web/lists(guid'" + lookupId
+        + "')/fields?$select=InternalName&$filter=InternalName%20eq%20'ERPlanParentId'");
+      if (!fieldResponse.ok) { throw new Error('Cannot inspect registration parent fields. HTTP ' + fieldResponse.status); }
+      var fieldData = await fieldResponse.json();
+      var parentFields = fieldData.value || fieldData.d && fieldData.d.results;
+      if (!Array.isArray(parentFields)) { throw new Error('SharePoint returned unexpected registration parent fields.'); }
+      var hasPlanParent = parentFields.length > 0;
+      for (var batch = 0; batch < parentIds.length; batch += 50) {
+        var parentResponse = await this.getWithAcceptFallback(webUrl + "/_api/web/lists(guid'" + lookupId
+          + "')/items?$select=Id,ERStatus" + (hasPlanParent ? ',ERPlanParentId' : '') + "&$top=50&$filter=" + encodeURIComponent(parentIds.slice(batch, batch + 50)
+            .map((id: number): string => 'Id eq ' + id).join(' or ')));
+        if (!parentResponse.ok) { throw new Error('Cannot read registration event status. HTTP ' + parentResponse.status); }
+        var parentData = await parentResponse.json();
+        var parentRows = parentData.value || parentData.d && parentData.d.results;
+        if (!Array.isArray(parentRows)) { throw new Error('SharePoint returned unexpected registration event statuses.'); }
+        parentRows.forEach((parent: any): void => {
+          statuses[String(parent.Id)] = String(parent.ERStatus || '');
+          if (Number(parent.ERPlanParentId) > 0) { parentLinks[String(parent.Id)] = Number(parent.ERPlanParentId); }
+        });
+      }
+      var overallIds = Object.keys(parentLinks).map((id): number => parentLinks[id])
+        .filter((id, index, all): boolean => !statuses[String(id)] && all.indexOf(id) === index);
+      for (var overallBatch = 0; overallBatch < overallIds.length; overallBatch += 50) {
+        var overallResponse = await this.getWithAcceptFallback(webUrl + "/_api/web/lists(guid'" + lookupId
+          + "')/items?$select=Id,ERStatus&$top=50&$filter=" + encodeURIComponent(overallIds.slice(overallBatch, overallBatch + 50)
+            .map((id): string => 'Id eq ' + id).join(' or ')));
+        if (!overallResponse.ok) { throw new Error('Cannot read overall registration status. HTTP ' + overallResponse.status); }
+        var overallData = await overallResponse.json();
+        var overallRows = overallData.value || overallData.d && overallData.d.results;
+        if (!Array.isArray(overallRows)) { throw new Error('SharePoint returned unexpected overall registration statuses.'); }
+        overallRows.forEach((parent: any): void => { statuses[String(parent.Id)] = String(parent.ERStatus || ''); });
+      }
+      items.forEach((item: any): void => {
+        item._registrationParentStatus = String(statuses[String(parentLinks[String(item.EREventId)])]).toLowerCase() === 'cancelled'
+          ? 'cancelled' : statuses[String(item.EREventId)] || '';
+      });
+    }
     return items;
   }
 

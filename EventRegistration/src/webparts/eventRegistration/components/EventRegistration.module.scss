@@ -25,6 +25,72 @@
   white-space: pre-wrap;
 }
 
+.headerActions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  justify-content: flex-end;
+}
+
+.dialogOpen {
+  overflow: hidden;
+}
+
+.dialogBackdrop {
+  align-items: center;
+  background: rgba(0, 0, 0, .4);
+  bottom: 0;
+  display: flex;
+  justify-content: center;
+  left: 0;
+  padding: 20px;
+  position: fixed;
+  right: 0;
+  top: 0;
+  z-index: 10000;
+}
+
+.dialog {
+  background: var(--er-background, #fff);
+  border: 1px solid var(--er-border, #c8c6c4);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, .3);
+  box-sizing: border-box;
+  max-height: 90vh;
+  max-width: 100%;
+  overflow: auto;
+  padding: 20px;
+  width: 1000px;
+}
+
+.dialogHeader {
+  align-items: flex-start;
+  display: flex;
+  justify-content: space-between;
+}
+
+.dialogHeader h2 {
+  margin: 0;
+}
+
+.dialogClose {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  flex: 0 0 36px;
+  height: 36px;
+  justify-content: center;
+  padding: 0;
+}
+
+.dialogClose:focus {
+  outline: 2px solid var(--er-accent, #0078d4);
+  outline-offset: -2px;
+}
+
 .tabs {
   display: flex;
   flex-wrap: wrap;
@@ -56,6 +122,14 @@
   background: var(--er-background, #fff);
   border: 1px solid var(--er-border, #8a8886);
   color: var(--er-text, #323130);
+}
+
+.existingEvent {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
 }
 
 .danger {
@@ -166,6 +240,49 @@
   margin-top: 10px;
 }
 
+.attendeePicker {
+  margin-bottom: 16px;
+}
+
+.peopleResults {
+  gap: 0;
+  margin: 8px -4px 12px;
+}
+
+.peopleResults > * {
+  margin: 4px;
+}
+
+.selectedAttendee,
+.rosterEntry,
+.rosterIdentity,
+.rosterActions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.selectedAttendee > button {
+  margin-left: 8px;
+}
+
+.rosterEntry > * {
+  margin: 4px 12px 4px 0;
+}
+
+.rosterIdentity {
+  max-width: 100%;
+  word-break: break-word;
+}
+
+.rosterIdentity > * + * {
+  margin-left: 10px;
+}
+
+.rosterActions > * {
+  margin: 4px 8px 4px 0;
+}
+
 .tableWrap {
   overflow-x: auto;
 }
@@ -186,6 +303,102 @@
   background: var(--er-table-header, #f3f2f1);
 }
 
+.planTable {
+  min-width: 860px;
+  table-layout: fixed;
+}
+
+.ownerAttendanceTable {
+  min-width: 1150px;
+}
+
+.ownerAttendanceTable td {
+  vertical-align: top;
+}
+
+.ownerNavigation [aria-current="page"] .button {
+  background: var(--er-active, #004578);
+  font-weight: 600;
+}
+
+.planTable th:nth-child(3),
+.planTable th:nth-child(4),
+.planTable th:nth-child(5) {
+  width: 66px;
+}
+
+.planTable th:last-child {
+  width: 122px;
+}
+
+.planTable td {
+  vertical-align: middle;
+}
+
+.planRowActions {
+  align-items: center;
+  display: flex;
+  flex-wrap: nowrap;
+}
+
+.planRowActions > button + button {
+  margin-left: 5px;
+}
+
+.settingsTable {
+  min-width: 640px;
+}
+
+.settingsTable th:first-child {
+  width: 40px;
+  text-align: center;
+}
+
+.settingsTable td {
+  vertical-align: middle;
+}
+
+.settingsTable td:last-child {
+  white-space: nowrap;
+  width: 1%;
+}
+
+.holidayYear {
+  align-items: flex-end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.holidayYear > label {
+  flex: 0 0 110px;
+}
+
+.settingsFooter {
+  border-top: 1px solid var(--er-border, #c8c6c4);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 24px;
+  padding-top: 16px;
+}
+
+// Body-mounted dialogs do not inherit the web-part host's scoped icon rules.
+.settingsEditor .commandContent :global(.ms-Icon) {
+  font-family: FabricMDL2Icons;
+  font-size: 16px;
+  font-style: normal;
+  line-height: 1;
+}
+
+.settingsEditor :global(.ms-Icon--Add)::before { content: "\e710"; }
+.settingsEditor :global(.ms-Icon--Calendar)::before { content: "\e787"; }
+.settingsEditor :global(.ms-Icon--Cancel)::before { content: "\e711"; }
+.settingsEditor :global(.ms-Icon--Delete)::before { content: "\e74d"; }
+.settingsEditor :global(.ms-Icon--Save)::before { content: "\e74e"; }
+
 .userList {
   border: 1px solid var(--er-border, #c8c6c4);
   max-height: 220px;
@@ -202,6 +415,7 @@
   align-items: center;
   display: inline-flex;
   gap: 6px;
+  justify-content: center;
 }
 
 .commandButtonIconOnly {

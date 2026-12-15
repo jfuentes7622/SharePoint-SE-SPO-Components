@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Event Registration Update: Training Plans And Owner Workflows</title>
+</head>
+<body style="margin:0;padding:16px;background:#f3f5f7;color:#323130;font:15px Arial,sans-serif;line-height:1.55">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+    <table role="presentation" width="760" cellpadding="24" cellspacing="0" style="width:100%;max-width:760px;table-layout:fixed;word-wrap:break-word;background:#fff"><tr><td>
+      <h1 style="font-size:25px;line-height:1.25;color:#004578">Event Registration: Training Plans And Owner Workflows</h1>
+      <p><strong>Suggested subject:</strong> Event Registration Update - Training Plans, Attendance And Page Configuration</p>
+      <p>Hello Team,</p>
+      <p>The current Event Registration solution is <strong>1.5.1.1</strong>. Below is a practical training-with-plans setup for administrators, training organizers and event owners, followed by a consolidated update summary.</p>
+      <p style="padding:12px;background:#e8f0fa;border-left:4px solid #0078d4"><strong>Illustrative demos:</strong> all images show the actual current control rendered locally with fictional data, not a deployed SharePoint site. Replace example people, groups, URLs, dates and capacities. Deployment and acceptance testing still require an authorized operator. This email draft has not been sent.</p>
+
+      <h2 id="configuration" style="font-size:20px;color:#004578">1. Configure The Related Pages</h2>
+      <p>Add <strong>SPS Event Registration</strong> to each page below. Use the same SharePoint web, <strong>List Name Prefix = Training</strong>, Organizer Group and Event Owner Group on all four pages.</p>
+      <table width="100%" cellpadding="8" cellspacing="0" style="table-layout:fixed;word-wrap:break-word;border-collapse:collapse;font:14px Arial,sans-serif">
+        <tr style="background:#edf2f7"><th align="left">Example Page</th><th align="left">Display Mode</th><th align="left">Additional Configuration</th></tr>
+        <tr><td style="border-bottom:1px solid #ddd">Training-Admin.aspx</td><td style="border-bottom:1px solid #ddd">Organizer Management</td><td style="border-bottom:1px solid #ddd">Restricted administrator/organizer access; setup, plans, generation and roster sync.</td></tr>
+        <tr><td style="border-bottom:1px solid #ddd">Training.aspx</td><td style="border-bottom:1px solid #ddd">Event catalog</td><td style="border-bottom:1px solid #ddd">Registration Page URL: /sites/training/SitePages/Register.aspx</td></tr>
+        <tr><td style="border-bottom:1px solid #ddd">Register.aspx</td><td style="border-bottom:1px solid #ddd">Single event registration</td><td style="border-bottom:1px solid #ddd">Receives eventid from the catalog. Default Event ID is optional for a fixed-event page.</td></tr>
+        <tr><td style="border-bottom:1px solid #ddd">My-Training-Events.aspx</td><td style="border-bottom:1px solid #ddd">Event Owner Management</td><td style="border-bottom:1px solid #ddd">Assigned owners use Dashboard, Attendance, Waitlist and Cohort.</td></tr>
+      </table>
+      <p>Set Singular/Plural Display Term to <strong>Event / Events</strong> and Child Singular/Plural Display Term to <strong>Class / Classes</strong>. Select <strong>Names</strong> or <strong>Icons and names</strong> for buttons. Save/publish each page and add the appropriate site navigation links.</p>
+      <p>For a one-page pilot, use <strong>Combined (existing experience)</strong> instead. For Calendar integration, configure Calendar against <strong>Training Sessions</strong>, enable details/registration and choose the registration destination; select the Preferred Calendar instance for same-page selection.</p>
+
+      <h2 style="font-size:20px;color:#004578">2. Administrator Setup And Permissions</h2>
+      <ol>
+        <li>Have an authorized operator install/upgrade the package in the test environment.</li>
+        <li>Create/select the real Organizer and Event Owner SharePoint groups, and add the appropriate people.</li>
+        <li>On the organizer page, run <strong>Settings / list setup &gt; Validate / provision</strong>. The current schema has 14 lists; additive setup retains compatible existing data.</li>
+        <li>A Site Collection Administrator opens <strong>Plans &gt; Planning Storage Access</strong>, selects <strong>Review Planning Access</strong>, reviews the principal/permission names and selects <strong>Apply Reviewed Planning Access</strong>.</li>
+      </ol>
+      <p><strong>Do not skip the group selection:</strong> administrator status does not replace a configured Organizer Group. Planning access changes the five planning lists, not all core registration/assignment permissions. Review native privacy and access separately; display modes are not security grants.</p>
+
+      <h2 style="font-size:20px;color:#004578">3. Set The Shared Training Calendar</h2>
+      <p>Open <strong>Global Settings</strong> beside Refresh. Select the timezone, working days, daily hours, breaks and excluded dates. The example uses <strong>America/New_York, 08:00-17:00, one hour of lunch and eight net instructional hours</strong>. Add a valid current/future Holiday Year and maintain local closures. Choose <strong>Save Global Settings</strong> in the separate footer.</p>
+      <img src="images/global-settings.png" width="700" alt="Demo Global Settings dialog with timezone, numbered break/exclusion grids and save footer" style="display:block;width:100%;max-width:700px;height:auto;border:1px solid #ddd">
+      <p style="font-size:12px;color:#605e5c">Demo dialog expanded for readability; only two sample excluded dates are shown. Settings apply to this web/prefix, not the farm, and do not rewrite existing generated schedules.</p>
+
+      <h2 style="font-size:20px;color:#004578">4. Create A Reusable Training Plan</h2>
+      <p>Open <strong>Plans &gt; New Plan</strong>. Enter key <strong>safety-induction</strong>, title <strong>Safety Training</strong>, the overall capacity/waitlist limit and self-registration/unregistration policies. Add:</p>
+      <ul>
+        <li><strong>Site Orientation:</strong> two hours, Room A.</li>
+        <li><strong>Equipment Safety:</strong> three hours, Workshop.</li>
+        <li><strong>Practical Assessment:</strong> three hours, Workshop.</li>
+      </ul>
+      <p>Choose <strong>Create Plan</strong> for the first revision. Later changes use <strong>Save Plan Revision</strong>; <strong>New Plan</strong> starts a different template. The small screenshot example has two confirmed places and one waitlist place so the waitlist workflow is easy to demonstrate; choose real production capacities.</p>
+      <img src="images/plan-editor.png" width="700" alt="Demo Safety Training plan with three editable class rows and duration controls" style="display:block;width:100%;max-width:700px;height:auto;border:1px solid #ddd">
+
+      <h2 style="font-size:20px;color:#004578">5. Generate A Reviewed Occurrence</h2>
+      <ol>
+        <li>Open <strong>Generate Events</strong> and select the saved Plan Revision.</li>
+        <li>Review the automatically supplied <strong>Generation Key</strong>. It is editable, but keep the same key for retries of that occurrence.</li>
+        <li>Search/pick the Overall Owner and class owners. Keep one owner for every class or select different owners. Enable sub-owner attendee management only where intended.</li>
+        <li>Select the overall learner cohort. In this example, three fictional learners fill two confirmed places and one waitlist place.</li>
+        <li>Set the overall start, calculate the schedule and explicitly review break/day conflicts. January 5, 2027 at 08:00 is the example, not a required date.</li>
+        <li>Acknowledge <strong>I Reviewed The Schedule And All Warnings</strong>, then select <strong>Generate Reviewed Events</strong>.</li>
+      </ol>
+      <img src="images/generate-plan.png" width="700" alt="Demo generation screen with selected plan, editable key, owners, cohort and schedule preview" style="display:block;width:100%;max-width:700px;height:auto;border:1px solid #ddd">
+      <p>The overall event carries the shared cohort; classes carry their own attendance/completion. This is not independent class shopping. Revisions do not rewrite historical generated events. Generation is not an atomic transaction: after an error, inspect saved state and follow the documented interrupted-generation recovery rather than launching concurrent retries.</p>
+
+      <h2 style="font-size:20px;color:#004578">6. Register Learners And Sync Changed Rosters</h2>
+      <p>Learners use the catalog and register for the overall training event, or join its waitlist if availability allows. Generation initializes the selected cohort. After later bookings, overall additions/removals or promotions, an organizer opens <strong>My Assigned Events / Transcripts &gt; Sync Overall Rosters</strong>. Resolve any child-seat conflicts, then owners select <strong>Refresh Records</strong>.</p>
+      <p><strong>Refresh is not sync:</strong> owner dashboards and waitlists use saved roster snapshots. No synced rows means unavailable data, not proof of zero live bookings.</p>
+
+      <h2 style="font-size:20px;color:#004578">7. Owners Review Their Dashboard</h2>
+      <p>The owner page opens with <strong>Dashboard</strong>. Filter by event, occurrence or person. It summarizes confirmed/waitlisted attendance places, Attended, No Show, Not Recorded and confirmed completions. Parent cohort rows do not inflate attendance totals. One learner in three classes represents three attendance places.</p>
+      <img src="images/owner-dashboard.png" width="700" alt="Demo owner dashboard with scoped event rows and attendance/completion metrics" style="display:block;width:100%;max-width:700px;height:auto;border:1px solid #ddd">
+
+      <h2 style="font-size:20px;color:#004578">8. Take Attendance And Confirm Completion</h2>
+      <p>Open <strong>Attendance</strong> and select the class/session. For each admitted learner, select an attendance status and choose <strong>Save Attendance / Completion</strong> on that row. To confirm completion, select <strong>Attended</strong>, check <strong>Completed</strong> and enter a valid nonfuture <strong>Completion Date</strong>. Correction history, transcript CSV and print/PDF remain available.</p>
+      <img src="images/attendance.png" width="700" alt="Demo attendance grid showing completed and waitlisted learners" style="display:block;width:100%;max-width:700px;height:auto;border:1px solid #ddd">
+      <p style="font-size:12px;color:#605e5c">The owner screenshots use an earlier December 8, 2026 cohort. The January 2027 generation screen is a separate example occurrence.</p>
+      <p>If only overall cohort rows appear, those rows intentionally have no completion checkbox. An organizer must sync the class/session records and verify permissions; then refresh the owner page. A changed-record error requires refresh/review, not an automatic replay.</p>
+
+      <h2 style="font-size:20px;color:#004578">9. Manage Waitlists And The Overall Cohort</h2>
+      <p><strong>Waitlist</strong> separates overall, class and standalone session queues. Overall/session promotion remains automatic through existing booking workflows when seats are released; no manual promotion or queue reordering was added. Authorized owners may <strong>Admit To This Child Only</strong> when a child seat is available, without changing parent/sibling membership. Attendance markings do not release seats.</p>
+      <img src="images/waitlist.png" width="700" alt="Demo separate waitlists with authorized child-only admission" style="display:block;width:100%;max-width:700px;height:auto;border:1px solid #ddd">
+      <p><strong>Cohort</strong> contains overall additions/removals only where an authorized overall record exists. It is separate from attendance and child admission. Organizer sync is required after overall booking changes.</p>
+
+      <h2 style="font-size:20px;color:#004578">Consolidated Control Updates</h2>
+      <p>This summarizes accumulated capabilities and recent improvements in the current control; not every item was first introduced in version 1.5.1.1.</p>
+      <ul>
+        <li><strong>Page experiences:</strong> Combined, catalog, single-event registration, organizer and dedicated owner management; shared web/prefix data, same-origin registration links and configurable overall/child terminology.</li>
+        <li><strong>Plans:</strong> discoverable New Plan, separate Create Plan/revision saves, compact class grids, typed day/hour/minute durations, capacities, self-service policies, reviewed CSV import/export and preserved historical revisions.</li>
+        <li><strong>Scheduling:</strong> shared timezone/working-day calendar, numbered break/exclusion grids, valid current/future holiday years, explicit schedule previews/overrides and regular-event calendar warnings.</li>
+        <li><strong>Generation:</strong> editable automatic keys, stable retry identities, searchable overall/class owners, shared cohorts, private child participation and explicit interrupted-generation recovery.</li>
+        <li><strong>Owner operations:</strong> scoped dashboard, row-by-row attendance/completion, separate waitlists, existing capacity-checked child admission, cohort management, correction history and transcript CSV/print.</li>
+        <li><strong>People and eligibility:</strong> search-and-pick instead of unfiltered owner/organizer dropdowns; SharePoint account resolution; Open/Restricted attendee policy, roster maintenance and named multi-seat attendees.</li>
+        <li><strong>Completion assignments:</strong> event-neutral labels, Anytime deadlines, Required/Optional work, Current/History, participant submissions, organizer review and authorized owner review of their submitted Anytime assignments. These remain separate from plan attendance.</li>
+        <li><strong>Reporting and registration:</strong> participant booking history, completion summaries, organizer dashboard filters/CSV, series/per-occurrence rules, exact-item concurrency checks, waitlisting and existing automatic promotion.</li>
+        <li><strong>UI and integration:</strong> consistent centered command content, spaced event-row actions, clearer locations, separate Global Settings footer, accessible close/focus behavior and Calendar dialog/deep-link integration.</li>
+        <li><strong>Access and reliability:</strong> readable principal/permission names, distinct missing-group versus administrator guidance, additive schema setup, visible errors, preserved IDs/data and unchanged SPFx 1.5.1 baseline.</li>
+        <li><strong>Notifications:</strong> durable workflow notification intent is available for an externally configured worker/flow. The control does not automatically deploy a mail service or send this email.</li>
+      </ul>
+      <p><strong>Alternative scenarios:</strong> use Combined for a pilot; select a fixed Default Event ID for a dedicated event page; use Restricted Attendees for an approved learner roster; or create an <strong>Anytime</strong> event with Complete By for self-paced assignments. Generated training plans do not automatically create those separate assignments.</p>
+      <p><strong>Before rollout:</strong> verify deployment, native permissions, registration links, roster sync, timezone/holiday behavior, capacity, waitlist promotion, owner scoping and attendance/completion on the actual test farm.</p>
+      <p>The <a href="Training-Plans-Guide.md" style="color:#0067b8">full scenario guide</a> contains detailed page settings and troubleshooting. The email-draft version includes that guide as an attachment.</p>
+      <p>Thank you.</p>
+    </td></tr></table>
+  </td></tr></table>
+</body>
+</html>

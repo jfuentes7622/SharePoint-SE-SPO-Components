@@ -51,6 +51,80 @@ describe('Event Registration display modes', function(): void {
     return renderToStaticMarkup(component.render());
   }
 
+  function showRoster(): any {
+    var person = { Id: 7, ERPersonId: 2, ERPerson: { Id: 2, Title: 'Roster Person' }, ERActive: false, etag: '"3"' };
+    component.props.displayMode = 'organizer';
+    component.setState({ organizer: true, organizerTab: 'eligible', eligible: [person] });
+    return person;
+  }
+
+  it('requires confirmation to remove an inactive roster entry and allows cancellation', function(): void {
+    var person = showRoster();
+    var removed = 0;
+    component.removeEligibleAttendee = function(selected: any): void {
+      assert.strictEqual(selected, person);
+      removed++;
+    };
+    var container = document.createElement('div');
+    container.innerHTML = markup();
+    assert.isFalse((container.querySelector('button[title="Remove Attendee"]') as HTMLButtonElement).disabled);
+    commands['Remove Attendee']();
+    assert.equal(removed, 0);
+    assert.include(markup(), 'Confirm Roster Removal');
+    commands['Keep Attendee']();
+    assert.notInclude(markup(), 'Confirm Roster Removal');
+    assert.lengthOf(component.state.eligible, 1);
+    commands['Remove Attendee']();
+    markup();
+    commands['Confirm Removal']();
+    assert.equal(removed, 1);
+    person.ERActive = true;
+    container.innerHTML = markup();
+    assert.isTrue((container.querySelector('button[title="Remove Attendee"]') as HTMLButtonElement).disabled);
+    assert.notInclude(container.innerHTML, 'Confirm Roster Removal');
+  });
+
+  it('refreshes the roster after confirmed removal using the displayed entry version', function(): Promise<void> {
+    var person = showRoster();
+    component.state.removingEligibleAttendeeId = person.Id;
+    var reloads = 0;
+    component.service.removeEligibleAttendee = function(id: number, etag: string): Promise<void> {
+      assert.equal(id, 7);
+      assert.equal(etag, '"3"');
+      assert.isTrue(component.state.loading);
+      return Promise.resolve();
+    };
+    component.reload = function(): Promise<void> {
+      reloads++;
+      component.setState({ eligible: [], loading: false });
+      return Promise.resolve();
+    };
+    return component.removeEligibleAttendee(person).then(function(): void {
+      assert.equal(reloads, 1);
+      assert.lengthOf(component.state.eligible, 0);
+      assert.isUndefined(component.state.removingEligibleAttendeeId);
+      assert.include(component.state.message, 'Roster entry removed');
+    });
+  });
+
+  it('shows removal failures without hiding the attendee or retrying', function(): Promise<void> {
+    var person = showRoster();
+    var attempts = 0;
+    component.service.removeEligibleAttendee = function(): Promise<void> {
+      attempts++;
+      return Promise.reject(new Error('HTTP 412: changed'));
+    };
+    component.reload = function(): Promise<void> { assert.fail('Failed removal must not report a successful reload'); return Promise.resolve(); };
+    return component.removeEligibleAttendee(person).then(function(): void {
+      assert.equal(attempts, 1);
+      assert.lengthOf(component.state.eligible, 1);
+      assert.isFalse(component.state.loading);
+      assert.equal(component.state.message, '');
+      assert.include(component.state.error, 'HTTP 412');
+      assert.include(component.state.error, 'Refresh');
+    });
+  });
+
   it('defaults existing and invalid configurations to Combined', function(): void {
     assert.equal(getDisplayMode(undefined), 'combined');
     assert.equal(getDisplayMode('invalid'), 'combined');
@@ -97,6 +171,56 @@ describe('Event Registration display modes', function(): void {
     assert.include(markup(), 'Design workshop');
     component.state.search = 'missing';
     assert.include(markup(), 'No upcoming events match your search.');
+  });
+
+  ['combined', 'catalog', 'registration'].forEach(function(mode: string): void {
+    it('shows location type and preserves legacy details in ' + mode + ' views', function(): void {
+      component.props.displayMode = mode;
+      if (mode === 'registration') { component.state.selectedEventId = event.Id; }
+      var container = document.createElement('div');
+      container.innerHTML = markup();
+      assert.include(container.textContent, 'Location Type: To Be Determined');
+      assert.include(container.textContent, 'Location Details: Room A');
+      event.ERLocationType = 'Hybrid';
+      event.ERLocation = 'Room A and Teams Meeting';
+      container.innerHTML = markup();
+      assert.include(container.textContent, 'Location Type: Hybrid');
+      assert.include(container.textContent, 'Location Details: Room A and Teams Meeting');
+    });
+  });
+
+  it('searches location type as well as free-form details', function(): void {
+    component.props.displayMode = 'catalog';
+    event.ERLocationType = 'Online';
+    component.state.search = 'online';
+    assert.include(markup(), 'Design workshop');
+    component.state.search = 'hybrid';
+    assert.include(markup(), 'No upcoming events match your search.');
+  });
+
+  it('edits optional location type and details without adding a Meeting URL field', function(): void {
+    component.props.displayMode = 'organizer';
+    component.setState({ organizer: true, organizerTab: 'events' });
+    component.editEvent(event);
+    assert.equal(component.state.draft.locationType, 'To Be Determined');
+    assert.equal(component.state.draft.location, 'Room A');
+    var container = document.createElement('div');
+    container.innerHTML = markup();
+    var type = container.querySelector('select[aria-label="Location Type"]') as HTMLSelectElement;
+    var details = container.querySelector('input[aria-label="Location Details"]') as HTMLInputElement;
+    assert.equal(type.value, 'To Be Determined');
+    assert.isFalse(type.required);
+    assert.isFalse(details.required);
+    assert.equal(details.value, 'Room A');
+    assert.isNull(container.querySelector('[aria-label="Meeting URL"]'));
+    component.updateDraft('locationType', 'Online');
+    component.updateDraft('location', '');
+    container.innerHTML = markup();
+    assert.equal((container.querySelector('select[aria-label="Location Type"]') as HTMLSelectElement).value, 'Online');
+    assert.equal((container.querySelector('input[aria-label="Location Details"]') as HTMLInputElement).value, '');
+    event.ERLocationType = 'Hybrid';
+    component.editEvent(event);
+    assert.equal(component.state.draft.locationType, 'Hybrid');
   });
 
   it('excludes drafts, closed events and events without upcoming sessions from the catalog', function(): void {

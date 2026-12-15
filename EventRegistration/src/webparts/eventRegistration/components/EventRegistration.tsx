@@ -12,9 +12,13 @@ import {
   ISessionItem,
   IUserInfo, IAttendeePolicy, IEligibleAttendee, ITrainingAssignment, TrainingStatus
 } from '../models';
-import EventRegistrationService from '../services/EventRegistrationService';
+import EventRegistrationService, { IEventScheduleReview } from '../services/EventRegistrationService';
+import PlanningPanel from './PlanningPanel';
+import RegistrationDialog from './RegistrationDialog';
+import PersonPicker from './PersonPicker';
+import { planningLocal } from '../helpers/planning';
 import { getDisplayMode, getRegistrationPageUrl } from '../helpers/displayMode';
-import { listTitle } from '../services/schema';
+import { eventLocationTypes, listTitle } from '../services/schema';
 import { assignmentFinal, assignmentOverdue, completionSummary, registrationHistory, filterReport,
   IReportFilter, IReportData, reportDateError } from '../helpers/reporting';
 
@@ -40,6 +44,7 @@ export interface IEventRegistrationState {
   attendeeSearchLoading: boolean;
   attendeeSearchError: string;
   removingAttendeeId?: number;
+  removingEligibleAttendeeId?: number;
   message: string;
   error: string;
   lastResult?: IRegistrationResult;
@@ -50,6 +55,7 @@ export interface IEventRegistrationState {
   policyMode: 'open' | 'restricted';
   eligible: IEligibleAttendee[];
   assignments: ITrainingAssignment[];
+  ownerAssignments: ITrainingAssignment[];
   assignmentEventId: number;
   assignmentRequired: boolean;
   assignmentFilter: string;
@@ -60,6 +66,10 @@ export interface IEventRegistrationState {
   trainingView: string;
   reportFilter: IReportFilter;
   loadedOn: string;
+  settingsVisible: boolean;
+  settingsBusy: boolean;
+  settingsVersion: number;
+  pendingSchedule?: IEventScheduleReview;
 }
 
 function emptyDraft(userId?: number): IEventDraft {
@@ -70,6 +80,7 @@ function emptyDraft(userId?: number): IEventDraft {
     title: '',
     description: '',
     location: '',
+    locationType: 'To Be Determined',
     organizerId: userId || 0,
     status: 'draft',
     registrationMode: 'perOccurrence',
@@ -98,6 +109,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
   private attendeeSearchTimer: number;
   private attendeeSearchSequence: number = 0;
   private unmounted: boolean = false;
+  private root: HTMLDivElement;
 
   constructor(props: IEventRegistrationProps) {
     super(props);
@@ -113,7 +125,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
       availability: {},
       registrations: [],
       attendees: [],
-      participantTab: 'browse',
+      participantTab: getDisplayMode(props.displayMode) === 'owner' ? 'owner' : 'browse',
       organizerTab: getDisplayMode(props.displayMode) === 'organizer' ? 'events' : 'setup',
       search: '',
       selectedEventId: props.initialEventId || 0,
@@ -129,7 +141,8 @@ export default class EventRegistration extends React.Component<IEventRegistratio
       capacityEdits: {},
       waitlistEdits: {},
       registrationView: 'current', trainingView: 'current', loadedOn: '',
-      reportFilter: { eventId: 0, from: '', to: '', trainingStatus: 'all', registrationStatus: 'all' },
+      settingsVisible: false, settingsBusy: false, settingsVersion: 0,
+      reportFilter: { eventId: 0, from: '', to: '', trainingStatus: 'all', registrationStatus: 'all' }, ownerAssignments: [],
       policyMode: 'open', eligible: [], assignments: [], assignmentEventId: 0,
       assignmentRequired: true, assignmentFilter: 'all', trainingNotes: {}, trainingEvidence: {}, trainingDates: {}
     };
@@ -169,7 +182,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
       return;
     }
     if (this.state.selectedAttendeeIds.length >= max) {
-      this.setState({ error: 'This event permits at most ' + String(max) + ' named attendees.' });
+      this.setState({ error: 'This ' + (this.props.singularTerm || 'event') + ' permits at most ' + String(max) + ' named attendees.' });
       return;
     }
     if (!user.id) {
@@ -209,7 +222,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
         selectedEventId: this.props.initialEventId || 0,
         selectedSessionId: this.props.initialSessionId || 0,
         selectedAttendeeIds: [],
-        participantTab: 'browse',
+        participantTab: getDisplayMode(this.props.displayMode) === 'owner' ? 'owner' : 'browse',
         organizerTab: getDisplayMode(this.props.displayMode) === 'organizer' ? 'events' : 'setup'
       });
     }
@@ -233,32 +246,104 @@ export default class EventRegistration extends React.Component<IEventRegistratio
   public render(): React.ReactElement<IEventRegistrationProps> {
     var mode = getDisplayMode(this.props.displayMode);
     return (
-      <div className={styles.eventRegistration}>
+      <div className={styles.eventRegistration} ref={(root): void => { this.root = root; }}>
         <div className={styles.header}>
           <div>
             <h2>{this.props.title}</h2>
             {this.props.description && <p className={styles.description}>{this.props.description}</p>}
           </div>
           <span>{this.state.user ? 'Signed in as ' + this.state.user.title : ''}</span>
+          <div className={styles.headerActions}>
+          {this.state.initialized && this.canManage() && this.commandButton('Global Settings', 'Settings',
+            (): void => this.setState({ settingsVisible: true }), this.state.loading || this.state.settingsBusy)}
           {this.state.initialized && this.commandButton('Refresh', 'Refresh', (): void => {
             this.searchAttendees('');
             this.setState({ loading: true, error: '', message: '', trainingNotes: {}, trainingEvidence: {}, trainingDates: {} });
             this.reload().catch((error: any): void => this.setState({ loading: false, error: this.errorMessage(error) }));
           }, this.state.loading)}
+          </div>
         </div>
         {this.renderMessages()}
         {this.state.loading && <div className={styles.message} role="status">Loading…</div>}
         {!this.state.initialized && !this.state.loading && !this.state.error && this.renderNotSetup()}
         {!this.state.initialized && !this.state.loading && !!this.state.error
           && this.commandButton('Retry Loading', 'Refresh', this.initialize.bind(this))}
-        {this.state.initialized && mode !== 'organizer' && this.renderParticipant()}
-        {this.state.initialized && this.state.organizer && (mode === 'combined' || mode === 'organizer') && this.renderOrganizer()}
+        {this.state.initialized && this.renderMainNavigation()}
+        {this.state.initialized && mode !== 'owner' && this.state.participantTab !== 'owner'
+          && this.state.participantTab !== 'plans' && this.state.participantTab !== 'records' && <div>
+          {mode !== 'organizer' && this.renderParticipant()}
+          {this.canManage() && this.renderOrganizer()}
+        </div>}
+        {this.state.initialized && this.state.user
+          && (this.state.participantTab === 'records' || this.state.participantTab === 'plans' && this.canManage())
+          && this.renderPlanning(false, this.canManage(), this.state.participantTab === 'records')}
+        {this.state.initialized && this.state.user && (mode === 'owner' || this.state.participantTab === 'owner') && <div>
+          {this.renderPlanning(false, false, true, true)}
+          {this.renderAssignments(false, true)}
+        </div>}
+        {this.state.initialized && this.state.user && this.canManage() && this.state.settingsVisible &&
+          <RegistrationDialog title="Global Settings" themeSource={this.root}
+            help="Shared calendar settings for plans and regular events using this site and List Name Prefix. Existing schedules are not rewritten."
+            onClose={(): void => this.setState({ settingsVisible: false })}>
+            {this.renderPlanning(true, true)}
+          </RegistrationDialog>}
+        {this.state.pendingSchedule && <RegistrationDialog title="Schedule Warnings" themeSource={this.root}
+          help="The schedule conflicts with Global Settings. Review all affected dates before saving. No event or sessions have been saved by this attempt."
+          onClose={(): void => this.setState({ pendingSchedule: undefined })}>
+          <p>{this.state.pendingSchedule.draft.title + ' | Timezone: ' + this.state.pendingSchedule.draft.timezone}</p>
+          <ul>{this.state.pendingSchedule.warnings.map((warning): React.ReactNode => <li key={warning}>{warning}</li>)}</ul>
+          <div className={styles.actions}>
+            {this.commandButton('Continue Anyway', 'Accept', (): void => { this.saveEvent(this.state.pendingSchedule); }, this.state.loading)}
+            {this.commandButton('Back To Editing', 'Edit', (): void => this.setState({ pendingSchedule: undefined }), this.state.loading, true)}
+          </div>
+        </RegistrationDialog>}
         {!this.state.loading && mode === 'organizer' && !this.state.organizer && (
           <div className={styles.message} role="alert">You do not have permission to manage events.
             Contact a site administrator or a member of the configured organizer group.</div>
         )}
       </div>
     );
+  }
+
+  private canManage(): boolean {
+    var mode = getDisplayMode(this.props.displayMode);
+    return this.state.organizer && (mode === 'combined' || mode === 'organizer');
+  }
+
+  private renderMainNavigation(): React.ReactNode {
+    var mode = getDisplayMode(this.props.displayMode);
+    if (mode === 'owner') {
+      return <div className={styles.tabs} role="tablist" aria-label="Main Views">
+        {this.tabButton('owner', 'My Owned Events', false)}
+      </div>;
+    }
+    return <div className={styles.tabs} role="tablist" aria-label="Main Views">
+      {mode === 'organizer' && this.tabButton('browse', 'Organizer', false)}
+      {mode !== 'organizer' && this.tabButton('browse', mode === 'registration' ? 'Event details' : 'Browse events', false)}
+      {mode !== 'organizer' && this.tabButton('mine', 'My Registrations', false)}
+      {mode !== 'organizer' && this.tabButton('assignments', 'My Assignments', false)}
+      {this.canManage() && this.tabButton('plans', 'Plans', false)}
+      {this.state.user && (mode === 'combined' || mode === 'organizer') && this.tabButton('owner', 'My Owned Events', false)}
+      {this.state.user && this.tabButton('records', 'My Assigned ' + (this.props.pluralTerm || 'Events') + ' / Transcripts', false)}
+    </div>;
+  }
+
+  private renderPlanning(settingsOnly: boolean, organizer: boolean, recordsOnly?: boolean, ownerOnly?: boolean): React.ReactNode {
+    return <PlanningPanel key={this.props.webUrl + ':' + this.props.listPrefix + ':' + this.props.ownerGroupId + ':' + this.props.organizerGroupId + ':' + organizer + ':' + recordsOnly + ':' + ownerOnly}
+      webUrl={this.props.webUrl} client={this.props.spHttpClient} prefix={this.props.listPrefix}
+      diagnostics={this.props.enableDiagnostics} organizerGroupId={this.props.organizerGroupId}
+      ownerGroupId={this.props.ownerGroupId || 0} organizer={organizer} user={this.state.user}
+      settingsOnly={settingsOnly} recordsOnly={recordsOnly} ownerOnly={ownerOnly} settingsVersion={this.state.settingsVersion}
+      onCancel={settingsOnly ? (): void => this.setState({ settingsVisible: false }) : undefined}
+      onSettingsSaved={(): void => { if (!this.unmounted) { this.setState({ settingsVersion: this.state.settingsVersion + 1 }); } }}
+      onBusyChange={settingsOnly ? (busy): void => { if (!this.unmounted) { this.setState({ settingsBusy: busy }); } } : undefined}
+      people={this.state.users} selectedPeople={this.state.users.filter((person): boolean => this.state.selectedAttendeeIds.indexOf(person.id) >= 0)}
+      peoplePicker={this.renderAttendeePicker(10000, true)}
+      personPicker={(label, id, change): React.ReactNode => this.personPicker(label, id, change)}
+      singular={this.props.singularTerm || 'Event'} plural={this.props.pluralTerm || 'Events'}
+      childSingular={this.props.childSingularTerm} childPlural={this.props.childPluralTerm}
+      command={(label, icon, action, disabled, iconOnly): React.ReactNode =>
+        this.commandButton(label, icon, action, disabled, false, false, iconOnly)} />;
   }
 
   private renderMessages(): React.ReactNode {
@@ -286,11 +371,6 @@ export default class EventRegistration extends React.Component<IEventRegistratio
   private renderParticipant(): React.ReactNode {
     return (
       <section aria-label="Participant registration">
-        <div className={styles.tabs} role="tablist" aria-label="Participant views">
-          {this.tabButton('browse', getDisplayMode(this.props.displayMode) === 'registration' ? 'Event details' : 'Browse events', false)}
-          {this.tabButton('mine', 'My Registrations', false)}
-          {this.tabButton('assignments', 'My Assignments', false)}
-        </div>
         {this.state.participantTab === 'assignments' ? this.renderAssignments(false)
           : this.state.participantTab !== 'browse' ? this.renderMyRegistrations()
           : getDisplayMode(this.props.displayMode) === 'combined' ? this.renderBrowse()
@@ -311,7 +391,8 @@ export default class EventRegistration extends React.Component<IEventRegistratio
     var search = this.state.search.toLowerCase().trim();
     var events = this.state.events.filter((event: IEventItem): boolean => {
       return event.ERStatus === 'open' && (event.ERTiming === 'anytime' || this.sessionsForEvent(event.Id).length > 0)
-        && (event.Title + ' ' + (event.ERDescription || '') + ' ' + (event.ERLocation || '')).toLowerCase().indexOf(search) >= 0;
+        && (event.Title + ' ' + (event.ERDescription || '') + ' ' + (event.ERLocation || '')
+          + ' ' + (event.ERLocationType || 'To Be Determined')).toLowerCase().indexOf(search) >= 0;
     }).sort((left: IEventItem, right: IEventItem): number => {
       var leftSession = this.sessionsForEvent(left.Id)[0];
       var rightSession = this.sessionsForEvent(right.Id)[0];
@@ -321,7 +402,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
     return (
       <div>
         {this.textField('Search events', this.state.search, (value: string): void => this.setState({ search: value }))}
-        <p role="status">{String(events.length)} upcoming events</p>
+        <p role="status">{String(events.length) + ' upcoming ' + (this.props.pluralTerm || 'events')}</p>
         <div className={styles.grid}>
           {events.map((event: IEventItem): React.ReactNode => {
             var sessions = this.sessionsForEvent(event.Id);
@@ -331,7 +412,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
               <article className={styles.card} key={event.Id}>
                 <h3>{event.Title}</h3>
                 <p>{event.ERDescription || ''}</p>
-                <div>{event.ERLocation || 'Location not specified'}</div>
+                {this.renderLocation(event)}
                 {event.ERTiming === 'anytime' ? <div>Anytime · Complete By: {this.formatTrainingDate(event.ERCompleteBy)}</div>
                   : <div>Next session: {new Date(next.ERStart).toLocaleString()}</div>}
                 <div className={styles.meta}>{String(sessions.length)} upcoming session(s)</div>
@@ -345,7 +426,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
             );
           })}
         </div>
-        {events.length === 0 && <div className={styles.panel}>No upcoming events match your search.</div>}
+        {events.length === 0 && <div className={styles.panel}>{'No upcoming ' + (this.props.pluralTerm || 'events') + ' match your search.'}</div>}
       </div>
     );
   }
@@ -363,10 +444,11 @@ export default class EventRegistration extends React.Component<IEventRegistratio
   }
 
   private renderEventDetails(): React.ReactNode {
+    var noun = this.props.singularTerm || 'event';
     var event = this.state.events.filter((item: IEventItem): boolean => {
-      return item.Id === this.state.selectedEventId && item.ERStatus === 'open';
+      return item.Id === this.state.selectedEventId && (item.ERStatus === 'open' || item.ERStatus === 'cancelled' || item.ERPlanParentId > 0);
     })[0];
-    var sessions = event ? this.sessionsForEvent(event.Id) : [];
+    var sessions = event && event.ERStatus !== 'cancelled' ? this.sessionsForEvent(event.Id) : [];
     var canRegister = event && this.registrationIsOpen(event) && sessions.length > 0;
     var selectedSession = sessions.some((session: ISessionItem): boolean => session.Id === this.state.selectedSessionId);
     return (
@@ -375,19 +457,26 @@ export default class EventRegistration extends React.Component<IEventRegistratio
           this.setState({ selectedEventId: 0, selectedSessionId: 0, selectedAttendeeIds: [] });
         }, false, true)}
         {!event ? <p role="status">{this.state.selectedEventId > 0
-          ? 'This event is unavailable or has not been published.'
-          : 'Select an event from the catalog or configure a default event ID for this page.'}</p> : (
+          ? 'This ' + noun + ' is unavailable or has not been published.'
+          : 'Select ' + (/^[aeiou]/i.test(noun) ? 'an ' : 'a ') + noun
+            + ' from the catalog or configure a default ' + noun + ' ID for this page.'}</p> : (
           <article>
             <h3>{event.Title}</h3>
+            {event.ERPlanParentId > 0 && <p>{'This ' + (this.props.childSingularTerm || 'Subject') + ' belongs to an overall cohort. Register through the overall occurrence; child participation is managed by its assigned owner.'}</p>}
+            {event.ERStatus === 'cancelled' && <p role="status"><strong>Cancelled:</strong> {'This ' + noun + ' has been cancelled. Registration is not available.'}</p>}
+            {this.state.selectedSessionId > 0 && this.state.sessions.some((session): boolean =>
+              session.Id === this.state.selectedSessionId && session.ERStatus === 'cancelled')
+              && <p role="status"><strong>Cancelled:</strong> The selected session has been cancelled. Other open sessions are shown below.</p>}
             <p className={styles.description}>{event.ERDescription || ''}</p>
-            <p>{event.ERLocation || 'Location not specified'}</p>
+            {this.renderLocation(event)}
             {event.ERTiming !== 'anytime' && <div className={styles.meta}>Registration: {event.ERRegistrationMode === 'series' ? 'entire series' : 'per occurrence'}
               {' · Maximum named attendees: ' + String(event.ERMaxSeatsPerRegistration || 1)}</div>}
             {event.ERRegistrationOpen && <div>Registration opens: {new Date(event.ERRegistrationOpen).toLocaleString()}</div>}
             {event.ERRegistrationClose && <div>Registration closes: {new Date(event.ERRegistrationClose).toLocaleString()}</div>}
-            {event.ERTrainingEnabled && this.renderTrainingEnrollment(event)}
+            {event.ERStatus !== 'cancelled' && !event.ERPlanParentId && event.ERTrainingEnabled && this.renderTrainingEnrollment(event)}
             {!canRegister && event.ERTiming !== 'anytime' && <p role="status">{sessions.length === 0
-              ? 'There are no upcoming sessions available for this event.' : 'Registration is not currently open for this event.'}</p>}
+              ? 'There are no upcoming sessions available for this ' + noun + '.'
+              : 'Registration is not currently open for this ' + noun + '.'}</p>}
             {event.ERTiming !== 'anytime' && sessions.map((session: ISessionItem): React.ReactNode => this.renderSessionChoice(event, session, !canRegister))}
             {canRegister && event.ERRegistrationMode === 'series' && this.commandButton('Select series', 'Calendar', (): void => {
               this.setState({ selectedSessionId: sessions[0].Id, selectedAttendeeIds: [] });
@@ -402,7 +491,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
   private renderBrowse(): React.ReactNode {
     var openEvents = this.state.events.filter((event: IEventItem): boolean => this.registrationIsOpen(event));
     if (openEvents.length === 0) {
-      return <div className={styles.panel}>There are no open events.</div>;
+      return <div className={styles.panel}>{'There are no open ' + this.eventCaption('Events') + '.'}</div>;
     }
     return (
       <div>
@@ -412,8 +501,9 @@ export default class EventRegistration extends React.Component<IEventRegistratio
             <article className={styles.card} key={event.Id}>
               <h3>{event.Title}</h3>
               <p>{event.ERDescription || ''}</p>
-              <div className={styles.meta}>{event.ERLocation || 'Location not specified'} · {
-                event.ERTiming === 'anytime' ? 'Anytime Training' : 'Registration: ' + (event.ERRegistrationMode === 'series' ? 'entire series' : 'per occurrence')
+              {this.renderLocation(event)}
+              <div className={styles.meta}>{
+                event.ERTiming === 'anytime' ? 'Anytime' : 'Registration: ' + (event.ERRegistrationMode === 'series' ? 'entire series' : 'per occurrence')
               }</div>
               {event.ERTrainingEnabled && this.renderTrainingEnrollment(event)}
               {event.ERTiming !== 'anytime' && sessions.map((session: ISessionItem): React.ReactNode => this.renderSessionChoice(event, session))}
@@ -428,6 +518,15 @@ export default class EventRegistration extends React.Component<IEventRegistratio
             </article>
           );
         })}
+      </div>
+    );
+  }
+
+  private renderLocation(event: IEventItem): React.ReactNode {
+    return (
+      <div>
+        <div><strong>Location Type:</strong> {event.ERLocationType || 'To Be Determined'}</div>
+        <div><strong>Location Details:</strong> {event.ERLocation || 'Location not specified'}</div>
       </div>
     );
   }
@@ -521,7 +620,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
       <div className={styles.panel}>
         <h3>My Registrations</h3>
         <p>Current: {mine.filter((row): boolean => !past(row)).length} · History: {mine.filter(past).length}.
-          Includes bookings made for you by another person. A past session does not confirm training completion.</p>
+          Includes bookings made for you by another person. A past session does not confirm completion.</p>
         {this.selectField('Registration View', this.state.registrationView, [
           { value: 'current', text: 'Current' }, { value: 'history', text: 'History' }
         ], (value: string): void => this.setState({ registrationView: value }))}
@@ -557,7 +656,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
     var event = this.state.events.filter((item: IEventItem): boolean =>
       Number(item.Id) === Number(eventId))[0];
     return expandedTitle || event && event.Title
-      || 'Event unavailable (deleted or inaccessible)';
+      || this.eventCaption('Event') + ' unavailable (deleted or inaccessible)';
   }
 
   private canManageRegistrations(): boolean {
@@ -616,7 +715,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
           {this.tabButton('sessions', 'Sessions', true)}
           {this.tabButton('registrations', 'Registrations / Attendees', true)}
           {this.tabButton('waitlist', 'Waitlist', true)}
-          {this.tabButton('training', 'Training Assignments', true)}
+          {this.tabButton('training', 'Assignments', true)}
           {this.tabButton('eligible', 'Eligible Attendees', true)}
           {this.tabButton('dashboard', 'Dashboard', true)}
           {this.tabButton('export', 'CSV Export', true)}
@@ -659,19 +758,21 @@ export default class EventRegistration extends React.Component<IEventRegistratio
     var draft = this.state.draft;
     return (
       <div className={styles.panel}>
-        <h3>{draft.id ? 'Edit event' : 'Create event'}</h3>
+        <h3>{this.eventCaption(draft.id ? 'Edit event' : 'Create event')}</h3>
         <div className={styles.grid}>
           {this.textField('Title', draft.title, (value: string): void => this.updateDraft('title', value))}
-          {this.textField('Location', draft.location, (value: string): void => this.updateDraft('location', value))}
-          {this.selectField('Organizer', String(draft.organizerId), this.state.users.map(function(user: IUserInfo): any {
-            return { value: String(user.id), text: user.title };
-          }), (value: string): void => this.updateDraft('organizerId', Number(value)))}
+          {this.selectField('Location Type', draft.locationType || 'To Be Determined',
+            eventLocationTypes.map(function(value: string): { value: string; text: string } {
+              return { value: value, text: value };
+            }), (value: string): void => this.updateDraft('locationType', value))}
+          {this.textField('Location Details', draft.location, (value: string): void => this.updateDraft('location', value))}
+          {this.personPicker('Organizer', draft.organizerId, (value): void => this.updateDraft('organizerId', value))}
           {this.selectField('Status', draft.status, [
             { value: 'draft', text: 'Draft' }, { value: 'open', text: 'Open' },
             { value: 'closed', text: 'Closed' }, { value: 'cancelled', text: 'Cancelled' }
           ], (value: string): void => this.updateDraft('status', value))}
           {this.selectField('Event Timing', draft.timing || 'scheduled', [
-            { value: 'scheduled', text: 'Scheduled' }, { value: 'anytime', text: 'Anytime Training' }
+            { value: 'scheduled', text: 'Scheduled' }, { value: 'anytime', text: 'Anytime' }
           ], (value: string): void => {
             this.setState({ draft: { ...this.state.draft, timing: value === 'anytime' ? 'anytime' : 'scheduled',
               trainingEnabled: value === 'anytime' || this.state.draft.trainingEnabled } });
@@ -679,9 +780,9 @@ export default class EventRegistration extends React.Component<IEventRegistratio
           <label className={styles.userOption}><input type="checkbox" checked={draft.trainingEnabled === true || draft.timing === 'anytime'}
             disabled={draft.timing === 'anytime'} onChange={(change: React.FormEvent<HTMLInputElement>): void =>
               this.setState({ draft: { ...this.state.draft, trainingEnabled: change.currentTarget.checked,
-                enrollment: change.currentTarget.checked ? this.state.draft.enrollment : 'open' } })} /> Enable Training and Completion Tracking</label>
-          <p>Training is an ordinary event with completion tracking enabled. Scheduled training uses sessions;
-            Anytime Training uses a Complete By deadline without reserving seats.</p>
+                enrollment: change.currentTarget.checked ? this.state.draft.enrollment : 'open' } })} /> Enable Completion Tracking</label>
+          <p>Scheduled events use sessions. Anytime events use a Complete By deadline without reserving seats.
+            Completion tracking records progress separately from registration.</p>
           {(draft.trainingEnabled || draft.timing === 'anytime') && this.selectField('Enrollment', draft.enrollment || 'open', [
             { value: 'open', text: 'Open Enrollment' }, { value: 'assigned', text: 'Assigned Only' }
           ], (value: string): void => this.updateDraft('enrollment', value))}
@@ -715,6 +816,8 @@ export default class EventRegistration extends React.Component<IEventRegistratio
             (value: string): void => this.updateDraft('firstStart', value))}
           {this.dateField('First session ends', draft.firstEnd,
             (value: string): void => this.updateDraft('firstEnd', value))}
+          <p>Times use the saved timezone, or Global Settings / browser timezone for a new schedule.
+            {draft.timezone ? ' Saved Timezone: ' + draft.timezone : ''}</p>
           {this.numberField('Session capacity', draft.capacity,
             (value: number): void => this.updateDraft('capacity', value), 0)}
           {this.numberField('Waitlist capacity', draft.waitlistCapacity,
@@ -729,22 +832,23 @@ export default class EventRegistration extends React.Component<IEventRegistratio
         </div>
         <div className={styles.field}>
           <label>Description</label>
-          <textarea aria-label="Event description" value={draft.description}
+          <textarea aria-label={this.eventCaption('Event Description')} value={draft.description}
             onChange={(event: React.FormEvent<HTMLTextAreaElement>): void =>
               this.updateDraft('description', (event.target as HTMLTextAreaElement).value)} />
         </div>
         <div className={styles.actions}>
-          {this.commandButton(draft.timing === 'anytime' ? 'Save Anytime Training' : 'Save event and generate sessions',
-            'Save', this.saveEvent.bind(this), this.state.loading)}
+          {this.commandButton(draft.timing === 'anytime' ? 'Save Anytime Event' : 'Save event and generate sessions',
+            'Save', (): void => { this.saveEvent(); }, this.state.loading)}
           {draft.id && this.commandButton('Clear form', 'Clear', (): void => this.setState({
             draft: emptyDraft(this.state.user ? this.state.user.id : 0)
           }), false, true)}
         </div>
-        <h3>Existing events</h3>
+        <h3>{this.eventCaption('Existing Events')}</h3>
         {this.state.events.map((event: IEventItem): React.ReactNode => (
-          <div className={styles.card} key={event.Id}>
-            <strong>{event.Title}</strong> <span className={styles.meta}>{event.ERStatus} · {event.ERRegistrationMode}</span>
-            {this.commandButton('Edit', 'Edit', (): void => this.editEvent(event), false, true)}
+          <div className={styles.card + ' ' + styles.existingEvent} key={event.Id}>
+            <div><strong>{event.Title}</strong> <span className={styles.meta}>{event.ERStatus} · {
+              event.ERTiming === 'anytime' ? 'Anytime' : event.ERRegistrationMode === 'series' ? 'Entire Series' : 'Per Occurrence'}</span></div>
+            {this.commandButton('Edit', 'Edit', (): void => this.editEvent(event))}
           </div>
         ))}
       </div>
@@ -819,7 +923,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
   private renderAttendeePicker(max: number, disabled: boolean = false, alreadyAssigned?: (user: IUserInfo) => boolean,
     roster: boolean = false): React.ReactNode {
     var count = this.state.selectedAttendeeIds.length;
-    return <div>
+    return <div className={styles.attendeePicker}>
       <div className={styles.field}><label>Find a Person
         <input type="search" value={this.state.attendeeSearch}
           placeholder={!roster && this.state.policy && this.state.policy.mode === 'restricted'
@@ -839,7 +943,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
             : 'No matching people found. Try a full email or UPN. Search uses the configured SharePoint People Picker identity providers.')}
       </div>
       {this.state.attendeeSearchError && <div role="alert">{this.state.attendeeSearchError}</div>}
-      <div className={styles.actions} role="group" aria-label="People Search Results">
+      <div className={styles.actions + ' ' + styles.peopleResults} role="group" aria-label="People Search Results">
         {this.state.attendeeResults.filter((user: IUserInfo): boolean =>
           roster || this.state.selectedAttendeeIds.indexOf(user.id) < 0).map((user: IUserInfo): React.ReactNode =>
           <span key={user.loginName || String(user.id)}>{this.commandButton(user.title + (user.email ? ' (' + user.email + ')' : '')
@@ -850,45 +954,91 @@ export default class EventRegistration extends React.Component<IEventRegistratio
             }, this.state.loading || disabled || this.state.attendeeSearchLoading || !roster && count >= max
               || !!alreadyAssigned && alreadyAssigned(user), true)}</span>)}
       </div>
-      {!roster && <div className={styles.actions} role="group" aria-label="Selected Attendees">
+      {!roster && <div className={styles.actions + ' ' + styles.peopleResults} role="group" aria-label="Selected Attendees">
         {this.state.users.filter((user: IUserInfo): boolean =>
           this.state.selectedAttendeeIds.indexOf(user.id) >= 0).map((user: IUserInfo): React.ReactNode =>
-          <span key={user.id}>{user.title + (user.email ? ' (' + user.email + ')' : '')}
+          <span className={styles.selectedAttendee} key={user.id}>{user.title + (user.email ? ' (' + user.email + ')' : '')}
             {this.commandButton('Remove ' + user.title, 'Cancel', (): void => this.toggleAttendee(user.id, max), this.state.loading, true)}
           </span>)}
       </div>}
     </div>;
   }
 
+  private personPicker(label: string, id: number, change: (value: number) => void): React.ReactNode {
+    var person = this.state.users.filter((user): boolean => user.id === id)[0];
+    if (!person) { person = this.state.events.map((event): IUserInfo => event.EROrganizer).filter((user): boolean => !!user && user.id === id)[0]; }
+    return <PersonPicker label={label} value={id} person={person} service={this.service} disabled={this.state.loading}
+      onChange={(selected): void => {
+        this.setState({ users: this.state.users.filter((user): boolean => user.id !== selected.id).concat([selected]) });
+        change(selected.id);
+      }}
+      command={(caption, icon, action, disabled): React.ReactNode => this.commandButton(caption, icon, action, disabled)} />;
+  }
+
   private renderEligibleAttendees(): React.ReactNode {
     return <div className={styles.panel}>
       <h3>Eligible Attendees</h3>
       <p>This shared roster limits new attendee selection only when Restricted Attendees is enabled in Settings.
-        Adding someone does not assign training. Deactivation does not remove history, cancel bookings or block completion.</p>
+        Adding someone does not create an assignment. Deactivate an attendee before removing their roster entry.
+        Neither action deletes their SharePoint account or completion history, cancels bookings, or blocks completion.</p>
       {this.renderAttendeePicker(1, false, undefined, true)}
       {this.state.eligible.length === 0 && <p>No eligible attendees have been added.</p>}
       {this.state.eligible.map((person): React.ReactNode => <div className={styles.card} key={person.Id}>
-        <strong>{person.ERPerson ? person.ERPerson.Title : 'Person ' + person.ERPersonId}</strong>
-        <span> {person.ERActive ? 'Active' : 'Inactive'} </span>
-        {this.commandButton(person.ERActive ? 'Deactivate Attendee' : 'Activate Attendee', 'Contact',
-          (): void => this.runTrainingAction((): Promise<void> => this.service.setEligibleAttendee(person.Id, !person.ERActive, person.etag)),
-          this.state.loading || !person.etag, true)}
+        <div className={styles.rosterEntry}>
+          <div className={styles.rosterIdentity}>
+            <strong>{person.ERPerson ? person.ERPerson.Title : 'Person ' + person.ERPersonId}</strong>
+            <span>{person.ERActive ? 'Active' : 'Inactive'}</span>
+          </div>
+          <div className={styles.rosterActions}>
+            {this.commandButton(person.ERActive ? 'Deactivate Attendee' : 'Activate Attendee', 'Contact',
+              (): void => this.runTrainingAction((): Promise<void> =>
+                this.service.setEligibleAttendee(person.Id, !person.ERActive, person.etag)),
+              this.state.loading || !person.etag, true)}
+            {this.commandButton('Remove Attendee', 'Delete', (): void =>
+              this.setState({ removingEligibleAttendeeId: person.Id }),
+              this.state.loading || !person.etag || person.ERActive !== false, true)}
+          </div>
+        </div>
+        {this.state.removingEligibleAttendeeId === person.Id && person.ERActive === false
+          && <div role="group" aria-label="Confirm Roster Removal">
+            <p>Remove {person.ERPerson ? person.ERPerson.Title : 'Person ' + person.ERPersonId} from the eligible roster?
+              Their SharePoint account, bookings, and completion history will remain unchanged.</p>
+            <div className={styles.actions + ' ' + styles.peopleResults}>
+              {this.commandButton('Confirm Removal', 'Delete', (): void => { this.removeEligibleAttendee(person); },
+                this.state.loading || !person.etag, false, true)}
+              {this.commandButton('Keep Attendee', 'Cancel', (): void =>
+                this.setState({ removingEligibleAttendeeId: undefined }), this.state.loading, true)}
+            </div>
+          </div>}
       </div>)}
     </div>;
+  }
+
+  private removeEligibleAttendee(person: IEligibleAttendee): Promise<void> {
+    this.setState({ loading: true, error: '', message: '' });
+    return this.service.removeEligibleAttendee(person.Id, person.etag).then((): Promise<void> => {
+      this.setState({ removingEligibleAttendeeId: undefined,
+        message: 'Roster entry removed. The SharePoint account, bookings, and completion history are unchanged.' });
+      return this.reload();
+    }).catch((error: any): void => {
+      console.error('[EventRegistration] Roster removal failed; refresh to inspect the current roster.', error);
+      this.setState({ loading: false, message: '', removingEligibleAttendeeId: undefined,
+        error: this.errorMessage(error) + ' Refresh to inspect the roster before retrying.' });
+    });
   }
 
   private renderTrainingEnrollment(event: IEventItem): React.ReactNode {
     var assignment = this.state.assignments.filter((row): boolean =>
       row.EREventId === event.Id && !!this.state.user && row.ERPersonId === this.state.user.id)[0];
     return <div className={styles.panel}>
-      <strong>{event.ERTiming === 'anytime' ? 'Anytime Training' : 'Scheduled Training'}</strong>
+      <strong>{event.ERTiming === 'anytime' ? 'Anytime' : 'Scheduled Event'}</strong>
       {event.ERCompleteBy && <div>Complete By: {this.formatTrainingDate(event.ERCompleteBy)}</div>}
-      <p>{event.ERTiming === 'anytime' ? 'Complete this training at any time and report completion under My Assignments. No seat booking is needed.'
-        : 'Training enrollment and session booking are separate. Enrollment does not reserve a seat; booking does not create an assignment or confirm completion.'}</p>
+      <p>{event.ERTiming === 'anytime' ? 'Complete this event at any time and report completion under My Assignments. No seat booking is needed.'
+        : 'Assignment enrollment and session booking are separate. Enrollment does not reserve a seat; booking does not create an assignment or confirm completion.'}</p>
       {assignment ? <p>Assignment: {assignment.ERRequired ? 'Required' : 'Optional'} - {this.trainingStatus(assignment.ERProgress)}.
         Review it under My Assignments.</p> : event.EREnrollment === 'assigned'
-        ? <p>Assigned Only. An organizer must assign this training before you can enroll or book a session.</p>
-        : this.commandButton('Enroll In Training', 'AddFriend', (): void => this.runTrainingAction(
+        ? <p>Assigned Only. An organizer must assign this event before you can enroll or book a session.</p>
+        : this.commandButton('Enroll In Event', 'AddFriend', (): void => this.runTrainingAction(
           (): Promise<void> => this.service.assignTraining(event.Id, [this.state.user], false, true)),
           this.state.loading || !this.state.user || !this.registrationIsOpen(event))}
     </div>;
@@ -917,7 +1067,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
   private renderTrainingSummary(rows: ITrainingAssignment[]): React.ReactNode {
     var summary = completionSummary(rows);
     return <div>
-      <h4>Training Progress</h4>
+      <h4>Completion Progress</h4>
       <dl className={styles.grid}>
         <div className={styles.card}><dt>Overall Completed</dt><dd>{this.completionText(rows)}</dd></div>
         <div className={styles.card}><dt>Required Completed</dt><dd>{this.completionText(rows.filter((row): boolean => row.ERRequired))}</dd></div>
@@ -962,9 +1112,9 @@ export default class EventRegistration extends React.Component<IEventRegistratio
   }
 
   private dashboardRows(data: IReportData): string[][] {
-    var rows = [['Record Type', 'ID', 'Event', 'Person Or Confirmation', 'Status Or Metric', 'Date', 'Requirement Or Value', 'Session ID']];
+    var rows = [['Record Type', 'ID', this.props.singularTerm || 'Event', 'Person Or Confirmation', 'Status Or Metric', 'Date', 'Requirement Or Value', 'Session ID']];
     this.dashboardMetrics(data).forEach((metric): void => { rows.push(['Summary', '', '', '', metric.label, '', metric.value, '']); });
-    data.assignments.forEach((row): void => { rows.push(['Training', String(row.Id), row.EREvent ? row.EREvent.Title : this.getEventTitle(row.EREventId),
+    data.assignments.forEach((row): void => { rows.push(['Assignment', String(row.Id), row.EREvent ? row.EREvent.Title : this.getEventTitle(row.EREventId),
       row.ERPerson ? row.ERPerson.Title : String(row.ERPersonId), this.trainingStatus(row.ERProgress),
       row.EREvent && row.EREvent.ERCompleteBy || '', row.ERRequired ? 'Required' : 'Optional', '']); });
     data.registrations.forEach((row): void => { rows.push(['Registration', String(row.Id), this.getRegistrationEventTitle(row),
@@ -989,14 +1139,14 @@ export default class EventRegistration extends React.Component<IEventRegistratio
       <p>Data As Of: {this.state.loadedOn ? new Date(this.state.loadedOn).toLocaleString() : 'Not Loaded'}.
         {this.state.error && ' The last operation failed. These are previously loaded figures; refresh before relying on them.'}</p>
       <div className={styles.grid}>
-        {this.selectField('Event', String(filter.eventId), [{ value: '0', text: 'All Events' }].concat(
+        {this.selectField('Event', String(filter.eventId), [{ value: '0', text: this.eventCaption('All Events') }].concat(
           this.state.events.map((row): { value: string; text: string } => ({ value: String(row.Id), text: row.Title }))),
           (value): void => change({ eventId: Number(value) }))}
         <div className={styles.field}><label>From Date<input type="date" value={filter.from}
           onChange={(event: React.FormEvent<HTMLInputElement>): void => change({ from: event.currentTarget.value })} /></label></div>
         <div className={styles.field}><label>To Date<input type="date" value={filter.to}
           onChange={(event: React.FormEvent<HTMLInputElement>): void => change({ to: event.currentTarget.value })} /></label></div>
-        {this.selectField('Training Status', filter.trainingStatus, [{ value: 'all', text: 'All Training Statuses' },
+        {this.selectField('Completion Status', filter.trainingStatus, [{ value: 'all', text: 'All Completion Statuses' },
           { value: 'overdue', text: 'Overdue' }].concat((['notStarted', 'inProgress', 'submitted', 'completed', 'waived', 'withdrawn'] as TrainingStatus[])
           .map((status): { value: string; text: string } => ({ value: status, text: this.trainingStatus(status) }))),
           (value): void => change({ trainingStatus: value }))}
@@ -1005,11 +1155,11 @@ export default class EventRegistration extends React.Component<IEventRegistratio
             : status.charAt(0).toUpperCase() + status.slice(1) })),
           (value): void => change({ registrationStatus: value }))}
       </div>
-      <p>Dates are inclusive in your local time: training uses Complete By, bookings use creation date, and sessions use start date.
-        Undated records are excluded when a date range is set. Training and registration status filters apply to their own record types.
+      <p>Dates are inclusive in your local time: assignments use Complete By, bookings use creation date, and sessions use start date.
+        Undated records are excluded when a date range is set. Completion and registration status filters apply to their own record types.
         Seat occurrences match both filtered bookings and sessions; a series counts once as a booking but once per person per session as seats.
         Distinct named attendees include cancelled records in this selection. Session occupancy uses claimed slots across all bookings
-        for the selected sessions, regardless of booking date/status filters. Neither reservations nor elapsed sessions prove training completion.</p>
+        for the selected sessions, regardless of booking date/status filters. Neither reservations nor elapsed sessions prove completion.</p>
       <p>Completion rates use only organizer-confirmed Completed assignments. Waived and Withdrawn are excluded and shown separately;
         Submitted For Review is not Completed. No applicable assignments or capacity: N/A.</p>
       {error ? <p role="alert">{error}</p> : <div>
@@ -1018,7 +1168,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
         {this.commandButton('Download Dashboard CSV', 'ExcelDocument',
           (): void => this.downloadRows('event-dashboard', rows.concat([
             ['Filter', '', '', '', 'Event ID / From / To', '', filter.eventId + ' / ' + filter.from + ' / ' + filter.to, ''],
-            ['Filter', '', '', '', 'Training / Registration Status', '', filter.trainingStatus + ' / ' + filter.registrationStatus, ''],
+            ['Filter', '', '', '', 'Completion / Registration Status', '', filter.trainingStatus + ' / ' + filter.registrationStatus, ''],
             ['Filter', '', '', '', 'Data As Of', '', this.state.loadedOn, '']
           ])), this.state.loading)}
         <details><summary>Report Details</summary><div className={styles.tableWrap}>
@@ -1032,32 +1182,34 @@ export default class EventRegistration extends React.Component<IEventRegistratio
     </div>;
   }
 
-  private filteredAssignments(organizer: boolean): ITrainingAssignment[] {
-    return this.state.assignments.filter((row): boolean => {
-      if (!organizer && (!this.state.user || row.ERPersonId !== this.state.user.id)) { return false; }
-      if (!organizer && (this.state.trainingView === 'history' ? !assignmentFinal(row) : assignmentFinal(row))) { return false; }
+  private filteredAssignments(organizer: boolean, owner: boolean = false): ITrainingAssignment[] {
+    return (owner ? this.state.ownerAssignments : this.state.assignments).filter((row): boolean => {
+      if (owner && (!this.state.user || !row.EREvent || row.EREvent.EROrganizerId !== this.state.user.id || row.EREvent.ERTiming !== 'anytime')) { return false; }
+      if (!organizer && !owner && (!this.state.user || row.ERPersonId !== this.state.user.id)) { return false; }
+      if (!organizer && !owner && (this.state.trainingView === 'history' ? !assignmentFinal(row) : assignmentFinal(row))) { return false; }
       var filter = this.state.assignmentFilter;
       return filter === 'all' || filter === 'required' && row.ERRequired || filter === 'optional' && !row.ERRequired
         || filter === 'overdue' && this.trainingOverdue(row) || filter === row.ERProgress;
     });
   }
 
-  private renderAssignments(organizer: boolean): React.ReactNode {
-    var rows = this.filteredAssignments(organizer);
+  private renderAssignments(organizer: boolean, owner: boolean = false): React.ReactNode {
+    var rows = this.filteredAssignments(organizer, owner);
     return <div className={styles.panel}>
-      <h3>{organizer ? 'Training Assignments And Completion Review' : 'My Assignments'}</h3>
-      {!organizer && this.renderTrainingSummary(this.state.assignments.filter((row): boolean =>
+      <h3>{owner ? 'Anytime Completion Review' : organizer ? 'Assignments And Completion Review' : 'My Assignments'}</h3>
+      {owner && <p>Review submitted completion for Anytime events you own. Assignment requirements, waivers and withdrawals remain organizer-managed.</p>}
+      {!organizer && !owner && this.renderTrainingSummary(this.state.assignments.filter((row): boolean =>
         !!this.state.user && row.ERPersonId === this.state.user.id))}
-      {!organizer && this.selectField('Training View', this.state.trainingView, [
+      {!organizer && !owner && this.selectField('Assignment View', this.state.trainingView, [
         { value: 'current', text: 'Current' }, { value: 'history', text: 'History' }
       ], (value: string): void => this.setState({ trainingView: value }))}
       {organizer && <div>
         <p>Assignments do not reserve session seats. Choose attendees, set the initial requirement, then manage individual
-          requirements below. Existing records are preserved; use a new event for another training cycle.</p>
+          requirements below. Existing records are preserved; use a new event for another assignment cycle.</p>
         {!this.state.events.some((event): boolean => !!event.ERTrainingEnabled && ['draft', 'open'].indexOf(event.ERStatus) >= 0)
-          && <p role="status">No Training Events Available. Under Events, edit or create an event, select
-            Enable Training and Completion Tracking, and save with Draft or Open status. Training uses ordinary events.</p>}
-        {this.selectField('Training Event', String(this.state.assignmentEventId), [{ value: '0', text: 'Select Training' }].concat(
+          && <p role="status">No Events With Completion Tracking Available. Under Events, edit or create an event, select
+            Enable Completion Tracking, and save with Draft or Open status.</p>}
+        {this.selectField('Event With Completion Tracking', String(this.state.assignmentEventId), [{ value: '0', text: 'Select An Event' }].concat(
           this.state.events.filter((event): boolean => !!event.ERTrainingEnabled && ['draft', 'open'].indexOf(event.ERStatus) >= 0)
             .map((event): { value: string; text: string } => ({ value: String(event.Id), text: event.Title }))),
           (value: string): void => this.setState({ assignmentEventId: Number(value) }))}
@@ -1065,7 +1217,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
           onChange={(change: React.FormEvent<HTMLInputElement>): void => this.setState({ assignmentRequired: change.currentTarget.checked })} />
           Required Assignments (Otherwise Optional)</label>
         {this.renderAttendeePicker(100)}
-        {this.commandButton('Assign Training', 'AddFriend', (): void => this.runTrainingAction((): Promise<void> =>
+        {this.commandButton('Create Assignments', 'AddFriend', (): void => this.runTrainingAction((): Promise<void> =>
           this.service.assignTraining(this.state.assignmentEventId,
             this.state.users.filter((user): boolean => this.state.selectedAttendeeIds.indexOf(user.id) >= 0), this.state.assignmentRequired)),
           this.state.loading || !this.state.assignmentEventId || !this.state.selectedAttendeeIds.length)}
@@ -1076,7 +1228,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
         { value: 'submitted', text: 'Submitted For Review' }, { value: 'completed', text: 'Completed' },
         { value: 'waived', text: 'Waived' }, { value: 'withdrawn', text: 'Withdrawn' }
       ], (value: string): void => this.setState({ assignmentFilter: value }))}
-      {organizer && this.commandButton('Download Training CSV', 'ExcelDocument', (): void => this.downloadTrainingCsv(rows), this.state.loading)}
+      {organizer && this.commandButton('Download Assignment CSV', 'ExcelDocument', (): void => this.downloadTrainingCsv(rows), this.state.loading)}
       <p role="status">{rows.length} assignment(s) in this view.</p>
       {rows.map((row): React.ReactNode => {
         var terminal = ['completed', 'withdrawn', 'waived'].indexOf(row.ERProgress) >= 0;
@@ -1084,7 +1236,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
         var notes = this.state.trainingNotes[String(row.Id)] !== undefined ? this.state.trainingNotes[String(row.Id)] : row.ERNotes || '';
         var evidence = this.state.trainingEvidence[String(row.Id)] !== undefined ? this.state.trainingEvidence[String(row.Id)] : row.EREvidenceUrl || '';
         return <article className={styles.card} key={row.Id}>
-          <h4>{row.EREvent ? row.EREvent.Title : 'Unavailable Event ' + row.EREventId}</h4>
+          <h4>{row.EREvent ? row.EREvent.Title : 'Unavailable ' + this.eventCaption('Event') + ' ' + row.EREventId}</h4>
           <div>{row.ERPerson ? row.ERPerson.Title : 'Person ' + row.ERPersonId} - {row.ERRequired ? 'Required' : 'Optional'}</div>
           <div>{this.trainingStatus(row.ERProgress)}{this.trainingOverdue(row) ? ' - Overdue' : ''}</div>
           <div>Complete By: {this.formatTrainingDate(row.EREvent && row.EREvent.ERCompleteBy)}</div>
@@ -1093,30 +1245,30 @@ export default class EventRegistration extends React.Component<IEventRegistratio
             {row.ERConfirmedById ? ' - Confirmed By User ID: ' + row.ERConfirmedById : ''}</div>
           {row.EREvidenceUrl && /^https?:\/\/[^ \r\n]+$/i.test(row.EREvidenceUrl) && <a href={row.EREvidenceUrl} target="_blank" rel="noopener noreferrer">View Evidence</a>}
           {row.ERNotes && <p>{row.ERNotes}</p>}
-          {!terminal && (own || organizer) && <div>
+          {!terminal && (own || organizer || owner) && <div>
             {this.textField('Notes / Reason (' + row.Id + ')', notes, (value: string): void => this.setEdit('trainingNotes', row.Id, value))}
             {this.textField('Evidence Link (' + row.Id + ')', evidence, (value: string): void => this.setEdit('trainingEvidence', row.Id, value))}
-            {own && ['notStarted', 'inProgress'].indexOf(row.ERProgress) >= 0 && <div>
+            {own && !owner && ['notStarted', 'inProgress'].indexOf(row.ERProgress) >= 0 && <div>
               {this.dateField('Actual Completion Date (' + row.Id + ')', this.state.trainingDates[String(row.Id)] || '',
                 (value: string): void => this.setEdit('trainingDates', row.Id, value))}
-              <p>Leave the completion date blank to use the current time. An organizer must confirm submitted completion.</p>
-              {row.ERProgress === 'notStarted' && this.commandButton('Start Training', 'Play',
+              <p>Leave the completion date blank to use the current time. An organizer or authorized event owner must confirm submitted completion.</p>
+              {row.ERProgress === 'notStarted' && this.commandButton('Start', 'Play',
                 (): void => this.changeAssignment(row, 'inProgress'), this.state.loading)}
               {this.commandButton('Submit For Review', 'Send', (): void => this.changeAssignment(row, 'submitted'), this.state.loading)}
             </div>}
-            {organizer && <div className={styles.actions}>
-              {this.commandButton(row.ERRequired ? 'Make Optional' : 'Make Required', 'Edit',
+            {(organizer || owner) && <div className={styles.actions}>
+              {organizer && this.commandButton(row.ERRequired ? 'Make Optional' : 'Make Required', 'Edit',
                 (): void => this.changeAssignment(row, row.ERProgress, !row.ERRequired), this.state.loading)}
               {row.ERProgress === 'submitted' && this.commandButton('Confirm Completion', 'Accept',
-                (): void => this.changeAssignment(row, 'completed'), this.state.loading)}
+                (): void => this.changeAssignment(row, 'completed', undefined, owner), this.state.loading)}
               {row.ERProgress === 'submitted' && this.commandButton('Return To In Progress', 'Back',
-                (): void => this.changeAssignment(row, 'inProgress'), this.state.loading)}
-              {this.commandButton('Waive Assignment', 'Accept', (): void => this.changeAssignment(row, 'waived'), this.state.loading)}
-              {this.commandButton('Withdraw Assignment', 'Cancel', (): void => this.changeAssignment(row, 'withdrawn'), this.state.loading)}
+                (): void => this.changeAssignment(row, 'inProgress', undefined, owner), this.state.loading)}
+              {organizer && this.commandButton('Waive Assignment', 'Accept', (): void => this.changeAssignment(row, 'waived'), this.state.loading)}
+              {organizer && this.commandButton('Withdraw Assignment', 'Cancel', (): void => this.changeAssignment(row, 'withdrawn'), this.state.loading)}
             </div>}
-            {!organizer && !row.ERRequired && this.commandButton('Withdraw Optional Assignment', 'Cancel',
+            {!organizer && !owner && !row.ERRequired && this.commandButton('Withdraw Optional Assignment', 'Cancel',
               (): void => this.changeAssignment(row, 'withdrawn'), this.state.loading)}
-            {!organizer && row.ERRequired && <p>Only an organizer can change or withdraw a Required assignment.</p>}
+            {!organizer && !owner && row.ERRequired && <p>Only an organizer can change or withdraw a Required assignment.</p>}
           </div>}
           <details><summary>Assignment History</summary><pre className={styles.history}>{row.ERHistory || 'No recorded transitions.'}</pre></details>
         </article>;
@@ -1124,13 +1276,13 @@ export default class EventRegistration extends React.Component<IEventRegistratio
     </div>;
   }
 
-  private changeAssignment(row: ITrainingAssignment, progress: TrainingStatus, required?: boolean): void {
+  private changeAssignment(row: ITrainingAssignment, progress: TrainingStatus, required?: boolean, owner: boolean = false): void {
     this.runTrainingAction((): Promise<void> => this.service.updateAssignment(row.Id, row.etag, progress, {
       required,
       notes: this.state.trainingNotes[String(row.Id)] !== undefined ? this.state.trainingNotes[String(row.Id)] : row.ERNotes || '',
       evidence: this.state.trainingEvidence[String(row.Id)] !== undefined ? this.state.trainingEvidence[String(row.Id)] : row.EREvidenceUrl || '',
       completedOn: this.state.trainingDates[String(row.Id)]
-    }));
+    }, owner ? this.props.ownerGroupId || 0 : undefined));
   }
 
   private runTrainingAction(action: () => Promise<void>): void {
@@ -1138,7 +1290,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
     action().then((): Promise<void> => {
       this.searchAttendees('');
       this.setState({ selectedAttendeeIds: [], trainingNotes: {}, trainingEvidence: {}, trainingDates: {},
-        message: 'Changes saved. Training enrollment does not reserve seats.' });
+        message: 'Changes saved. Assignment enrollment does not reserve seats.' });
       return this.reload();
     }).catch((error: any): void => {
       this.setState({ loading: false, message: '', error: this.errorMessage(error)
@@ -1147,14 +1299,14 @@ export default class EventRegistration extends React.Component<IEventRegistratio
   }
 
   private downloadTrainingCsv(rows: ITrainingAssignment[]): void {
-    var data = [['Assignment ID', 'Event', 'Person', 'Email', 'Requirement', 'Status', 'Overdue', 'Complete By',
+    var data = [['Assignment ID', this.props.singularTerm || 'Event', 'Person', 'Email', 'Requirement', 'Status', 'Overdue', 'Complete By',
       'Completed On', 'Confirmed On', 'Confirmed By User ID', 'Notes', 'Evidence Link', 'History']].concat(rows.map((row): string[] => [
         String(row.Id), row.EREvent ? row.EREvent.Title : String(row.EREventId), row.ERPerson ? row.ERPerson.Title : String(row.ERPersonId),
         row.ERPerson && row.ERPerson.EMail || '', row.ERRequired ? 'Required' : 'Optional', this.trainingStatus(row.ERProgress),
         this.trainingOverdue(row) ? 'Yes' : 'No', row.EREvent && row.EREvent.ERCompleteBy || '', row.ERCompletedOn || '',
         row.ERConfirmedOn || '', row.ERConfirmedById ? String(row.ERConfirmedById) : '', row.ERNotes || '', row.EREvidenceUrl || '', row.ERHistory || ''
       ]));
-    this.downloadRows('training-assignments', data);
+    this.downloadRows('assignments', data);
   }
 
   private downloadRows(name: string, data: string[][]): void {
@@ -1185,6 +1337,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
             this.setState({ loading: false });
             return;
           }
+          if (this.props.onListsInitialized) { this.props.onListsInitialized(); }
           return this.reload(parts[1]);
         });
       }).catch((error: any): void => {
@@ -1198,16 +1351,22 @@ export default class EventRegistration extends React.Component<IEventRegistratio
 
   private reload(organizerOverride?: boolean): Promise<void> {
     var mode = getDisplayMode(this.props.displayMode);
+    if (mode === 'owner') {
+      return this.service.getAssignments(false, this.props.ownerGroupId || 0).then((assignments): void =>
+        this.setState({ ownerAssignments: assignments, loading: false, initialized: true, loadedOn: new Date().toISOString() }));
+    }
     var organizer = (organizerOverride === undefined ? this.state.organizer : organizerOverride)
       && (mode === 'combined' || mode === 'organizer');
     return Promise.all([
       this.service.getEvents(organizer),
-      this.service.getSessions(undefined, organizer),
-      this.service.getSiteUsers(),
+      this.service.getSessions(undefined, organizer, this.props.initialSessionId),
+      Promise.resolve(this.state.users.filter((user): boolean => this.state.selectedAttendeeIds.indexOf(user.id) >= 0)
+        .concat(this.state.user ? [this.state.user] : [])),
       this.service.getRegistrationOverview(organizer),
       this.service.getAttendeePolicy(),
       this.service.getAssignments(organizer),
-      organizer ? this.service.getEligibleAttendees(true) : Promise.resolve([])
+      organizer ? this.service.getEligibleAttendees(true) : Promise.resolve([]),
+      this.state.participantTab === 'owner' ? this.service.getAssignments(false, this.props.ownerGroupId || 0) : Promise.resolve([])
     ]).then((parts: any[]): Promise<void> => {
       var sessions: ISessionItem[] = parts[1].slice();
       parts[3].sessions.forEach((session: ISessionItem): void => {
@@ -1226,7 +1385,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
           attendees: parts[3].attendees,
           loadedOn: new Date().toISOString(),
           availability: map,
-          policy: parts[4], policyMode: parts[4].mode, assignments: parts[5], eligible: parts[6]
+          policy: parts[4], policyMode: parts[4].mode, assignments: parts[5], eligible: parts[6], ownerAssignments: parts[7]
         });
       });
     });
@@ -1235,6 +1394,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
   private runSetup(): void {
     this.setState({ loading: true, error: '', message: '' });
     this.service.provision(this.props.organizerGroupId).then((result: any): Promise<void> => {
+      if (this.props.onListsInitialized) { this.props.onListsInitialized(); }
       return this.reload().then((): void => {
         this.setState({
           message: 'Setup complete. Created ' + String(result.createdLists.length) + ' lists and '
@@ -1325,25 +1485,36 @@ export default class EventRegistration extends React.Component<IEventRegistratio
     }).catch((error: any): void => this.setState({ loading: false, error: this.errorMessage(error) }));
   }
 
-  private saveEvent(): void {
-    var operation: ItemOperation = this.state.draft.id > 0 ? 'update' : 'add';
+  private saveEvent(approved?: IEventScheduleReview): Promise<void> {
+    if (this.state.loading) { return Promise.resolve(); }
     this.setState({ loading: true, error: '', message: '' });
-    this.service.saveEvent(this.state.draft).then((event: IEventItem): Promise<any> => {
-      return this.service.generateSessionsForEvent(event, this.state.draft).then((summary: any): any => {
+    return this.service.reviewEventSchedule(this.state.draft).then((review): Promise<void> | void => {
+      if (review.warnings.length && (!approved || approved.signature !== review.signature)) {
+        this.setState({ loading: false, pendingSchedule: review }); return;
+      }
+      this.setState({ pendingSchedule: undefined });
+      return this.saveReviewedEvent(review.draft);
+    }).catch((error: any): void => this.setState({ loading: false, pendingSchedule: undefined, error: this.errorMessage(error) }));
+  }
+
+  private saveReviewedEvent(draft: IEventDraft): Promise<void> {
+    var operation: ItemOperation = draft.id > 0 ? 'update' : 'add';
+    return this.service.saveEvent(draft).then((event: IEventItem): Promise<any> => {
+      return this.service.generateSessionsForEvent(event, draft).then((summary: any): any => {
         return { event: event, summary: summary };
       });
     }).then((result: any): Promise<void> => {
       this.setState({
         draft: emptyDraft(this.state.user ? this.state.user.id : 0),
         message: result.event.ERTiming === 'anytime'
-          ? 'Saved ' + result.event.Title + '. Anytime training has no sessions or seat reservations.'
+          ? 'Saved ' + result.event.Title + '. Anytime events have no sessions or seat reservations.'
           : 'Saved ' + result.event.Title + '. Created ' + String(result.summary.created)
             + ' sessions; ' + String(result.summary.existing) + ' deterministic occurrences already existed.'
       });
       return this.publishCompletedOperation(operation, 'events', result.event.Id, 'saveEvent', result.event)
         .then((automation: IOperationResult): Promise<void> =>
           this.reload().then((): void => this.showAutomationErrors(automation)));
-    }).catch((error: any): void => this.setState({ loading: false, error: this.errorMessage(error) }));
+    });
   }
 
   private saveCapacity(session: ISessionItem): void {
@@ -1384,23 +1555,28 @@ export default class EventRegistration extends React.Component<IEventRegistratio
         title: event.Title,
         description: event.ERDescription || '',
         location: event.ERLocation || '',
+        locationType: event.ERLocationType || 'To Be Determined',
         organizerId: event.EROrganizerId || (this.state.user ? this.state.user.id : 0),
         status: event.ERStatus,
         registrationMode: event.ERRegistrationMode,
         recurrenceType: event.ERRecurrenceType,
         recurrenceInterval: event.ERRecurrenceInterval || 1,
         recurrenceDays: String(event.ERRecurrenceDays || '').split(',').filter(function(value: string): boolean { return !!value; }),
-        recurrenceUntil: event.ERRecurrenceUntil ? toInputValue(new Date(event.ERRecurrenceUntil)) : '',
-        registrationOpen: event.ERRegistrationOpen ? toInputValue(new Date(event.ERRegistrationOpen)) : '',
-        registrationClose: event.ERRegistrationClose ? toInputValue(new Date(event.ERRegistrationClose)) : '',
+        recurrenceUntil: event.ERRecurrenceUntil ? event.ERTimezone ? planningLocal(new Date(event.ERRecurrenceUntil), event.ERTimezone) : toInputValue(new Date(event.ERRecurrenceUntil)) : '',
+        registrationOpen: event.ERRegistrationOpen ? event.ERTimezone ? planningLocal(new Date(event.ERRegistrationOpen), event.ERTimezone) : toInputValue(new Date(event.ERRegistrationOpen)) : '',
+        registrationClose: event.ERRegistrationClose ? event.ERTimezone ? planningLocal(new Date(event.ERRegistrationClose), event.ERTimezone) : toInputValue(new Date(event.ERRegistrationClose)) : '',
         maxSeatsPerRegistration: event.ERMaxSeatsPerRegistration || 1,
-        firstStart: session ? toInputValue(new Date(session.ERStart)) : toInputValue(new Date()),
-        firstEnd: session ? toInputValue(new Date(session.EREnd)) : toInputValue(new Date(Date.now() + 3600000)),
+        firstStart: session ? event.ERTimezone ? planningLocal(new Date(session.ERStart), event.ERTimezone)
+          : toInputValue(new Date(session.ERStart)) : toInputValue(new Date()),
+        firstEnd: session ? event.ERTimezone ? planningLocal(new Date(session.EREnd), event.ERTimezone)
+          : toInputValue(new Date(session.EREnd)) : toInputValue(new Date(Date.now() + 3600000)),
         capacity: session ? session.ERCapacity : 20,
         waitlistCapacity: session ? session.ERWaitlistCapacity : 5,
         timing: event.ERTiming || 'scheduled', enrollment: event.EREnrollment || 'open',
         trainingEnabled: event.ERTrainingEnabled === true,
-        completeBy: event.ERCompleteBy ? toInputValue(new Date(event.ERCompleteBy)) : ''
+        planParentId: event.ERPlanParentId, generationKey: event.ERGenerationKey, planSnapshot: event.ERPlanSnapshot,
+        timezone: event.ERTimezone, allowUnregister: event.ERAllowUnregister,
+        completeBy: event.ERCompleteBy ? event.ERTimezone ? planningLocal(new Date(event.ERCompleteBy), event.ERTimezone) : toInputValue(new Date(event.ERCompleteBy)) : ''
       }
     });
   }
@@ -1413,7 +1589,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
     } else if (selected.length < max) {
       selected.push(id);
     } else {
-      this.setState({ error: 'This event permits at most ' + String(max) + ' named attendees.' });
+      this.setState({ error: 'This ' + (this.props.singularTerm || 'event') + ' permits at most ' + String(max) + ' named attendees.' });
       return;
     }
     this.setState({ selectedAttendeeIds: selected, error: '' });
@@ -1446,6 +1622,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
   }
 
   private tabButton(key: string, label: string, organizer: boolean): React.ReactNode {
+    label = this.eventCaption(label);
     var selected = organizer ? this.state.organizerTab === key : this.state.participantTab === key;
     return (
       <button type="button" className={styles.tab} role="tab" aria-selected={selected}
@@ -1454,7 +1631,12 @@ export default class EventRegistration extends React.Component<IEventRegistratio
           if (organizer) {
             this.setState({ organizerTab: key, selectedAttendeeIds: [] });
           } else {
-            this.setState({ participantTab: key, selectedAttendeeIds: [] });
+            this.setState({ participantTab: key, selectedAttendeeIds: [], error: '' }, (): void => {
+              if (key === 'owner') {
+                this.setState({ loading: true });
+                this.reload().catch((error: Error): void => this.setState({ loading: false, error: this.errorMessage(error) }));
+              }
+            });
           }
         }}>{label}</button>
     );
@@ -1466,8 +1648,10 @@ export default class EventRegistration extends React.Component<IEventRegistratio
     onClick: () => void,
     disabled?: boolean,
     secondary?: boolean,
-    danger?: boolean
+    danger?: boolean,
+    iconOnly?: boolean
   ): React.ReactNode {
+    label = this.eventCaption(label);
     var className = styles.button;
     if (secondary) {
       className += ' ' + styles.secondary;
@@ -1475,30 +1659,31 @@ export default class EventRegistration extends React.Component<IEventRegistratio
     if (danger) {
       className += ' ' + styles.danger;
     }
-    if (this.props.buttonDisplayMode === 'icon') {
+    if (iconOnly || this.props.buttonDisplayMode === 'icon') {
       className += ' ' + styles.commandButtonIconOnly;
     }
     return (
       <button type="button" className={className} title={label} aria-label={label}
         disabled={disabled === true} onClick={onClick}>
-        {this.renderCommandContent(iconName, label)}
+        {this.renderCommandContent(iconName, label, iconOnly)}
       </button>
     );
   }
 
-  private renderCommandContent(iconName: string, label: string): React.ReactNode {
-    if (this.props.buttonDisplayMode === 'text') {
+  private renderCommandContent(iconName: string, label: string, iconOnly?: boolean): React.ReactNode {
+    if (!iconOnly && this.props.buttonDisplayMode === 'text') {
       return label;
     }
     return (
       <span className={styles.commandContent}>
         <i className={'ms-Icon ms-Icon--' + iconName} aria-hidden="true"></i>
-        <span className={this.props.buttonDisplayMode === 'icon' ? styles.visuallyHidden : ''}>{label}</span>
+        <span className={iconOnly || this.props.buttonDisplayMode === 'icon' ? styles.visuallyHidden : ''}>{label}</span>
       </span>
     );
   }
 
   private textField(label: string, value: string, onChange: (value: string) => void): React.ReactNode {
+    label = this.eventCaption(label);
     return <div className={styles.field}><label>{label}</label><input aria-label={label} type="text" value={value || ''}
       onChange={(event: React.FormEvent<HTMLInputElement>): void => onChange((event.target as HTMLInputElement).value)} /></div>;
   }
@@ -1521,6 +1706,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
     options: Array<{ value: string; text: string }>,
     onChange: (value: string) => void
   ): React.ReactNode {
+    label = this.eventCaption(label);
     return (
       <div className={styles.field}><label>{label}</label>
         <select aria-label={label} value={value} onChange={(event: React.FormEvent<HTMLSelectElement>): void =>
@@ -1535,7 +1721,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
 
   private downloadCsv(): void {
     var header = ['Registration ID', 'Confirmation', 'Registration Status', 'Scope', 'Created', 'Registrant',
-      'Attendee', 'Attendee Email', 'Attendee Status', 'Event ID', 'Session ID', 'Slot ID'];
+      'Attendee', 'Attendee Email', 'Attendee Status', (this.props.singularTerm || 'Event') + ' ID', 'Session ID', 'Slot ID'];
     var rows: string[][] = [header];
     this.state.registrations.forEach((registration: IRegistrationItem): void => {
       var attendees = this.state.attendees.filter(function(attendee: IAttendeeItem): boolean {
@@ -1561,7 +1747,7 @@ export default class EventRegistration extends React.Component<IEventRegistratio
     var url = URL.createObjectURL(blob);
     var anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = 'event-registration-' + new Date().toISOString().slice(0, 10) + '.csv';
+    anchor.download = (this.props.singularTerm || 'Event').replace(/[^A-Za-z0-9_-]/g, '-') + '-registration-' + new Date().toISOString().slice(0, 10) + '.csv';
     document.body.appendChild(anchor);
     anchor.click();
     document.body.removeChild(anchor);
@@ -1590,5 +1776,21 @@ export default class EventRegistration extends React.Component<IEventRegistratio
     var message = error && (error.message || error.statusText) ? String(error.message || error.statusText) : String(error);
     console.error('[EventRegistration] ' + message);
     return message;
+  }
+
+  private eventCaption(label: string): string {
+    if (!this.props.singularTerm && !this.props.pluralTerm) { return label; }
+    var singular = this.props.singularTerm || 'Event'; var plural = this.props.pluralTerm || 'Events';
+    var captions: { [key: string]: string } = {
+      'Events': plural, 'Event': singular, 'Event details': singular + ' Details', 'Browse events': 'Browse ' + plural,
+      'Back to events': 'Back To ' + plural, 'Edit event': 'Edit ' + singular, 'Create event': 'Create ' + singular,
+      'Event Timing': singular + ' Timing', 'Event description': singular + ' Description',
+      'Event Description': singular + ' Description', 'Existing Events': 'Existing ' + plural,
+      'Save event and generate sessions': 'Save ' + singular + ' And Generate Sessions',
+      'Event ID': singular + ' ID', 'Event title': singular + ' Title', 'All events': 'All ' + plural,
+      'Event Filter': singular + ' Filter', 'Event filter': singular + ' Filter', 'Search events': 'Search ' + plural,
+      'All Events': 'All ' + plural, 'Event With Completion Tracking': singular + ' With Completion Tracking'
+    };
+    return captions[label] || label;
   }
 }
