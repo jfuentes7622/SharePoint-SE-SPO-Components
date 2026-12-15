@@ -149,6 +149,28 @@ describe('Event Registration field provisioning', function(): void {
     });
   });
 
+  it('adds only Location Type on upgrade without replacing the existing location column', function(): Promise<void> {
+    return service.provisionFields(0, result).then(function(): Promise<void> {
+      var events = fieldsByList[Object.keys(fieldsByList)[0]];
+      var existingLocation = events.ERLocation;
+      delete events.ERLocationType;
+      posts = [];
+      updates = [];
+      result = emptyResult();
+      return service.provisionFields(0, result).then(function(): void {
+        assert.deepEqual(result.errors, []);
+        assert.lengthOf(posts, 1);
+        assert.lengthOf(updates, 0);
+        var xml = posts[0].body.parameters.SchemaXml;
+        assert.include(xml, 'Name="ERLocationType"');
+        assert.include(xml, 'Type="Choice"');
+        assert.include(xml, 'Required="FALSE"');
+        assert.include(xml, '<Default>To Be Determined</Default>');
+        assert.strictEqual(events.ERLocation, existingLocation);
+      });
+    });
+  });
+
   it('repairs an existing unindexed lookup before enabling Restrict and is idempotent', function(): Promise<void> {
     var schema = { key: 'sessions', fields: [listSchemas[1].fields[0]] };
     var lookup = {
@@ -271,7 +293,9 @@ describe('Event Registration field provisioning', function(): void {
 
   it('retains required-field validation without modifying existing columns', function(): Promise<void> {
     var path = Object.keys(fieldsByList)[0];
-    var organizer = listSchemas[0].fields[2];
+    var organizer = listSchemas[0].fields.filter(function(field): boolean {
+      return field.internalName === 'EROrganizer';
+    })[0];
     fieldsByList[path].EROrganizer = { InternalName: 'EROrganizer', TypeAsString: 'User', Required: false };
     return service.ensureFields({ key: 'events', fields: [organizer] }, 0, result).then(function(): void {
       assert.fail('Expected required-field failure');

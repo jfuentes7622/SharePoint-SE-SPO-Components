@@ -11,6 +11,12 @@ export interface IEventRegistrationProps {
   spHttpClient: SPHttpClient;
   listPrefix: string;
   organizerGroupId: number;
+  ownerGroupId?: number;
+  singularTerm?: string;
+  pluralTerm?: string;
+  childSingularTerm?: string;
+  childPluralTerm?: string;
+  onListsInitialized?: () => void;
   buttonDisplayMode: string;
   enableDiagnostics: boolean;
   initialEventId: number;

@@ -108,6 +108,11 @@ describe('Event Registration training workflows', function(): void {
         var key = target.key + ':' + target.id;
         if (target.id) {
           assert.equal(headers['IF-MATCH'], '"' + (versions[key] || 1) + '"', 'Never use wildcard item updates');
+          if (headers['X-HTTP-Method'] === 'DELETE') {
+            writes.push({ target, headers });
+            tables[target.key] = tables[target.key].filter(function(candidate: any): boolean { return candidate.Id !== target.id; });
+            return Promise.resolve({ data: {} });
+          }
           var row = tables[target.key].filter(function(candidate: any): boolean { return candidate.Id === target.id; })[0];
           Object.keys(body).forEach(function(field: string): void { row[field] = body[field]; });
           versions[key] = (versions[key] || 1) + 1;
@@ -182,6 +187,66 @@ describe('Event Registration training workflows', function(): void {
     }).then(function(): Promise<any[]> { return service.getEligibleAttendees(true); }).then(function(rows: any[]): Promise<void> {
       return service.setEligibleAttendee(1, false, rows[0].etag);
     }).then(function(): void { assert.lengthOf(tables.eligible, 1); assert.isFalse(tables.eligible[0].ERActive); });
+  });
+
+  it('removes only an inactive roster entry without deleting bookings or training history', function(): Promise<void> {
+    restricted(); organizer = true; tables.eligible[0].ERActive = false;
+    seedAssignment();
+    tables.registrations.push({ Id: 2, ERRegistrantId: 1, ERStatus: 'confirmed' });
+    tables.attendees.push({ Id: 3, ERAttendeeId: 1, ERRegistrationId: 2, ERStatus: 'confirmed' });
+    var history = copy({ assignments: tables.assignments, registrations: tables.registrations, attendees: tables.attendees });
+    return service.removeEligibleAttendee(1, '"1"').then(function(): void {
+      assert.lengthOf(tables.eligible, 0);
+      assert.lengthOf(writes, 1);
+      assert.deepEqual(writes[0].target, { key: 'eligible', id: 1 });
+      assert.equal(writes[0].headers['X-HTTP-Method'], 'DELETE');
+      assert.equal(writes[0].headers['IF-MATCH'], '"1"');
+      assert.deepEqual({ assignments: tables.assignments, registrations: tables.registrations, attendees: tables.attendees }, history);
+    });
+  });
+
+  it('requires organizer access and deactivation before roster removal', function(): Promise<void> {
+    restricted();
+    return rejected(service.removeEligibleAttendee(1, '"1"'), 'authorized organizer').then(function(): Promise<void> {
+      assert.lengthOf(reads, 0);
+      organizer = true;
+      return rejected(service.removeEligibleAttendee(1, '"1"'), 'Deactivate');
+    }).then(function(): void {
+      assert.lengthOf(tables.eligible, 1);
+      assert.lengthOf(writes, 0);
+    });
+  });
+
+  it('rejects stale, missing and wildcard displayed roster ETags without deleting', function(): Promise<void> {
+    restricted(); organizer = true; tables.eligible[0].ERActive = false;
+    versions['eligible:1'] = 2;
+    return ['"1"', '', '*'].reduce(function(chain: Promise<void>, etag: string): Promise<void> {
+      return chain.then(function(): Promise<void> { return rejected(service.removeEligibleAttendee(1, etag), 'changed'); });
+    }, Promise.resolve()).then(function(): Promise<void> {
+      missingEtag = true;
+      return rejected(service.removeEligibleAttendee(1, '"2"'), 'exact item ETag');
+    }).then(function(): void {
+      assert.lengthOf(tables.eligible, 1);
+      assert.lengthOf(writes, 0);
+    });
+  });
+
+  it('keeps roster read and delete conflicts visible without retrying deletion', function(): Promise<void> {
+    restricted(); organizer = true; tables.eligible[0].ERActive = false;
+    readFailure = 'eligible';
+    var attempts = 0;
+    service.rest.post = function(): Promise<void> {
+      attempts++;
+      return Promise.reject(new Error('HTTP 412: roster entry changed after reading'));
+    };
+    return rejected(service.removeEligibleAttendee(1, '"1"'), 'Read failed').then(function(): Promise<void> {
+      assert.equal(attempts, 0);
+      readFailure = '';
+      return rejected(service.removeEligibleAttendee(1, '"1"'), 'HTTP 412');
+    }).then(function(): void {
+      assert.equal(attempts, 1);
+      assert.lengthOf(tables.eligible, 1);
+    });
   });
 
   it('rejects a stale shared policy rather than creating another singleton row', function(): Promise<void> {
@@ -351,7 +416,7 @@ describe('Event Registration training workflows', function(): void {
       bookings++; assert.equal(request.event.EREnrollment, 'assigned'); return Promise.resolve({});
     };
     var request = { event: { Id: 10, EREnrollment: 'open' }, session: { Id: 20 }, scope: 'perOccurrence', registrant: actor, attendees: [actor] };
-    return rejected(service.register(request), 'active training assignment').then(function(): Promise<any> {
+    return rejected(service.register(request), 'active assignment').then(function(): Promise<any> {
       seedAssignment(); return service.register(request);
     }).then(function(): Promise<void> {
       assert.equal(bookings, 1); restricted(); tables.eligible[0].ERActive = false;
@@ -392,7 +457,7 @@ describe('Event Registration training workflows', function(): void {
     var html = renderToStaticMarkup(component.render());
     assert.include(html, 'Safety Training'); assert.include(html, 'Anytime'); assert.notInclude(html, 'Availability loading');
     var editor = renderToStaticMarkup(component.renderEventsAdmin());
-    assert.include(editor, 'Complete By'); assert.include(editor, 'Save Anytime Training');
+    assert.include(editor, 'Complete By'); assert.include(editor, 'Save Anytime Event');
     assert.notInclude(editor, 'First session starts'); assert.notInclude(editor, 'Waitlist capacity');
     seedAssignment();
     component.state.assignments = [{ ...tables.assignments[0], EREvent: tables.events[0] }];

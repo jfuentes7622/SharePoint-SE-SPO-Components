@@ -4,13 +4,24 @@ SPFx 1.5.1 SharePoint events calendar powered by the free, MIT-licensed FullCale
 
 ## Current Version And Deployment
 
-- npm package: `1.1.11`; SharePoint solution/feature: `1.1.0.45`.
+- npm package: `1.1.13`; SharePoint solution/feature: `1.1.0.47`.
 - Package output: `sharepoint/solution/sps-calendar.sppkg`.
 
 Use isolated Node 10.24.1 / npm 6.14.12 and the [SPFx 1.5.1 baseline](../docs/SPFx-Version.md).
 Follow [deployment validation](../docs/Deployment.md) for root checks, fresh package
 inspection, central package copies and authorized SE-farm acceptance. Dated release
 notes below retain historical versions; validation is not deployment.
+
+### Cancelled Registration Events
+
+Registration session items retain their calendar placement with 50% opacity and
+a labelled cancellation icon when the session, its event, or the overall plan
+occurrence is cancelled. Older event lists without planning fields remain supported.
+Parent status is read from the session's native `EREvent` lookup target rather
+than assuming the session status was also updated. Status-read failures are shown
+as load errors, not silently treated as open. Cancelled clicks explain cancellation
+even when ordinary event details are disabled, and do not offer registration.
+Standalone registration links also explain cancelled events instead of an empty page.
 
 ## Visual example
 
@@ -29,6 +40,13 @@ This is a SharePoint Online demo screenshot, not evidence of deployment to
 SharePoint SE. The image is stored locally so readers need no tenant access.
 
 ## Registration Dialog and Clock Settings
+
+Solution/feature **1.1.0.46** (npm **1.1.12**) adds `IsDlg=1` only to the
+registration iframe URL. With Event Registration **1.3.3.1** or later, the
+embedded page hides SharePoint suite/site headers, navigation, page title, and
+page command bars while retaining the registration interface. The Calendar page
+and **Open Full Page** link retain their normal chrome and destination parameters.
+Deploy both updated packages; no list/schema changes are needed for this fix.
 
 Solution/feature **1.1.0.45** (npm **1.1.11**) selects the registration
 destination from the current site's pages instead of requiring a typed URL.

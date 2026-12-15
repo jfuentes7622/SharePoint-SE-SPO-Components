@@ -1,3 +1,7 @@
+import { EventLocationType } from '../models';
+
+export var eventLocationTypes: EventLocationType[] = ['Physical', 'Online', 'Hybrid', 'To Be Determined'];
+
 export interface IFieldSchema {
   internalName: string;
   displayName: string;
@@ -122,6 +126,7 @@ export var listSchemas: IListSchema[] = [
     fields: [
       note('ERDescription', 'Description'),
       text('ERLocation', 'Location'),
+      choice('ERLocationType', 'Location Type', eventLocationTypes, 'To Be Determined'),
       person('EROrganizer', 'Organizer', true),
       choice('ERStatus', 'Status', ['draft', 'open', 'closed', 'cancelled'], 'draft', true),
       choice('ERRegistrationMode', 'Registration Mode', ['perOccurrence', 'series'], 'perOccurrence', true),
@@ -135,7 +140,13 @@ export var listSchemas: IListSchema[] = [
       choice('ERTiming', 'Timing', ['scheduled', 'anytime'], 'scheduled'),
       choice('EREnrollment', 'Enrollment', ['open', 'assigned'], 'open'),
       booleanField('ERTrainingEnabled', 'Track Completion'),
-      dateField('ERCompleteBy', 'Complete By')
+      dateField('ERCompleteBy', 'Complete By'),
+      numberField('ERPlanParentId', 'Plan Parent ID'),
+      text('ERGenerationKey', 'Generation Key'),
+      note('ERPlanSnapshot', 'Plan Snapshot'),
+      text('ERTimezone', 'Timezone'),
+      booleanField('ERAllowUnregister', 'Allow Unregister'),
+      note('ERActionIntents', 'Pending Action Intents')
     ]
   },
   {
@@ -221,6 +232,26 @@ export var listSchemas: IListSchema[] = [
     ]
   },
   {
+    key: 'planningSettings', suffix: 'Planning Settings', description: 'Organizer runtime planning settings, mappings and terminology.',
+    fields: [uniqueText('ERRecordKey', 'Record Key'), note('ERJson', 'Settings JSON')]
+  },
+  {
+    key: 'plans', suffix: 'Plans', description: 'Append-only application-managed reusable plan revisions.',
+    fields: [uniqueText('ERRecordKey', 'Record Key'), note('ERJson', 'Plan JSON')]
+  },
+  {
+    key: 'planRuns', suffix: 'Plan Runs', description: 'Generation manifests and historical schedule snapshots.',
+    fields: [uniqueText('ERRecordKey', 'Record Key'), note('ERJson', 'Run JSON')]
+  },
+  {
+    key: 'planSeats', suffix: 'Plan Seats', description: 'ETag-claimed child seat allocations, privately scoped to assigned owners.',
+    fields: [uniqueText('ERRecordKey', 'Record Key'), note('ERJson', 'Seat JSON')]
+  },
+  {
+    key: 'participation', suffix: 'Participation', description: 'Private per-person overall and child participation, attendance and completion snapshots.',
+    fields: [uniqueText('ERRecordKey', 'Record Key'), note('ERJson', 'Participation JSON')]
+  },
+  {
     key: 'notifications',
     suffix: 'Notification Events',
     description: 'Power Automate contract; email is never sent by the web part.',
@@ -229,11 +260,15 @@ export var listSchemas: IListSchema[] = [
       lookup('ERSession', 'Session', 'sessions'),
       lookup('ERRegistration', 'Registration', 'registrations'),
       choice('ERNotificationType', 'Notification Type',
-        ['registrationConfirmed', 'registrationWaitlisted', 'registrationCancelled', 'waitlistPromoted'], 'registrationConfirmed', true),
+        ['registrationConfirmed', 'registrationWaitlisted', 'registrationCancelled', 'waitlistPromoted', 'workflowAction'], 'registrationConfirmed', true),
       note('ERRecipientEmails', 'Recipient Emails'),
       note('ERPayloadJson', 'Payload JSON'),
       booleanField('ERProcessed', 'Processed'),
-      note('ERErrorText', 'Error Text')
+      note('ERErrorText', 'Error Text'),
+      text('ERActionKey', 'Action Key'),
+      numberField('ERPayloadVersion', 'Payload Version'),
+      numberField('ERAttempts', 'Attempts'),
+      text('ERProcessingStatus', 'Processing Status')
     ]
   }
 ];

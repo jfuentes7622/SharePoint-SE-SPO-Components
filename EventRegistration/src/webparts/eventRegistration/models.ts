@@ -5,11 +5,14 @@ export interface IUserInfo {
   loginName?: string;
 }
 
+export type EventLocationType = 'Physical' | 'Online' | 'Hybrid' | 'To Be Determined';
+
 export interface IEventItem {
   Id: number;
   Title: string;
   ERDescription?: string;
   ERLocation?: string;
+  ERLocationType?: EventLocationType;
   EROrganizerId?: number;
   EROrganizer?: IUserInfo;
   ERStatus: string;
@@ -25,6 +28,12 @@ export interface IEventItem {
   EREnrollment?: 'open' | 'assigned';
   ERTrainingEnabled?: boolean;
   ERCompleteBy?: string;
+  ERPlanParentId?: number;
+  ERGenerationKey?: string;
+  ERPlanSnapshot?: string;
+  ERTimezone?: string;
+  ERAllowUnregister?: boolean;
+  ERActionIntents?: string;
 }
 
 export interface ISessionItem {
@@ -92,6 +101,7 @@ export interface IRegistrationRequest {
   attendees: IUserInfo[];
   scope: string;
   waitlistOnly?: boolean;
+  notificationEmail?: string;
 }
 
 export interface IAvailability {
@@ -115,6 +125,7 @@ export interface IEventDraft {
   title: string;
   description: string;
   location: string;
+  locationType?: EventLocationType;
   organizerId: number;
   status: string;
   registrationMode: string;
@@ -133,6 +144,11 @@ export interface IEventDraft {
   enrollment?: 'open' | 'assigned';
   trainingEnabled?: boolean;
   completeBy?: string;
+  planParentId?: number;
+  generationKey?: string;
+  planSnapshot?: string;
+  timezone?: string;
+  allowUnregister?: boolean;
 }
 
 export interface IAttendeePolicy {
@@ -154,7 +170,7 @@ export type TrainingStatus = 'notStarted' | 'inProgress' | 'submitted' | 'comple
 export interface ITrainingAssignment {
   Id: number;
   EREventId: number;
-  EREvent?: { Title: string; ERCompleteBy?: string; ERTiming?: string };
+  EREvent?: { Title: string; ERCompleteBy?: string; ERTiming?: string; EROrganizerId?: number };
   ERPersonId: number;
   ERPerson?: { Title: string; EMail?: string };
   ERRequired: boolean;
