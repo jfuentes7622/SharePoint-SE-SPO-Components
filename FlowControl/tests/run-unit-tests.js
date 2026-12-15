@@ -134,7 +134,7 @@ function rowControl(Type) {
   var value = Object.create(Type.prototype);
   value.props = { context: { instanceId: 'source-instance' }, listName: 'Tasks', enableDiagnostics: false,
     onSelectionChange: function () {} };
-  value.state = { editingItemId: 0, editingValues: {}, pendingNewAttachments: [],
+  value.state = { editingItemId: 0, editingValues: {}, pendingNewAttachments: [], documentQueue: [],
     selectedItemId: 42, selectedItemIds: [42], selectedMode: 'view' };
   value.getWebUrl = function () { return 'https://example.test/sites/test'; };
   value.loadRows = function () { return Promise.resolve(); };

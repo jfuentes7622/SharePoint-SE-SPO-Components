@@ -12,6 +12,19 @@ Follow [deployment validation](../docs/Deployment.md) for root checks, fresh pac
 inspection, central package copies and authorized SE-farm acceptance. Release-specific
 versions below identify when a change was introduced, not the currently installed app.
 
+### Component CI Tests
+
+Run `npm run test:unit` from ReportForms with Node 10.24.1 / npm 6.14.12.
+It runs the existing ReportForms List Control host regressions using this project's
+installed dependencies: discovery, ownership isolation, delayed mounting,
+filter forwarding and unmount cleanup. The shared runner still tests both
+ReportForms and DynamicForms when invoked without a project selector.
+
+The previous command referenced an undeclared `ts-node` and missing parser,
+validation, state-manager and value-mapper test files. Those suites are not
+present and are not claimed as coverage. The separate Node 22+ UI regressions
+and test-farm acceptance below remain necessary.
+
 ## Form and Field Clock Settings
 
 Solution/feature **1.0.0.93** (npm **1.0.63**) adds **Time Display Format** at

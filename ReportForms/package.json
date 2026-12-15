@@ -12,7 +12,7 @@
     "start": "gulp serve --nobrowser",
     "clean": "gulp clean",
     "test:config-io": "ts-node --project scripts/tsconfig.test.json scripts/config-io.test.ts",
-    "test:unit": "ts-node --project scripts/tsconfig.test.json scripts/odata-parser.test.ts && ts-node --project scripts/tsconfig.test.json scripts/validation-engine.test.ts && ts-node --project scripts/tsconfig.test.json scripts/form-state-manager.test.ts && ts-node --project scripts/tsconfig.test.json scripts/value-mapper.test.ts",
+    "test:unit": "node ../tests/listControlHost.test.js ReportForms",
     "test:gh-pages": "node scripts/gh-pages-smoke.test.js"
   },
   "dependencies": {
