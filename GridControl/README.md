@@ -4,13 +4,57 @@ SPFx 1.5.1 editable SharePoint grid for SharePoint Server Subscription Edition.
 
 ## Current Version And Deployment
 
-- npm package: `1.0.138`; SharePoint solution/feature: `1.0.0.138`.
+- npm package: `1.0.140`; SharePoint solution/feature: `1.0.0.140`.
 - Package output: `sharepoint/solution/sps-grid-control.sppkg`.
 
 Use isolated Node 10.24.1 / npm 6.14.12 and the [SPFx 1.5.1 baseline](../docs/SPFx-Version.md).
 Follow [deployment validation](../docs/Deployment.md) for root checks, fresh package
 inspection, central package copies and authorized SE-farm acceptance. Release-specific
 versions below identify when a change was introduced, not the currently installed app.
+
+## Independent Row Action Visibility
+
+Solution/feature **1.0.0.140** (npm **1.0.140**) adds **Show Edit Button** and
+**Show Add Attachments Button** to the web part's **Buttons** properties,
+alongside the existing Refresh, Add, Delete and History visibility settings.
+Both default to on, including existing pages with no saved values.
+
+Hide each row action independently. When no row actions are available, the
+empty **Actions** column is removed at either configured position. Active
+edits retain **Save** and **Cancel** and their column until the edit ends.
+History still requires list versioning, and permission checks still apply.
+These settings hide buttons; they do not grant or revoke SharePoint permissions.
+Row-action content is centered in text, icon/text and icon-only display modes.
+
+Hiding **Add Attachments** affects only that row button. Attachment counts,
+viewing and new-item attachment uploads remain unchanged. Other editing entry
+points are not disabled by hiding the **Edit** button.
+
+Run `node tests/controlMetadata.test.js` and `node tests/libraryRuntime.test.js`
+from the repository root with component dependencies. On SE/SPO, verify both
+action-column positions, each toggle and all-off, existing page defaults,
+read-only/versioning behavior, active edit completion, attachment viewing and
+new-item uploads. Local validation does not certify farm deployment.
+
+## Multi-Select Choice Ordering
+
+Solution/feature **1.0.0.139** (npm **1.0.139**) adds **Enable Selection
+Ordering** to Grid Designer's multi-select Choice columns. It stays off by
+default and reuses the lookup field's **Move Up**, **Move Down**, **Remove**
+and stacked/side-by-side **Selected Items Layout**. New selections append;
+missing saved choices remain visible and removable. Required, read-only,
+disabled and saving protections remain unchanged.
+
+The existing item-write path sends selected choice strings in their current
+sequence. This does not reorder SharePoint's available choices or grid rows,
+add columns, or change the already SE-compatible lookup-save serialization.
+Other clients or SharePoint itself may normalize multi-choice order; confirm
+persistence after a full reload on the target SE/SPO environment.
+
+Run `node --test tests/lookupOrdering.test.js` from the repository root with
+Node 22+ and both projects' dependencies. After authorized deployment, test
+new/edit rows and document metadata, both layouts, add/reorder/remove/clear,
+required/read-only fields, and saved/native column order after a full reload.
 
 ## Compact Ordered Selections
 

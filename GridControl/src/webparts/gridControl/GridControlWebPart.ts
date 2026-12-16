@@ -59,6 +59,8 @@ export interface IGridControlWebPartProps {
   matchingDocumentFolders?: boolean;
   libraryLoadingMode?: string;
   showAdd: boolean;
+  showEdit?: boolean;
+  showAddAttachments?: boolean;
   showDelete: boolean;
   showHistory?: boolean;
   actionButtonsPosition?: string;
@@ -350,6 +352,8 @@ export default class GridControlWebPart extends BaseClientSideWebPart<IGridContr
       matchingDocumentFolders: this.properties.matchingDocumentFolders === true,
       libraryLoadingMode: this.properties.libraryLoadingMode || (this.properties.matchingDocumentFolders === true ? 'recursive' : 'folder'),
       showAdd: this.properties.showAdd !== false,
+      showEdit: this.properties.showEdit !== false,
+      showAddAttachments: this.properties.showAddAttachments !== false,
       showDelete: this.properties.showDelete !== false,
       showHistory: this.properties.showHistory !== false,
       historyAvailable: this.isSelectedListVersioningEnabled(),
@@ -1353,6 +1357,14 @@ export default class GridControlWebPart extends BaseClientSideWebPart<IGridContr
                 PropertyPaneCheckbox('showAdd', {
                   text: strings.PropShowAddLabel,
                   checked: this.properties.showAdd !== false
+                }),
+                PropertyPaneCheckbox('showEdit', {
+                  text: strings.PropShowEditLabel,
+                  checked: this.properties.showEdit !== false
+                }),
+                PropertyPaneCheckbox('showAddAttachments', {
+                  text: strings.PropShowAddAttachmentsLabel,
+                  checked: this.properties.showAddAttachments !== false
                 }),
                 PropertyPaneCheckbox('showDelete', {
                   text: strings.PropShowDeleteLabel,

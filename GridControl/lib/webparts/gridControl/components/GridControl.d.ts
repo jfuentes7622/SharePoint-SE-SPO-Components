@@ -28,6 +28,8 @@ export interface IGridControlProps {
     matchingDocumentFolders?: boolean;
     libraryLoadingMode?: string;
     showAdd: boolean;
+    showEdit?: boolean;
+    showAddAttachments?: boolean;
     showDelete: boolean;
     showHistory: boolean;
     historyAvailable: boolean;
@@ -393,6 +395,7 @@ export declare class GridControl extends React.Component<IGridControlProps, IGri
     private deleteUploadedDocument(serverRelativeUrl);
     private getCreatedItemId(response);
     private renderNewAttachmentEditor();
+    private renderOrderedSelections(metadata, selectedValues, options?);
     private renderEditingControl(field);
     private renderEditingRow(displayFields, sourceRow, fieldsByKey, conditionalRules);
     private openVersionHistory(row);
@@ -417,6 +420,7 @@ export declare class GridControl extends React.Component<IGridControlProps, IGri
     private openAttachmentPicker(row);
     private handleAttachmentInputChange(event);
     private uploadAttachmentFiles(itemId, files);
+    private hasRowActionColumn(isReadOnly);
     private renderRowActionCell(row, isEditingRow, isReadOnly);
     private deleteSelected();
     private logDiagnostic(message);

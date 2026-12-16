@@ -2,7 +2,7 @@
 
 ## Current Version And Deployment
 
-- npm package: `1.0.58`; SharePoint solution/feature: `1.0.0.128`.
+- npm package: `1.0.60`; SharePoint solution/feature: `1.0.0.130`.
 - Package output: `sharepoint/solution/sps-dynamic-form.sppkg`.
 
 Use isolated Node 10.24.1 / npm 6.14.12 and the [SPFx 1.5.1 baseline](../docs/SPFx-Version.md).
@@ -24,6 +24,45 @@ engine modules no longer present in this project and use test configuration
 unsupported by TypeScript 2.4. Those engine suites are not claimed as coverage.
 The separate Node 22+ UI regressions and test-farm acceptance below remain
 necessary.
+
+## Multi-Select Choice Ordering
+
+Solution/feature **1.0.0.130** (npm **1.0.60**) extends **Enable Selection
+Ordering** to multi-select Choice fields. It stays off by default. Enable it
+in Form Designer to use the existing **Move Up**, **Move Down**, and **Remove**
+actions, with stacked or side-by-side **Selected Items Layout**. New selections
+append; missing saved choices remain visible and removable. Required,
+exclusive-choice, disabled and read-only protections are unchanged.
+
+The normal item write submits the selected choice strings in their current
+sequence. Available SharePoint choices are not reordered, and no companion
+column is added. The SE lookup-save fix below remains included. Other clients
+or SharePoint itself may normalize multi-choice order; persistence after a
+full reload must be confirmed on the target SE/SPO environment.
+
+Run `node --test tests/lookupOrdering.test.js` from the repository root with
+Node 22+ and both projects' dependencies. Test-farm acceptance must cover
+new/edit, add/reorder/remove/clear, both layouts, required/exclusive/read-only
+fields, a full save/reload and comparison with native column readback.
+
+## SE Multi-Value Lookup Saves
+
+Solution/feature **1.0.0.129** (npm **1.0.59**) sends item creates and updates
+as OData 3.0 verbose JSON with the list's resolved item entity type and typed
+collections, following Grid Control's existing item-write pattern. This fixes
+the incompatible request shape independently of **Enable Selection Ordering**.
+Selected lookup IDs retain their sequence; no schema or ordering setting changes.
+Multi-choice and multi-person values retain their collection formats. Failed
+writes are not replayed with different headers, and the submit error includes
+the HTTP status and SharePoint response even with diagnostics disabled.
+
+Run `node --test tests/lookupOrdering.test.js` from the repository root with
+Node 22+ and both projects' installed dependencies. Request-level regressions
+cover adding/clearing selections, ordering on/off, create/edit, collection
+formats and failure reporting; Grid Control uses its unchanged write path.
+After authorized test-farm deployment, repeat create/edit and full reload with
+ordering disabled and enabled on SE and SPO. Compare the selected IDs and their
+order with native list readback. Local checks do not certify farm acceptance.
 
 ## Compact Ordered Selections
 

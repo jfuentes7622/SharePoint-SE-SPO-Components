@@ -37,6 +37,8 @@ export interface IGridControlProps {
   matchingDocumentFolders?: boolean;
   libraryLoadingMode?: string;
   showAdd: boolean;
+  showEdit?: boolean;
+  showAddAttachments?: boolean;
   showDelete: boolean;
   showHistory: boolean;
   historyAvailable: boolean;
@@ -4165,6 +4167,42 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
       );
   }
 
+  private renderOrderedSelections(metadata: IGridFieldMetadata, selectedValues: string[], options: IGridLookupOption[] = []): JSX.Element {
+    var moveSelection = (index: number, offset: number): void => {
+      var nextValues = selectedValues.slice(0);
+      var movedValue = nextValues.splice(index, 1)[0];
+      nextValues.splice(index + offset, 0, movedValue);
+      this.updateEditingValue(metadata.internalName, nextValues);
+    };
+    return (
+      <div className="gc-ordered-lookup">
+        {selectedValues.length === 0 && <div>{strings.LookupOrderEmpty}</div>}
+        <ol aria-label={metadata.title + ' - ' + strings.LookupSelectedItems} aria-live="polite">
+          {selectedValues.map((selectedValue: string, index: number) => {
+            var selectedOption = options.filter(function(option: IGridLookupOption) { return String(option.id) === selectedValue; })[0];
+            var selectedText = selectedOption ? selectedOption.text : selectedValue;
+            return <li key={selectedValue}>
+              <div>
+                <span>{selectedText}</span>
+                <div className="gc-lookup-order-actions">
+                  <button type="button" className={this.getCommandButtonClass(undefined, true)} disabled={this.state.saving || index === 0}
+                    title={strings.LookupMoveUp + ': ' + selectedText} aria-label={strings.LookupMoveUp + ': ' + selectedText}
+                    onClick={() => moveSelection(index, -1)}>{this.renderCommandContent('ChevronUp', strings.LookupMoveUp, true)}</button>
+                  <button type="button" className={this.getCommandButtonClass(undefined, true)} disabled={this.state.saving || index === selectedValues.length - 1}
+                    title={strings.LookupMoveDown + ': ' + selectedText} aria-label={strings.LookupMoveDown + ': ' + selectedText}
+                    onClick={() => moveSelection(index, 1)}>{this.renderCommandContent('ChevronDown', strings.LookupMoveDown, true)}</button>
+                  <button type="button" className={this.getCommandButtonClass(undefined, true)} disabled={this.state.saving}
+                    title={strings.LookupRemove + ': ' + selectedText} aria-label={strings.LookupRemove + ': ' + selectedText}
+                    onClick={() => this.updateEditingValue(metadata.internalName, selectedValues.filter(function(value: string) { return value !== selectedValue; }))}>{this.renderCommandContent('Cancel', strings.LookupRemove, true)}</button>
+                </div>
+              </div>
+            </li>;
+          })}
+        </ol>
+      </div>
+    );
+  }
+
   private renderEditingControl(field: IListFieldDefinition): JSX.Element | null {
     var metadata = this.getGridFieldMetadata(field);
     if (metadata && this.getGridSchemaField(metadata.internalName) && this.getGridSchemaField(metadata.internalName).generatedValue) {
@@ -4208,8 +4246,11 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
       );
     } else if (metadata.typeAsString === 'MultiChoice') {
       var selectedChoices = Array.isArray(value) ? value : [];
+      var choiceSelectionOrderingEnabled = config.enableSelectionOrdering === true;
       control = (
         <div title={metadata.description}>
+          <div className={choiceSelectionOrderingEnabled && config.selectionOrderingLayout === 'sideBySide' ? 'gc-lookup-selection-side-by-side' : undefined}>
+            <div>
           {metadata.choices.map((choice: string) => (
             <label key={choice} style={{ display: 'block' }}>
               <input type="checkbox" checked={selectedChoices.indexOf(choice) >= 0} onChange={(ev) => {
@@ -4221,6 +4262,9 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
               }} /> {choice}
             </label>
           ))}
+            </div>
+            {choiceSelectionOrderingEnabled && this.renderOrderedSelections(metadata, selectedChoices)}
+          </div>
         </div>
       );
     } else if (metadata.typeAsString === 'Lookup' || metadata.typeAsString === 'LookupMulti'
@@ -4229,12 +4273,6 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
       if (metadata.allowMultiple) {
         var selectedLookupIds = Array.isArray(value) ? value.map(function(entry: any) { return String(entry); }) : [];
         var lookupSelectionOrderingEnabled = config.enableSelectionOrdering === true && (metadata.typeAsString === 'Lookup' || metadata.typeAsString === 'LookupMulti');
-        var moveLookupSelection = (index: number, offset: number): void => {
-          var nextIds = selectedLookupIds.slice(0);
-          var movedId = nextIds.splice(index, 1)[0];
-          nextIds.splice(index + offset, 0, movedId);
-          this.updateEditingValue(metadata.internalName, nextIds);
-        };
         control = (
           <div title={metadata.description}>
             <div className={lookupSelectionOrderingEnabled && config.selectionOrderingLayout === 'sideBySide' ? 'gc-lookup-selection-side-by-side' : undefined}>
@@ -4252,33 +4290,7 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
               </label>
             ))}
               </div>
-            {lookupSelectionOrderingEnabled && (
-              <div className="gc-ordered-lookup">
-                {selectedLookupIds.length === 0 && <div>{strings.LookupOrderEmpty}</div>}
-                <ol aria-label={metadata.title + ' - ' + strings.LookupSelectedItems} aria-live="polite">
-                  {selectedLookupIds.map((selectedId: string, index: number) => {
-                    var selectedOption = lookupOptions.filter(function(option: IGridLookupOption) { return String(option.id) === selectedId; })[0];
-                    var selectedText = selectedOption ? selectedOption.text : selectedId;
-                    return <li key={selectedId}>
-                      <div>
-                        <span>{selectedText}</span>
-                        <div className="gc-lookup-order-actions">
-                          <button type="button" className={this.getCommandButtonClass(undefined, true)} disabled={this.state.saving || index === 0}
-                            title={strings.LookupMoveUp + ': ' + selectedText} aria-label={strings.LookupMoveUp + ': ' + selectedText}
-                            onClick={() => moveLookupSelection(index, -1)}>{this.renderCommandContent('ChevronUp', strings.LookupMoveUp, true)}</button>
-                          <button type="button" className={this.getCommandButtonClass(undefined, true)} disabled={this.state.saving || index === selectedLookupIds.length - 1}
-                            title={strings.LookupMoveDown + ': ' + selectedText} aria-label={strings.LookupMoveDown + ': ' + selectedText}
-                            onClick={() => moveLookupSelection(index, 1)}>{this.renderCommandContent('ChevronDown', strings.LookupMoveDown, true)}</button>
-                          <button type="button" className={this.getCommandButtonClass(undefined, true)} disabled={this.state.saving}
-                            title={strings.LookupRemove + ': ' + selectedText} aria-label={strings.LookupRemove + ': ' + selectedText}
-                            onClick={() => this.updateEditingValue(metadata.internalName, selectedLookupIds.filter(function(id: string) { return id !== selectedId; }))}>{this.renderCommandContent('Cancel', strings.LookupRemove, true)}</button>
-                        </div>
-                      </div>
-                    </li>;
-                  })}
-                </ol>
-              </div>
-            )}
+            {lookupSelectionOrderingEnabled && this.renderOrderedSelections(metadata, selectedLookupIds, lookupOptions)}
             </div>
           </div>
         );
@@ -4732,10 +4744,17 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
     return failedNames;
   }
 
+  private hasRowActionColumn(isReadOnly: boolean): boolean {
+    return this.state.editingItemId >= 0
+      || (!isReadOnly && (this.props.showEdit !== false
+        || (this.props.showAddAttachments !== false && this.hasAttachmentsField())))
+      || (this.props.showHistory !== false && this.props.historyAvailable);
+  }
+
   private renderRowActionCell(row: any, isEditingRow: boolean, isReadOnly: boolean): JSX.Element {
     return (
       <td className="gc-row-actions">
-        {!isReadOnly && (
+        {!isReadOnly && this.props.showEdit !== false && (
           <button
             type="button"
             className={this.getCommandButtonClass()}
@@ -4750,7 +4769,7 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
             {this.renderCommandContent('Edit', strings.RuntimeEdit)}
           </button>
         )}
-        {!isReadOnly && this.hasAttachmentsField() && (
+        {!isReadOnly && this.props.showAddAttachments !== false && this.hasAttachmentsField() && (
           <button
             type="button"
             className={this.getCommandButtonClass()}
@@ -6030,7 +6049,7 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
   ): JSX.Element {
     var rowItemId = this.getRowItemId(row);
     var isSelected = rowItemId > 0 && rowItemId === this.state.selectedItemId;
-    var showRowActions = !isReadOnly || (this.props.showHistory !== false && this.props.historyAvailable);
+    var showRowActions = this.hasRowActionColumn(isReadOnly);
     var conditionalStyle = this.getConditionalStyleForRow(row, fieldsByKey, conditionalRules);
     if (this.state.editingItemId === rowItemId) {
       return React.cloneElement(this.renderEditingRow(displayFields, row, fieldsByKey, conditionalRules), { key: String(rowItemId) });
@@ -6210,7 +6229,7 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
       return this.isItemChecked(this.getRowItemId(row));
     });
     var conditionalRules = this.parseConditionalStyleRules();
-    var showRowActions = !isReadOnly || (this.props.showHistory !== false && this.props.historyAvailable);
+    var showRowActions = this.hasRowActionColumn(isReadOnly);
     var hasActiveFilters = Object.keys(this.state.columnFilters || {}).length > 0;
     var displayFields = this.getDisplayFields();
     var totalColumnCount = displayFields.length

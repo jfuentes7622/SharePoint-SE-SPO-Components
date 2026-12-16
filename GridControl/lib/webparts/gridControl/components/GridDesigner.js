@@ -1121,7 +1121,8 @@ var GridDesigner = (function (_super) {
                 React.createElement("input", { type: "checkbox", checked: field.readOnly === true || !!field.generatedValue, disabled: !!field.generatedValue, onChange: function (ev) { return _this.updateSelectedField(function (next) { next.readOnly = ev.currentTarget.checked; }); } }),
                 " Read only"),
             this.renderGeneratedValue(field),
-            field.type === 'lookup' && sharePointType === 'lookupmulti' && React.createElement("div", null,
+            ((field.type === 'lookup' && sharePointType === 'lookupmulti')
+                || (field.type === 'multiselect' && sharePointType === 'multichoice')) && React.createElement("div", null,
                 React.createElement("label", { className: "gd-check" },
                     React.createElement("input", { type: "checkbox", checked: config.enableSelectionOrdering === true, onChange: function (ev) { return _this.updateConfig('enableSelectionOrdering', ev.currentTarget.checked); } }),
                     " ",
