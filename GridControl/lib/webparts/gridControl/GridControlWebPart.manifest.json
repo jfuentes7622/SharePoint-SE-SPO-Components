@@ -38,6 +38,8 @@
         "excludeFromTabs": false,
         "showRefresh": true,
         "showAdd": true,
+        "showEdit": true,
+        "showAddAttachments": true,
         "showDelete": true,
         "showHistory": true,
         "actionButtonsPosition": "beginning",

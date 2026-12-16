@@ -1435,6 +1435,7 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
       response = await this.props.context.spHttpClient.get(url, SPHttpClient.configurations.v1, {
         headers: {
           Accept: 'application/json;odata=verbose',
+          'OData-Version': '3.0',
           'Cache-Control': 'no-cache, no-store',
           Pragma: 'no-cache'
         }
@@ -1472,59 +1473,43 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
     return response;
   }
 
-  private async postWithAcceptFallback(url: string, payload: any, baseHeaders?: { [key: string]: string }): Promise<any> {
-    var headers = this.cloneHeaders(baseHeaders);
-    if (!headers['Content-Type']) {
-      headers['Content-Type'] = 'application/json; charset=utf-8';
+  private async loadListItemEntityTypeName(listName: string): Promise<string> {
+    var endpoint = this.getWebUrl() + "/_api/web/lists/getByTitle('" + escapeODataText(listName)
+      + "')?$select=ListItemEntityTypeFullName";
+    var response = await this.getWithAcceptFallback(endpoint);
+    if (!response.ok) {
+      throw new Error(await this.logSubmitFailure(response, 'Resolve list item entity type', listName, {}));
     }
+    var data = await response.json();
+    var source = data && data.d ? data.d : data;
+    var entityTypeName = String(source && source.ListItemEntityTypeFullName || '');
+    if (!entityTypeName) {
+      throw new Error('SharePoint did not return ListItemEntityTypeFullName for list ' + listName + '.');
+    }
+    return entityTypeName;
+  }
 
-    var body = JSON.stringify(payload || {});
-    this.logDiagnostic('REST request: POST ' + url + ' payloadKeys=' + Object.keys(payload || {}).join(','));
+  private async postItem(listName: string, url: string, payload: any, baseHeaders?: { [key: string]: string }): Promise<any> {
+    var entityTypeName = await this.loadListItemEntityTypeName(listName);
+    var verbosePayload: any = {};
+    for (var key in payload) {
+      if (Object.prototype.hasOwnProperty.call(payload, key)) {
+        verbosePayload[key] = Array.isArray(payload[key])
+          ? { __metadata: { type: 'Collection(Edm.String)' }, results: payload[key] }
+          : payload[key];
+      }
+    }
+    verbosePayload.__metadata = { type: entityTypeName };
+    var headers = this.cloneHeaders(baseHeaders);
+    headers.Accept = 'application/json;odata=verbose';
+    headers['Content-Type'] = 'application/json;odata=verbose;charset=utf-8';
+    headers['OData-Version'] = '3.0';
+    this.logDiagnostic('REST request: POST ' + url + ' payloadKeys=' + Object.keys(payload).join(','));
     var response = await this.props.context.spHttpClient.post(url, SPHttpClient.configurations.v1, {
       headers: headers,
-      body: body,
+      body: JSON.stringify(verbosePayload),
     });
     this.logDiagnostic('REST response: POST ' + url + ' -> HTTP ' + String(response.status) + ' ' + response.statusText);
-
-    if (!response.ok) {
-      this.logDiagnostic('REST retry (verbose): POST ' + url);
-      var verboseHeaders = this.cloneHeaders(baseHeaders);
-      verboseHeaders.Accept = 'application/json;odata=verbose';
-      verboseHeaders['Content-Type'] = 'application/json;odata=verbose';
-      response = await this.props.context.spHttpClient.post(url, SPHttpClient.configurations.v1, {
-        headers: verboseHeaders,
-        body: body,
-      });
-      this.logDiagnostic('REST response (verbose): POST ' + url + ' -> HTTP '
-        + String(response.status) + ' ' + response.statusText);
-    }
-
-    if (!response.ok) {
-      this.logDiagnostic('REST retry (minimalmetadata): POST ' + url);
-      var minimalHeaders = this.cloneHeaders(baseHeaders);
-      minimalHeaders.Accept = 'application/json;odata=minimalmetadata';
-      minimalHeaders['Content-Type'] = 'application/json;odata=minimalmetadata';
-      response = await this.props.context.spHttpClient.post(url, SPHttpClient.configurations.v1, {
-        headers: minimalHeaders,
-        body: body,
-      });
-      this.logDiagnostic('REST response (minimalmetadata): POST ' + url + ' -> HTTP '
-        + String(response.status) + ' ' + response.statusText);
-    }
-
-    if (!response.ok) {
-      this.logDiagnostic('REST retry (nometadata): POST ' + url);
-      var noMetadataHeaders = this.cloneHeaders(baseHeaders);
-      noMetadataHeaders.Accept = 'application/json;odata=nometadata';
-      noMetadataHeaders['Content-Type'] = 'application/json;odata=nometadata';
-      response = await this.props.context.spHttpClient.post(url, SPHttpClient.configurations.v1, {
-        headers: noMetadataHeaders,
-        body: body,
-      });
-      this.logDiagnostic('REST response (nometadata): POST ' + url + ' -> HTTP '
-        + String(response.status) + ' ' + response.statusText);
-    }
-
     return response;
   }
 
@@ -2422,19 +2407,22 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
     }
   }
 
-  private async logSubmitFailure(response: any, action: string, listName: string, payload: any): Promise<void> {
+  private async logSubmitFailure(response: any, action: string, listName: string, payload: any): Promise<string> {
     var details = '';
     try {
       details = await response.text();
-    } catch (_error) {
-      details = '';
+    } catch (error) {
+      console.error('[SharePointDynamicForm] Unable to read the failed SharePoint response:', error);
     }
-
+    var message = action + ' failed. HTTP ' + response.status + ' ' + String(response.statusText || '')
+      + (details ? ': ' + details : '');
+    console.error('[SharePointDynamicForm] ' + message);
     this.logDiagnostic(
       action + ' failed for list "' + listName + '". Status=' + response.status + ' ' + response.statusText
       + '; Payload=' + JSON.stringify(payload)
       + (details ? '; Response=' + details : '')
     );
+    return message;
   }
 
   private getPendingAttachments(fieldId: string): File[] {
@@ -3261,13 +3249,13 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
 
   private async createItem(listName: string, payload: any): Promise<number> {
     console.log('[SharePointDynamicForm] createItem START - List: ' + listName + ', Payload: ', payload);
-    var response = await this.postWithAcceptFallback(
+    var response = await this.postItem(
+      listName,
       this.getWebUrl() + "/_api/web/lists/getByTitle('" + escapeODataText(listName) + "')/items",
       payload
     );
     if (!response.ok) {
-      await this.logSubmitFailure(response, 'Create item', listName, payload);
-      throw new Error(strings.FormSubmitFailedDefault);
+      throw new Error(await this.logSubmitFailure(response, 'Create item', listName, payload));
     }
     var createdItemId = this.getCreatedItemId(await response.json());
     console.log('[SharePointDynamicForm] createItem SUCCESS - New item ID: ' + createdItemId);
@@ -3276,7 +3264,8 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
 
   private async updateItem(listName: string, itemId: number, payload: any): Promise<void> {
     console.log('[SharePointDynamicForm] updateItem START - List: ' + listName + ', ItemId: ' + itemId + ', Payload: ', payload);
-    var response = await this.postWithAcceptFallback(
+    var response = await this.postItem(
+      listName,
       this.getWebUrl() + "/_api/web/lists/getByTitle('" + escapeODataText(listName) + "')/items(" + itemId + ')',
       payload,
       {
@@ -3285,8 +3274,7 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
       }
     );
     if (!response.ok) {
-      await this.logSubmitFailure(response, 'Update item', listName, payload);
-      throw new Error(strings.FormSubmitFailedDefault);
+      throw new Error(await this.logSubmitFailure(response, 'Update item', listName, payload));
     }
     console.log('[SharePointDynamicForm] updateItem SUCCESS - ItemId: ' + itemId);
   }
@@ -3600,6 +3588,42 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
   private isFieldConditionallyDisabled(field: FormField): boolean {
     var rules = this.getMatchingConditionalRules(field, 'disable');
     return rules.length > 0 && rules[rules.length - 1].disabled !== false;
+  }
+
+  private renderOrderedSelections(field: FormField, selectedValues: string[], disabled: boolean, options: ISelectOption[] = []): JSX.Element {
+    var moveSelection = (index: number, offset: number): void => {
+      var nextValues = selectedValues.slice(0);
+      var movedValue = nextValues.splice(index, 1)[0];
+      nextValues.splice(index + offset, 0, movedValue);
+      this.setFieldValue(field.id, nextValues);
+    };
+    return (
+      <div className={styles.orderedLookup}>
+        {selectedValues.length === 0 && <div>{strings.LookupOrderEmpty}</div>}
+        <ol aria-label={field.label + ' - ' + strings.LookupSelectedItems} aria-live="polite">
+          {selectedValues.map((selectedValue, index) => {
+            var selectedOption = options.find(function(option) { return option.key === selectedValue; });
+            var selectedText = selectedOption ? selectedOption.text : selectedValue;
+            return <li key={selectedValue}>
+              <div>
+                <span>{selectedText}</span>
+                <div className={styles.lookupOrderActions}>
+                  <button type="button" disabled={disabled || this.state.isSubmitting || index === 0}
+                    title={strings.LookupMoveUp + ': ' + selectedText} aria-label={strings.LookupMoveUp + ': ' + selectedText}
+                    onClick={() => moveSelection(index, -1)}><i className="ms-Icon ms-Icon--ChevronUp" aria-hidden="true"></i></button>
+                  <button type="button" disabled={disabled || this.state.isSubmitting || index === selectedValues.length - 1}
+                    title={strings.LookupMoveDown + ': ' + selectedText} aria-label={strings.LookupMoveDown + ': ' + selectedText}
+                    onClick={() => moveSelection(index, 1)}><i className="ms-Icon ms-Icon--ChevronDown" aria-hidden="true"></i></button>
+                  <button type="button" disabled={disabled || this.state.isSubmitting}
+                    title={strings.LookupRemove + ': ' + selectedText} aria-label={strings.LookupRemove + ': ' + selectedText}
+                    onClick={() => this.setFieldValue(field.id, this.updateExclusiveMultiChoiceSelection(field, selectedValues, selectedValue, false))}><i className="ms-Icon ms-Icon--Cancel" aria-hidden="true"></i></button>
+                </div>
+              </div>
+            </li>;
+          })}
+        </ol>
+      </div>
+    );
   }
 
   private renderField(field: FormField): JSX.Element | null {
@@ -4042,12 +4066,6 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
           var lookupSelectionOrderingEnabled = field.config && field.config.enableSelectionOrdering === true;
           var lookupExclusiveChoiceValue = this.getExclusiveChoiceValue(field);
           var lookupExclusiveLocked = this.isExclusiveChoiceLocked(field, selectedLookupValues);
-          var moveLookupSelection = (index: number, offset: number): void => {
-            var nextValues = selectedLookupValues.slice(0);
-            var movedValue = nextValues.splice(index, 1)[0];
-            nextValues.splice(index + offset, 0, movedValue);
-            this.setFieldValue(field.id, nextValues);
-          };
           return (
             <div style={fieldWrapperStyle}>
               <div style={Object.assign({ marginBottom: '10px' }, labelStyle)}>{field.label}{this.renderDescriptionIcon(description)}</div>
@@ -4072,33 +4090,7 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
                 );
               })}
                 </div>
-              {lookupSelectionOrderingEnabled && (
-                <div className={styles.orderedLookup}>
-                  {selectedLookupValues.length === 0 && <div>{strings.LookupOrderEmpty}</div>}
-                  <ol aria-label={field.label + ' - ' + strings.LookupSelectedItems} aria-live="polite">
-                    {selectedLookupValues.map((selectedId, index) => {
-                      var selectedOption = lookupOptions.find(function(option) { return option.key === selectedId; });
-                      var selectedText = selectedOption ? selectedOption.text : selectedId;
-                      return <li key={selectedId}>
-                        <div>
-                          <span>{selectedText}</span>
-                          <div className={styles.lookupOrderActions}>
-                            <button type="button" disabled={disabled || this.state.isSubmitting || index === 0}
-                              title={strings.LookupMoveUp + ': ' + selectedText} aria-label={strings.LookupMoveUp + ': ' + selectedText}
-                              onClick={() => moveLookupSelection(index, -1)}><i className="ms-Icon ms-Icon--ChevronUp" aria-hidden="true"></i></button>
-                            <button type="button" disabled={disabled || this.state.isSubmitting || index === selectedLookupValues.length - 1}
-                              title={strings.LookupMoveDown + ': ' + selectedText} aria-label={strings.LookupMoveDown + ': ' + selectedText}
-                              onClick={() => moveLookupSelection(index, 1)}><i className="ms-Icon ms-Icon--ChevronDown" aria-hidden="true"></i></button>
-                            <button type="button" disabled={disabled || this.state.isSubmitting}
-                              title={strings.LookupRemove + ': ' + selectedText} aria-label={strings.LookupRemove + ': ' + selectedText}
-                              onClick={() => this.setFieldValue(field.id, this.updateExclusiveMultiChoiceSelection(field, selectedLookupValues, selectedId, false))}><i className="ms-Icon ms-Icon--Cancel" aria-hidden="true"></i></button>
-                          </div>
-                        </div>
-                      </li>;
-                    })}
-                  </ol>
-                </div>
-              )}
+              {lookupSelectionOrderingEnabled && this.renderOrderedSelections(field, selectedLookupValues, disabled, lookupOptions)}
               </div>
               {lookupExclusiveChoiceValue && <div style={{ marginTop: '6px', fontSize: '12px', color: '#605e5c' }}>Exclusive value: {lookupExclusiveChoiceValue}</div>}
               {this.renderFieldHelpAndError(description, errorMessage)}
@@ -4157,9 +4149,12 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
         var choices = field.config && field.config.choices ? field.config.choices : [];
         var exclusiveChoiceValue = this.getExclusiveChoiceValue(field);
         var multiSelectExclusiveLocked = this.isExclusiveChoiceLocked(field, selectedValues);
+        var choiceSelectionOrderingEnabled = field.config && field.config.enableSelectionOrdering === true;
         return (
           <div style={fieldWrapperStyle}>
             <div style={Object.assign({ marginBottom: '10px' }, labelStyle)}>{field.label}{this.renderDescriptionIcon(description)}</div>
+            <div className={choiceSelectionOrderingEnabled && field.config.selectionOrderingLayout === 'sideBySide' ? styles.lookupSelectionSideBySide : undefined}>
+              <div>
             {choices.map((choice) => {
               var checked = selectedValues.indexOf(choice) >= 0;
               var disabledChoice = disabled || (multiSelectExclusiveLocked && choice !== exclusiveChoiceValue);
@@ -4178,6 +4173,9 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
                 </label>
               );
             })}
+              </div>
+              {choiceSelectionOrderingEnabled && this.renderOrderedSelections(field, selectedValues, disabled)}
+            </div>
             {this.renderFieldHelpAndError(description, errorMessage)}
           </div>
         );

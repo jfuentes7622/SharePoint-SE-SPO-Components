@@ -2379,6 +2379,42 @@ export class FormDesigner extends React.Component<FormDesignerProps, FormDesigne
             </div>
           )}
 
+          {(field.type === 'multiselect' || (field.type === 'lookup' && field.config && field.config.allowMultiple)) && (
+            <div>
+              <label className={styles.designerCheckboxRow}>
+                <input type="checkbox" checked={field.config && field.config.enableSelectionOrdering === true}
+                  onChange={(ev) => {
+                    var enabled = ev.currentTarget.checked;
+                    this.updateSelectedField(function(nextField) {
+                      nextField.config = nextField.config || {};
+                      nextField.config.enableSelectionOrdering = enabled;
+                      return nextField;
+                    });
+                  }} /> {strings.LookupOrderEnable}
+              </label>
+              <div className={styles.designerPanelHint}>{strings.LookupOrderHelp}</div>
+              {field.config && field.config.enableSelectionOrdering === true && (
+                <div>
+                  <label className={styles.designerFormLabel}>{strings.LookupOrderLayout}</label>
+                  <select className={styles.designerInput}
+                    value={field.config.selectionOrderingLayout === 'sideBySide' ? 'sideBySide' : 'stacked'}
+                    title={strings.LookupOrderLayout}
+                    onChange={(ev) => {
+                      var layout: 'stacked' | 'sideBySide' = ev.currentTarget.value === 'sideBySide' ? 'sideBySide' : 'stacked';
+                      this.updateSelectedField(function(nextField) {
+                        nextField.config = nextField.config || {};
+                        nextField.config.selectionOrderingLayout = layout;
+                        return nextField;
+                      });
+                    }}>
+                    <option value="stacked">{strings.LookupOrderLayoutStacked}</option>
+                    <option value="sideBySide">{strings.LookupOrderLayoutSideBySide}</option>
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
+
           {field.type === 'multiselect' && (
             <div>
               <label className={styles.designerFormLabel}>{strings.PropertyPanelExclusiveChoiceValue}</label>
@@ -2438,37 +2474,6 @@ export class FormDesigner extends React.Component<FormDesignerProps, FormDesigne
               )}
               {field.config && field.config.allowMultiple && (
                 <div>
-                  <label className={styles.designerCheckboxRow}>
-                    <input type="checkbox" checked={field.config.enableSelectionOrdering === true}
-                      onChange={(ev) => {
-                        var enabled = ev.currentTarget.checked;
-                        this.updateSelectedField(function(nextField) {
-                          nextField.config = nextField.config || {};
-                          nextField.config.enableSelectionOrdering = enabled;
-                          return nextField;
-                        });
-                      }} /> {strings.LookupOrderEnable}
-                  </label>
-                  <div className={styles.designerPanelHint}>{strings.LookupOrderHelp}</div>
-                  {field.config.enableSelectionOrdering === true && (
-                    <div>
-                      <label className={styles.designerFormLabel}>{strings.LookupOrderLayout}</label>
-                      <select className={styles.designerInput}
-                        value={field.config.selectionOrderingLayout === 'sideBySide' ? 'sideBySide' : 'stacked'}
-                        title={strings.LookupOrderLayout}
-                        onChange={(ev) => {
-                          var layout: 'stacked' | 'sideBySide' = ev.currentTarget.value === 'sideBySide' ? 'sideBySide' : 'stacked';
-                          this.updateSelectedField(function(nextField) {
-                            nextField.config = nextField.config || {};
-                            nextField.config.selectionOrderingLayout = layout;
-                            return nextField;
-                          });
-                        }}>
-                        <option value="stacked">{strings.LookupOrderLayoutStacked}</option>
-                        <option value="sideBySide">{strings.LookupOrderLayoutSideBySide}</option>
-                      </select>
-                    </div>
-                  )}
                   <label className={styles.designerFormLabel}>{strings.PropertyPanelExclusiveChoiceValue}</label>
                   <input
                     className={styles.designerInput}

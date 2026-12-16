@@ -32,6 +32,8 @@ export interface IGridControlWebPartProps {
     matchingDocumentFolders?: boolean;
     libraryLoadingMode?: string;
     showAdd: boolean;
+    showEdit?: boolean;
+    showAddAttachments?: boolean;
     showDelete: boolean;
     showHistory?: boolean;
     actionButtonsPosition?: string;

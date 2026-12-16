@@ -1,12 +1,12 @@
 define([], function() {
   return {
     "LookupOrderEnable": "Enable Selection Ordering",
-    "LookupOrderHelp": "Show selected lookup values in their saved order and use Move Up or Move Down to change that order. Off by default. This changes selection order, not how lookup choices are sorted.",
+    "LookupOrderHelp": "Show selected values in their saved order and use Move Up or Move Down to change that order. Off by default. This changes selection order, not how available choices are sorted.",
     "LookupOrderLayout": "Selected Items Layout",
     "LookupOrderLayoutStacked": "Below Choices (Stacked)",
     "LookupOrderLayoutSideBySide": "Right Of Choices (Side By Side)",
     "LookupSelectedItems": "Selected Items",
-    "LookupOrderEmpty": "Select lookup values to arrange them here.",
+    "LookupOrderEmpty": "Select values to arrange them here.",
     "LookupMoveUp": "Move Up",
     "LookupMoveDown": "Move Down",
     "LookupRemove": "Remove",

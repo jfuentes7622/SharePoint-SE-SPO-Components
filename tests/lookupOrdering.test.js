@@ -12,13 +12,14 @@ function nodes(node) {
   if (Array.isArray(node)) { return node.flatMap(nodes); }
   return [node].concat(nodes(node.props && node.props.children));
 }
-function fixture(project) {
+function fixture(project, multiChoice = false) {
   const root = path.join(__dirname, '..', project);
   const ts = require(path.join(root, 'node_modules', 'typescript'));
   const React = require(path.join(root, 'node_modules', 'react'));
   const server = require(path.join(root, 'node_modules', 'react-dom', 'server'));
   const document = require(path.join(root, 'node_modules', 'jsdom')).jsdom('<html><body></body></html>');
   const window = document.defaultView;
+  const errors = [];
   const grid = project === 'GridControl';
   const base = path.join(root, 'src', 'webparts', grid ? 'gridControl' : 'sharePointDynamicForm');
   let strings;
@@ -31,7 +32,7 @@ function fixture(project) {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES5, jsx: ts.JsxEmit.React }
     }).outputText, {
       exports, window, document, DOMParser: window.DOMParser,
-      console: { log() {}, warn() {}, error: console.error },
+      console: { log() {}, warn() {}, error(...args) { errors.push(args); } },
       require(name) {
         if (name === 'react') { return React; }
         if (name.endsWith('WebPartStrings')) { return strings; }
@@ -68,8 +69,10 @@ function fixture(project) {
     };
     return component;
   }
-  const field = { id: 'main', fieldName: 'Main', label: 'Main', type: 'lookup', sharePointType: 'LookupMulti',
-    config: { allowMultiple: true } };
+  const choices = ['First', 'Second', 'Third'];
+  const field = { id: 'main', fieldName: 'Main', label: 'Main',
+    type: multiChoice ? 'multiselect' : 'lookup', sharePointType: multiChoice ? 'MultiChoice' : 'LookupMulti',
+    config: multiChoice ? { choices } : { allowMultiple: true } };
   const schema = { id: 'test', name: 'Test', listName: 'SubList', steps: [{ id: 'step', title: 'Main', fields: [field] }] };
   const props = { context: { instanceId: 'fixture', pageContext: { web: { absoluteUrl: 'https://example.test' } } },
     listName: 'SubList', mode: 'new', enableDiagnostics: false, gridSchemaJson: JSON.stringify(schema),
@@ -77,15 +80,15 @@ function fixture(project) {
   const Runtime = load(path.join(base, 'components', grid ? 'GridControl.tsx' : 'SharePointDynamicForm.tsx'))[
     grid ? 'GridControl' : 'SharePointDynamicFormContainer'];
   const c = synchronous(new Runtime(props));
-  const metadata = { internalName: 'Main', title: 'Main', typeAsString: 'LookupMulti', allowMultiple: true,
-    required: false, readOnly: false, hidden: false, choices: [] };
+  const metadata = { internalName: 'Main', title: 'Main', typeAsString: multiChoice ? 'MultiChoice' : 'LookupMulti',
+    allowMultiple: !multiChoice, required: false, readOnly: false, hidden: false, choices: multiChoice ? choices : [] };
   const options = [{ id: 1, text: 'First' }, { id: 2, text: 'Second' }, { id: 3, text: 'Third' }];
   Object.assign(c.state, grid ? {
     accessLoading: false, hasReadAccess: true, hasEditAccess: true, fields: [{ Name: 'Main', DisplayName: 'Main' }],
     fieldMetadataByName: { main: metadata }, lookupOptionsByField: { main: options }, editingItemId: 0,
-    editingValues: { Main: ['3', '1'] }
+    editingValues: { Main: multiChoice ? ['Third', 'First'] : ['3', '1'] }
   } : {
-    schema, loading: false, values: { main: ['3', '1'] },
+    schema, loading: false, values: { main: multiChoice ? ['Third', 'First'] : ['3', '1'] },
     lookupOptions: { main: options.map(option => ({ Id: option.id, Title: option.text })) }
   });
   function configure(enabled) {
@@ -101,7 +104,7 @@ function fixture(project) {
     .map(item => nodes(item).find(node => node.type === 'span').props.children);
   const action = label => nodes(tree()).find(node => node.type === 'button' && node.props['aria-label'] === label);
   return { c, grid, field, schema, props, metadata, configure, tree, values, setValues, payload, selected, selectedLabels, action,
-    load, base, synchronous, strings, markup: element => server.renderToStaticMarkup(element) };
+    load, base, synchronous, strings, errors, markup: element => server.renderToStaticMarkup(element) };
 }
 
 for (const project of ['DynamicForms', 'GridControl']) {
@@ -229,7 +232,7 @@ for (const project of ['DynamicForms', 'GridControl']) {
       f.c.state.isSubmitting = false;
     }
     f.setValues([]);
-    assert.match(f.markup(f.tree()), /Select lookup values to arrange/);
+    assert.ok(f.markup(f.tree()).includes(f.strings.LookupOrderEmpty));
     if (f.grid) {
       f.metadata.required = true;
       assert.ok(f.c.validateEditingValues().Main);
@@ -240,8 +243,9 @@ for (const project of ['DynamicForms', 'GridControl']) {
     assert.deepEqual(json(f.payload().MainId.results || f.payload().MainId), []);
   });
 
-  test(project + ' designer persists ordering and layout while leaving unrelated lookup settings intact', () => {
-    const f = fixture(project);
+  for (const multiChoice of [false, true]) {
+  test(project + ' designer persists ordering and layout for ' + (multiChoice ? 'Choice' : 'Lookup') + ' fields', () => {
+    const f = fixture(project, multiChoice);
     const Designer = f.load(path.join(f.base, 'components', f.grid ? 'GridDesigner.tsx' : 'FormDesigner.tsx'))[
       f.grid ? 'GridDesigner' : 'FormDesigner'];
     let saved;
@@ -268,7 +272,8 @@ for (const project of ['DynamicForms', 'GridControl']) {
     else { saved = json(props.schema); }
     assert.equal(saved.steps[0].fields[0].config.enableSelectionOrdering, true);
     assert.equal(saved.steps[0].fields[0].config.selectionOrderingLayout, 'sideBySide');
-    assert.equal(saved.steps[0].fields[0].config.allowMultiple, true);
+    if (multiChoice) { assert.deepEqual(saved.steps[0].fields[0].config.choices, ['First', 'Second', 'Third']); }
+    else { assert.equal(saved.steps[0].fields[0].config.allowMultiple, true); }
     toggle().props.onChange({ currentTarget: { checked: false } });
     assert.equal(toggle().props.checked, false);
     assert.equal(layout(), undefined);
@@ -280,6 +285,7 @@ for (const project of ['DynamicForms', 'GridControl']) {
     const reopenedEditor = f.grid ? reopened.renderFieldEditor() : reopened.renderFieldEditor(reopenedProps.schema.steps[0].fields[0]);
     assert.equal(nodes(reopenedEditor).find(node => node.type === 'select' && node.props.title === f.strings.LookupOrderLayout).props.value, 'sideBySide');
   });
+  }
 
   test(project + ' sends the reordered ID sequence through existing create/edit REST payloads and hydrates it unchanged', async () => {
     const f = fixture(project);
@@ -306,7 +312,9 @@ for (const project of ['DynamicForms', 'GridControl']) {
       }
       f.setValues(f.c.normalizeEditingValue({ results: [1, 3] }, f.metadata));
     } else {
-      f.props.context.spHttpClient = { post: async (url, config, options) => {
+      f.props.context.spHttpClient = {
+        get: async () => ({ ok: true, json: async () => ({ d: { ListItemEntityTypeFullName: 'SP.Data.SubListListItem' } }) }),
+        post: async (url, config, options) => {
         writes.push({ url, body: JSON.parse(options.body), headers: options.headers });
         return { ok: true, status: 200, json: async () => ({ Id: 8 }) };
       } };
@@ -323,7 +331,254 @@ for (const project of ['DynamicForms', 'GridControl']) {
     assert.equal(writes[1].headers['X-HTTP-Method'], 'MERGE');
     assert.deepEqual(f.selectedLabels(), ['First', 'Third']);
   });
+
+  test(project + ' writes added and cleared lookup selections with SE-compatible requests, ordering on or off', async () => {
+    for (const enabled of [false, true]) {
+      const f = fixture(project);
+      f.configure(enabled);
+      const writes = [];
+      f.props.context.spHttpClient = {
+        get: async url => {
+          assert.match(url, /\?\$select=ListItemEntityTypeFullName$/);
+          return { ok: true, json: async () => ({ d: { ListItemEntityTypeFullName: 'SP.Data.SubListListItem' } }) };
+        },
+        post: async (url, config, options) => {
+          const body = JSON.parse(options.body);
+          const compatible = options.headers['OData-Version'] === '3.0'
+            && options.headers.Accept === 'application/json;odata=verbose'
+            && options.headers['Content-Type'].includes('odata=verbose')
+            && body.__metadata && body.__metadata.type === 'SP.Data.SubListListItem'
+            && body.MainId && Array.isArray(body.MainId.results);
+          writes.push({ url, body, headers: options.headers });
+          return { ok: !!compatible, status: compatible ? 200 : 400, statusText: compatible ? 'OK' : 'Bad Request',
+            text: async () => 'Invalid item or collection metadata',
+            json: async () => ({ d: { Id: 8 } }), clone() { return this; } };
+        }
+      };
+      nodes(f.tree()).find(node => node.type === 'input' && !node.props.checked)
+        .props.onChange({ currentTarget: { checked: true } });
+      if (enabled) { f.action('Move Up: Second').props.onClick(); }
+      const expectedIds = enabled ? [3, 2, 1] : [3, 1, 2];
+      if (f.grid) {
+        f.c.loadRows = async () => {};
+        await f.c.saveEditingRow();
+        assert.equal(f.c.state.error, null);
+        f.c.state.editingItemId = 8;
+        f.setValues([]);
+        await f.c.saveEditingRow();
+        assert.equal(f.c.state.error, null);
+      } else {
+        assert.equal(await f.c.createItem('SubList', f.payload()), 8);
+        f.setValues([]);
+        await f.c.updateItem('SubList', 8, f.payload());
+      }
+      assert.equal(writes.length, 2, 'Each save must make one write, without replaying failures');
+      assert.deepEqual(writes[0].body.MainId.results, expectedIds);
+      assert.deepEqual(writes[1].body.MainId.results, []);
+      assert.equal(writes[1].headers['X-HTTP-Method'], 'MERGE');
+      assert.equal(writes[1].headers['IF-MATCH'], '*');
+    }
+  });
+
+  test(project + ' Choice ordering is optional and reuses compact actions in both layouts', () => {
+    const f = fixture(project, true);
+    assert.equal(f.selected(), undefined);
+    for (const layout of ['stacked', 'sideBySide']) {
+      f.setValues(['Third', 'First']);
+      f.field.config.selectionOrderingLayout = layout;
+      f.configure(true);
+      assert.deepEqual(f.selectedLabels(), ['Third', 'First']);
+      assert.equal(f.action('Move Up: Third').props.disabled, true);
+      assert.equal(f.action('Move Down: First').props.disabled, true);
+      f.action('Move Down: Third').props.onClick();
+      assert.deepEqual(json(f.values()), ['First', 'Third']);
+      nodes(f.tree()).find(node => node.type === 'input' && !node.props.checked)
+        .props.onChange({ currentTarget: { checked: true } });
+      assert.deepEqual(json(f.values()), ['First', 'Third', 'Second']);
+      f.action('Move Up: Second').props.onClick();
+      f.action('Remove: Third').props.onClick();
+      assert.deepEqual(json(f.payload().Main), ['First', 'Second']);
+      assert.deepEqual(json(f.field.config.choices), ['First', 'Second', 'Third']);
+      const sideBySide = nodes(f.tree()).find(node =>
+        /lookupSelectionSideBySide|gc-lookup-selection-side-by-side/.test(node.props && node.props.className || ''));
+      assert.equal(!!sideBySide, layout === 'sideBySide');
+      for (const mode of ['text', 'iconText', 'icon']) {
+        f.props.buttonDisplayMode = mode;
+        const buttons = nodes(f.tree()).filter(node => node.type === 'button');
+        assert.equal(buttons.length, 6);
+        for (const button of buttons) {
+          assert.equal(button.props.title, button.props['aria-label']);
+          assert.ok(nodes(button).some(node => node.type === 'i' && node.props['aria-hidden'] === 'true'));
+        }
+      }
+      const longChoice = 'A Selected Choice With A Long Descriptive Name';
+      f.setValues(['First', longChoice]);
+      snapshots.push('<section class="layout"><h2>' + project + ' - Choice, ' + layout + '</h2>' + f.markup(f.tree()) + '</section>');
+      snapshots.push('<section class="narrow"><h2>' + project + ' - Choice, ' + layout + ', Narrow</h2>' + f.markup(f.tree()) + '</section>');
+    }
+    f.configure(false);
+    assert.equal(f.selected(), undefined);
+  });
+
+  test(project + ' Choice ordering preserves missing values, required validation and save/read-only protections', () => {
+    const f = fixture(project, true);
+    f.configure(true);
+    f.setValues(['Third', 'Retired Choice', 'First']);
+    f.action('Move Up: Retired Choice').props.onClick();
+    assert.deepEqual(json(f.payload().Main), ['Retired Choice', 'Third', 'First']);
+    f.action('Remove: Retired Choice').props.onClick();
+    assert.deepEqual(json(f.values()), ['Third', 'First']);
+    if (f.grid) {
+      f.c.state.saving = true;
+      assert.ok(nodes(f.tree()).filter(node => node.type === 'button').every(node => node.props.disabled));
+      f.c.state.saving = false;
+      for (const protection of ['readOnly', 'disabled']) {
+        f.field[protection] = true; f.configure(true);
+        assert.equal(f.tree(), null);
+        delete f.field[protection];
+      }
+      f.configure(true);
+      f.metadata.required = true;
+    } else {
+      for (const protection of ['readOnly', 'disabled', 'view', 'submitting', 'conditional']) {
+        f.field.readOnly = protection === 'readOnly';
+        f.field.disabled = protection === 'disabled';
+        f.props.mode = protection === 'view' ? 'view' : 'new';
+        f.c.state.resolvedItemId = protection === 'view' ? 8 : 0;
+        f.c.state.isSubmitting = protection === 'submitting';
+        f.schema.conditionalRules = protection === 'conditional'
+          ? [{ id: 'disable', sourceField: 'Main', operator: 'contains', value: 'Third', targetField: 'Main', action: 'disable' }] : [];
+        assert.ok(nodes(f.tree()).filter(node => node.type === 'button').every(node => node.props.disabled), protection);
+      }
+      f.c.state.isSubmitting = false;
+      f.schema.conditionalRules = [];
+      f.field.required = true;
+    }
+    f.setValues([]);
+    assert.ok(f.markup(f.tree()).includes(f.strings.LookupOrderEmpty));
+    assert.ok(f.grid ? f.c.validateEditingValues().Main : f.c.validateForm(f.schema).fieldErrors.main);
+    assert.deepEqual(json(f.payload().Main), []);
+  });
+
+  test(project + ' Choice create/edit requests carry reordered strings and hydrate in returned order', async () => {
+    const f = fixture(project, true);
+    f.configure(true);
+    f.action('Move Up: First').props.onClick();
+    let stored;
+    const writes = [];
+    f.props.context.spHttpClient = {
+      get: async () => ({ ok: true, json: async () => ({ d: { ListItemEntityTypeFullName: 'SP.Data.SubListListItem' } }) }),
+      post: async (url, config, options) => {
+        const body = JSON.parse(options.body);
+        assert.equal(options.headers['OData-Version'], '3.0');
+        assert.deepEqual(body.Main.__metadata, { type: 'Collection(Edm.String)' });
+        stored = body.Main.results;
+        writes.push(stored);
+        return { ok: true, status: 200, json: async () => ({ d: { Id: 8 } }), clone() { return this; } };
+      }
+    };
+    const hydrate = () => {
+      if (f.grid) { f.setValues(f.c.normalizeEditingValue({ results: stored }, f.metadata)); }
+      else { f.c.state.values = f.c.mapItemToValues(f.schema, { Main: { results: stored } }, {}); }
+    };
+    if (f.grid) {
+      f.c.loadRows = async () => {};
+      await f.c.saveEditingRow();
+      assert.equal(f.c.state.error, null);
+      f.c.state.editingItemId = 8;
+    } else {
+      assert.equal(await f.c.createItem('SubList', f.payload()), 8);
+    }
+    hydrate();
+    assert.deepEqual(f.selectedLabels(), ['First', 'Third']);
+    f.action('Remove: First').props.onClick();
+    if (f.grid) {
+      await f.c.saveEditingRow();
+      assert.equal(f.c.state.error, null);
+    } else {
+      await f.c.updateItem('SubList', 8, f.payload());
+    }
+    hydrate();
+    assert.deepEqual(f.selectedLabels(), ['Third']);
+    assert.deepEqual(writes, [['First', 'Third'], ['Third']]);
+  });
 }
+
+test('Dynamic Forms ordered Choice selections retain exclusive-value locking', () => {
+  const f = fixture('DynamicForms', true);
+  f.configure(true);
+  f.field.config.exclusiveChoiceValue = 'Second';
+  nodes(f.tree()).find(node => node.type === 'input' && !node.props.checked)
+    .props.onChange({ currentTarget: { checked: true } });
+  assert.deepEqual(json(f.values()), ['Second']);
+  assert.equal(nodes(f.tree()).filter(node => node.type === 'input' && node.props.disabled).length, 2);
+  f.action('Remove: Second').props.onClick();
+  assert.deepEqual(json(f.values()), []);
+  assert.equal(nodes(f.tree()).filter(node => node.type === 'input' && node.props.disabled).length, 0);
+});
+
+test('Dynamic Forms verbose writes retain multi-choice, people, linked lookup and scalar values', async () => {
+  const f = fixture('DynamicForms');
+  f.schema.steps[0].fields.push(
+    { id: 'choices', fieldName: 'Choices', type: 'multiselect' },
+    { id: 'people', fieldName: 'People', type: 'person', config: { allowMultiple: true } },
+    { id: 'title', fieldName: 'Title', type: 'text' }
+  );
+  Object.assign(f.c.state.values, { choices: ['Blue', 'Red'], people: ['7', '2'], title: 'Unchanged' });
+  Object.assign(f.props, { useDynamicValueAsFilter: true, linkedFieldTarget: 'Parent', linkedFieldValue: 9 });
+  f.c._listFieldInternalNameLookup.parent = 'Parent';
+  f.c._listFieldTypeLookup.parent = 'lookupmulti';
+  const payload = f.payload();
+  f.props.context.spHttpClient = {
+    get: async url => {
+      assert.ok(url.includes("getByTitle('O''Brien')"));
+      return { ok: true, json: async () => ({ ListItemEntityTypeFullName: 'SP.Data.CustomListItem' }) };
+    },
+    post: async (url, config, options) => {
+      const body = JSON.parse(options.body);
+      assert.equal(body.__metadata.type, 'SP.Data.CustomListItem');
+      assert.deepEqual(body.Choices, { __metadata: { type: 'Collection(Edm.String)' }, results: ['Blue', 'Red'] });
+      assert.deepEqual(body.PeopleId.results, [7, 2]);
+      assert.deepEqual(body.ParentId.results, [9]);
+      assert.equal(body.Title, 'Unchanged');
+      return { ok: true, json: async () => ({ d: { Id: 8 } }) };
+    }
+  };
+  assert.equal(await f.c.createItem("O'Brien", payload), 8);
+  assert.deepEqual(json(payload.Choices), ['Blue', 'Red'], 'Do not mutate the source payload');
+});
+
+test('Dynamic Forms exposes SharePoint submit errors with diagnostics off and never retries a failed write', async () => {
+  const f = fixture('DynamicForms');
+  f.props.mode = 'edit';
+  f.props.enableDynamicDiagnostics = false;
+  Object.assign(f.c.state, { resolvedItemId: 8, canEditRecords: true });
+  let writes = 0;
+  f.props.context.spHttpClient = {
+    get: async () => ({ ok: true, json: async () => ({ d: { ListItemEntityTypeFullName: 'SP.Data.SubListListItem' } }) }),
+    post: async () => {
+      writes++;
+      return { ok: false, status: 400, statusText: 'Bad Request',
+        text: async () => '{"error":{"message":{"value":"Lookup value does not exist."}}}' };
+    }
+  };
+  await f.c.handleSubmit();
+  assert.equal(writes, 1);
+  assert.match(f.c.state.submitError, /400/);
+  assert.match(f.c.state.submitError, /Lookup value does not exist/);
+  assert.equal(f.c.state.submitSuccess, null);
+  assert.equal(f.c.state.isSubmitting, false);
+  assert.ok(f.errors.some(entry => entry.join(' ').includes('Lookup value does not exist')));
+});
+
+test('Dynamic Forms blocks writes when the list item entity type is unavailable', async () => {
+  const f = fixture('DynamicForms');
+  f.props.context.spHttpClient = {
+    get: async () => ({ ok: true, json: async () => ({ d: {} }) }),
+    post: async () => { assert.fail('Do not write an item with missing entity metadata'); }
+  };
+  await assert.rejects(() => f.c.createItem('SubList', f.payload()), /ListItemEntityTypeFullName/);
+});
 
 test('Dynamic Forms discovers LookupMulti metadata as a multi-value lookup and renders ordering after adding the field', async () => {
   for (const verbose of [false, true]) {

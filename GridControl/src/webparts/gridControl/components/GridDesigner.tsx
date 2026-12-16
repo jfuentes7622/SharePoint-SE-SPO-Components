@@ -1045,7 +1045,8 @@ export class GridDesigner extends React.Component<IGridDesignerProps, IGridDesig
         <label className="gd-check"><input type="checkbox" checked={field.required === true || field.sharePointRequired === true} disabled={field.sharePointRequired === true} onChange={(ev) => this.updateSelectedField(function(next) { next.required = ev.currentTarget.checked; })} /> {field.sharePointRequired === true ? 'Required by SharePoint' : 'Required'}</label>
         <label className="gd-check"><input type="checkbox" checked={field.readOnly === true || !!field.generatedValue} disabled={!!field.generatedValue} onChange={(ev) => this.updateSelectedField(function(next) { next.readOnly = ev.currentTarget.checked; })} /> Read only</label>
         {this.renderGeneratedValue(field)}
-        {field.type === 'lookup' && sharePointType === 'lookupmulti' && <div>
+        {((field.type === 'lookup' && sharePointType === 'lookupmulti')
+          || (field.type === 'multiselect' && sharePointType === 'multichoice')) && <div>
           <label className="gd-check"><input type="checkbox" checked={config.enableSelectionOrdering === true}
             onChange={(ev) => this.updateConfig('enableSelectionOrdering', ev.currentTarget.checked)} /> {strings.LookupOrderEnable}</label>
           <div className="gd-hint">{strings.LookupOrderHelp}</div>

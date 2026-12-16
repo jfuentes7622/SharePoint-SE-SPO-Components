@@ -251,6 +251,8 @@ declare interface IGridControlWebPartStrings {
   PropConditionalStyleSummaryConditionCountPrefix: string;
   PropShowRefreshLabel: string;
   PropShowAddLabel: string;
+  PropShowEditLabel: string;
+  PropShowAddAttachmentsLabel: string;
   PropShowDeleteLabel: string;
   PropShowHistoryLabel: string;
   PropShowHistoryVersioningDisabledNote: string;

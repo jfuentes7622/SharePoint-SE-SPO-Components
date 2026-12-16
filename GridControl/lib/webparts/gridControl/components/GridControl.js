@@ -4340,6 +4340,29 @@ var GridControl = (function (_super) {
                 return React.createElement("div", { className: "gc-new-attachment-name", key: file.name + '-' + String(index) }, file.name);
             })));
     };
+    GridControl.prototype.renderOrderedSelections = function (metadata, selectedValues, options) {
+        var _this = this;
+        if (options === void 0) { options = []; }
+        var moveSelection = function (index, offset) {
+            var nextValues = selectedValues.slice(0);
+            var movedValue = nextValues.splice(index, 1)[0];
+            nextValues.splice(index + offset, 0, movedValue);
+            _this.updateEditingValue(metadata.internalName, nextValues);
+        };
+        return (React.createElement("div", { className: "gc-ordered-lookup" },
+            selectedValues.length === 0 && React.createElement("div", null, strings.LookupOrderEmpty),
+            React.createElement("ol", { "aria-label": metadata.title + ' - ' + strings.LookupSelectedItems, "aria-live": "polite" }, selectedValues.map(function (selectedValue, index) {
+                var selectedOption = options.filter(function (option) { return String(option.id) === selectedValue; })[0];
+                var selectedText = selectedOption ? selectedOption.text : selectedValue;
+                return React.createElement("li", { key: selectedValue },
+                    React.createElement("div", null,
+                        React.createElement("span", null, selectedText),
+                        React.createElement("div", { className: "gc-lookup-order-actions" },
+                            React.createElement("button", { type: "button", className: _this.getCommandButtonClass(undefined, true), disabled: _this.state.saving || index === 0, title: strings.LookupMoveUp + ': ' + selectedText, "aria-label": strings.LookupMoveUp + ': ' + selectedText, onClick: function () { return moveSelection(index, -1); } }, _this.renderCommandContent('ChevronUp', strings.LookupMoveUp, true)),
+                            React.createElement("button", { type: "button", className: _this.getCommandButtonClass(undefined, true), disabled: _this.state.saving || index === selectedValues.length - 1, title: strings.LookupMoveDown + ': ' + selectedText, "aria-label": strings.LookupMoveDown + ': ' + selectedText, onClick: function () { return moveSelection(index, 1); } }, _this.renderCommandContent('ChevronDown', strings.LookupMoveDown, true)),
+                            React.createElement("button", { type: "button", className: _this.getCommandButtonClass(undefined, true), disabled: _this.state.saving, title: strings.LookupRemove + ': ' + selectedText, "aria-label": strings.LookupRemove + ': ' + selectedText, onClick: function () { return _this.updateEditingValue(metadata.internalName, selectedValues.filter(function (value) { return value !== selectedValue; })); } }, _this.renderCommandContent('Cancel', strings.LookupRemove, true)))));
+            }))));
+    };
     GridControl.prototype.renderEditingControl = function (field) {
         var _this = this;
         var metadata = this.getGridFieldMetadata(field);
@@ -4375,20 +4398,24 @@ var GridControl = (function (_super) {
         }
         else if (metadata.typeAsString === 'MultiChoice') {
             var selectedChoices = Array.isArray(value) ? value : [];
-            control = (React.createElement("div", { title: metadata.description }, metadata.choices.map(function (choice) { return (React.createElement("label", { key: choice, style: { display: 'block' } },
-                React.createElement("input", { type: "checkbox", checked: selectedChoices.indexOf(choice) >= 0, onChange: function (ev) {
-                        var nextChoices = selectedChoices.slice(0);
-                        var choiceIndex = nextChoices.indexOf(choice);
-                        if (ev.currentTarget.checked && choiceIndex < 0) {
-                            nextChoices.push(choice);
-                        }
-                        else if (!ev.currentTarget.checked && choiceIndex >= 0) {
-                            nextChoices.splice(choiceIndex, 1);
-                        }
-                        _this.updateEditingValue(metadata.internalName, nextChoices);
-                    } }),
-                " ",
-                choice)); })));
+            var choiceSelectionOrderingEnabled = config.enableSelectionOrdering === true;
+            control = (React.createElement("div", { title: metadata.description },
+                React.createElement("div", { className: choiceSelectionOrderingEnabled && config.selectionOrderingLayout === 'sideBySide' ? 'gc-lookup-selection-side-by-side' : undefined },
+                    React.createElement("div", null, metadata.choices.map(function (choice) { return (React.createElement("label", { key: choice, style: { display: 'block' } },
+                        React.createElement("input", { type: "checkbox", checked: selectedChoices.indexOf(choice) >= 0, onChange: function (ev) {
+                                var nextChoices = selectedChoices.slice(0);
+                                var choiceIndex = nextChoices.indexOf(choice);
+                                if (ev.currentTarget.checked && choiceIndex < 0) {
+                                    nextChoices.push(choice);
+                                }
+                                else if (!ev.currentTarget.checked && choiceIndex >= 0) {
+                                    nextChoices.splice(choiceIndex, 1);
+                                }
+                                _this.updateEditingValue(metadata.internalName, nextChoices);
+                            } }),
+                        " ",
+                        choice)); })),
+                    choiceSelectionOrderingEnabled && this.renderOrderedSelections(metadata, selectedChoices))));
         }
         else if (metadata.typeAsString === 'Lookup' || metadata.typeAsString === 'LookupMulti'
             || metadata.typeAsString === 'User' || metadata.typeAsString === 'UserMulti') {
@@ -4396,12 +4423,6 @@ var GridControl = (function (_super) {
             if (metadata.allowMultiple) {
                 var selectedLookupIds = Array.isArray(value) ? value.map(function (entry) { return String(entry); }) : [];
                 var lookupSelectionOrderingEnabled = config.enableSelectionOrdering === true && (metadata.typeAsString === 'Lookup' || metadata.typeAsString === 'LookupMulti');
-                var moveLookupSelection = function (index, offset) {
-                    var nextIds = selectedLookupIds.slice(0);
-                    var movedId = nextIds.splice(index, 1)[0];
-                    nextIds.splice(index + offset, 0, movedId);
-                    _this.updateEditingValue(metadata.internalName, nextIds);
-                };
                 control = (React.createElement("div", { title: metadata.description },
                     React.createElement("div", { className: lookupSelectionOrderingEnabled && config.selectionOrderingLayout === 'sideBySide' ? 'gc-lookup-selection-side-by-side' : undefined },
                         React.createElement("div", null, lookupOptions.map(function (option) { return (React.createElement("label", { key: String(option.id), style: { display: 'block' } },
@@ -4419,19 +4440,7 @@ var GridControl = (function (_super) {
                                 } }),
                             " ",
                             option.text)); })),
-                        lookupSelectionOrderingEnabled && (React.createElement("div", { className: "gc-ordered-lookup" },
-                            selectedLookupIds.length === 0 && React.createElement("div", null, strings.LookupOrderEmpty),
-                            React.createElement("ol", { "aria-label": metadata.title + ' - ' + strings.LookupSelectedItems, "aria-live": "polite" }, selectedLookupIds.map(function (selectedId, index) {
-                                var selectedOption = lookupOptions.filter(function (option) { return String(option.id) === selectedId; })[0];
-                                var selectedText = selectedOption ? selectedOption.text : selectedId;
-                                return React.createElement("li", { key: selectedId },
-                                    React.createElement("div", null,
-                                        React.createElement("span", null, selectedText),
-                                        React.createElement("div", { className: "gc-lookup-order-actions" },
-                                            React.createElement("button", { type: "button", className: _this.getCommandButtonClass(undefined, true), disabled: _this.state.saving || index === 0, title: strings.LookupMoveUp + ': ' + selectedText, "aria-label": strings.LookupMoveUp + ': ' + selectedText, onClick: function () { return moveLookupSelection(index, -1); } }, _this.renderCommandContent('ChevronUp', strings.LookupMoveUp, true)),
-                                            React.createElement("button", { type: "button", className: _this.getCommandButtonClass(undefined, true), disabled: _this.state.saving || index === selectedLookupIds.length - 1, title: strings.LookupMoveDown + ': ' + selectedText, "aria-label": strings.LookupMoveDown + ': ' + selectedText, onClick: function () { return moveLookupSelection(index, 1); } }, _this.renderCommandContent('ChevronDown', strings.LookupMoveDown, true)),
-                                            React.createElement("button", { type: "button", className: _this.getCommandButtonClass(undefined, true), disabled: _this.state.saving, title: strings.LookupRemove + ': ' + selectedText, "aria-label": strings.LookupRemove + ': ' + selectedText, onClick: function () { return _this.updateEditingValue(metadata.internalName, selectedLookupIds.filter(function (id) { return id !== selectedId; })); } }, _this.renderCommandContent('Cancel', strings.LookupRemove, true)))));
-                            })))))));
+                        lookupSelectionOrderingEnabled && this.renderOrderedSelections(metadata, selectedLookupIds, lookupOptions))));
             }
             else {
                 control = (React.createElement("select", { value: String(value || ''), title: metadata.description, onChange: function (ev) { return _this.updateEditingValue(metadata.internalName, ev.currentTarget.value); } },
@@ -4933,14 +4942,20 @@ var GridControl = (function (_super) {
             });
         });
     };
+    GridControl.prototype.hasRowActionColumn = function (isReadOnly) {
+        return this.state.editingItemId >= 0
+            || (!isReadOnly && (this.props.showEdit !== false
+                || (this.props.showAddAttachments !== false && this.hasAttachmentsField())))
+            || (this.props.showHistory !== false && this.props.historyAvailable);
+    };
     GridControl.prototype.renderRowActionCell = function (row, isEditingRow, isReadOnly) {
         var _this = this;
         return (React.createElement("td", { className: "gc-row-actions" },
-            !isReadOnly && (React.createElement("button", { type: "button", className: this.getCommandButtonClass(), disabled: isEditingRow || this.state.deleting, title: strings.RuntimeEdit, "aria-label": strings.RuntimeEdit, onClick: function (ev) {
+            !isReadOnly && this.props.showEdit !== false && (React.createElement("button", { type: "button", className: this.getCommandButtonClass(), disabled: isEditingRow || this.state.deleting, title: strings.RuntimeEdit, "aria-label": strings.RuntimeEdit, onClick: function (ev) {
                     ev.stopPropagation();
                     _this.beginRowEdit(row);
                 } }, this.renderCommandContent('Edit', strings.RuntimeEdit))),
-            !isReadOnly && this.hasAttachmentsField() && (React.createElement("button", { type: "button", className: this.getCommandButtonClass(), disabled: isEditingRow || this.state.deleting || this.state.attachmentUploadingItemId > 0, title: this.state.attachmentUploadingItemId === this.getRowItemId(row) ? strings.RuntimeAttachmentsUploading : strings.RuntimeAttachmentsAdd, "aria-label": this.state.attachmentUploadingItemId === this.getRowItemId(row) ? strings.RuntimeAttachmentsUploading : strings.RuntimeAttachmentsAdd, onClick: function (ev) {
+            !isReadOnly && this.props.showAddAttachments !== false && this.hasAttachmentsField() && (React.createElement("button", { type: "button", className: this.getCommandButtonClass(), disabled: isEditingRow || this.state.deleting || this.state.attachmentUploadingItemId > 0, title: this.state.attachmentUploadingItemId === this.getRowItemId(row) ? strings.RuntimeAttachmentsUploading : strings.RuntimeAttachmentsAdd, "aria-label": this.state.attachmentUploadingItemId === this.getRowItemId(row) ? strings.RuntimeAttachmentsUploading : strings.RuntimeAttachmentsAdd, onClick: function (ev) {
                     ev.stopPropagation();
                     _this.openAttachmentPicker(row);
                 } }, this.renderCommandContent('Attach', this.state.attachmentUploadingItemId === this.getRowItemId(row) ? strings.RuntimeAttachmentsUploading : strings.RuntimeAttachmentsAdd))),
@@ -6170,7 +6185,7 @@ var GridControl = (function (_super) {
         var _this = this;
         var rowItemId = this.getRowItemId(row);
         var isSelected = rowItemId > 0 && rowItemId === this.state.selectedItemId;
-        var showRowActions = !isReadOnly || (this.props.showHistory !== false && this.props.historyAvailable);
+        var showRowActions = this.hasRowActionColumn(isReadOnly);
         var conditionalStyle = this.getConditionalStyleForRow(row, fieldsByKey, conditionalRules);
         if (this.state.editingItemId === rowItemId) {
             return React.cloneElement(this.renderEditingRow(displayFields, row, fieldsByKey, conditionalRules), { key: String(rowItemId) });
@@ -6273,7 +6288,7 @@ var GridControl = (function (_super) {
             return _this.isItemChecked(_this.getRowItemId(row));
         });
         var conditionalRules = this.parseConditionalStyleRules();
-        var showRowActions = !isReadOnly || (this.props.showHistory !== false && this.props.historyAvailable);
+        var showRowActions = this.hasRowActionColumn(isReadOnly);
         var hasActiveFilters = Object.keys(this.state.columnFilters || {}).length > 0;
         var displayFields = this.getDisplayFields();
         var totalColumnCount = displayFields.length

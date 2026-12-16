@@ -242,6 +242,8 @@ var GridControlWebPart = (function (_super) {
             matchingDocumentFolders: this.properties.matchingDocumentFolders === true,
             libraryLoadingMode: this.properties.libraryLoadingMode || (this.properties.matchingDocumentFolders === true ? 'recursive' : 'folder'),
             showAdd: this.properties.showAdd !== false,
+            showEdit: this.properties.showEdit !== false,
+            showAddAttachments: this.properties.showAddAttachments !== false,
             showDelete: this.properties.showDelete !== false,
             showHistory: this.properties.showHistory !== false,
             historyAvailable: this.isSelectedListVersioningEnabled(),
@@ -1297,6 +1299,14 @@ var GridControlWebPart = (function (_super) {
                                 sp_webpart_base_1.PropertyPaneCheckbox('showAdd', {
                                     text: strings.PropShowAddLabel,
                                     checked: this.properties.showAdd !== false
+                                }),
+                                sp_webpart_base_1.PropertyPaneCheckbox('showEdit', {
+                                    text: strings.PropShowEditLabel,
+                                    checked: this.properties.showEdit !== false
+                                }),
+                                sp_webpart_base_1.PropertyPaneCheckbox('showAddAttachments', {
+                                    text: strings.PropShowAddAttachmentsLabel,
+                                    checked: this.properties.showAddAttachments !== false
                                 }),
                                 sp_webpart_base_1.PropertyPaneCheckbox('showDelete', {
                                     text: strings.PropShowDeleteLabel,

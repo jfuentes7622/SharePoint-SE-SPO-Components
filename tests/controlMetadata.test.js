@@ -7,6 +7,7 @@ const vm = require('vm');
 
 let passed = 0;
 let failed = 0;
+const actionSnapshots = [];
 
 function serializeXml(node) {
   function escape(value) {
@@ -31,6 +32,7 @@ async function runProject(project) {
   const document = jsdom.jsdom('<!doctype html><html><body></body></html>');
   const window = document.defaultView;
   const base = path.join(root, 'src', 'webparts', componentName);
+  let renderedElement;
   let strings;
   vm.runInNewContext(fs.readFileSync(path.join(base, 'loc', 'en-us.js'), 'utf8'), {
     define: (dependencies, factory) => { strings = factory(); }
@@ -43,25 +45,36 @@ async function runProject(project) {
     }).outputText;
     const exports = {};
     const imports = {
-      react: React, 'react-dom': {},
+      react: React, 'react-dom': { render(element) { renderedElement = element; } },
       '@microsoft/sp-http': { SPHttpClient: { configurations: { v1: {} } } },
       '@microsoft/sp-webpart-base': { BaseClientSideWebPart: function() {} },
-      '@microsoft/sp-core-library': {},
+      '@microsoft/sp-core-library': { DisplayMode: { Edit: 2 } },
       '@microsoft/sp-component-base/lib/DynamicProperty': {},
-      '@microsoft/sp-webpart-base/lib/propertyPane/propertyPaneFields/propertyPaneCustomField/PropertyPaneCustomField': {},
+      '@microsoft/sp-webpart-base/lib/propertyPane/propertyPaneFields/propertyPaneCustomField/PropertyPaneCustomField': {
+        PropertyPaneCustomField: properties => ({ properties })
+      },
       '@microsoft/sp-webpart-base/lib/propertyPane/propertyPaneFields/propertyPaneCollectionData/PropertyPaneCollectionData': {},
-      '@pnp/spfx-property-controls/lib/PropertyFieldColorPicker': {},
+      '@pnp/spfx-property-controls/lib/PropertyFieldColorPicker': {
+        PropertyFieldColorPicker: (targetProperty, properties) => ({ targetProperty, properties }),
+        PropertyFieldColorPickerStyle: { Inline: 0 }
+      },
       '@pnp/spfx-property-controls/lib/PropertyFieldCollectionData': {},
-      './components/ListControl': {}, './components/GridControl': {},
+      './components/ListControl': {}, './components/GridControl': { GridControl: function GridControlStub() {} },
       './components/ListDesigner': {}, './components/GridDesigner': {},
       './components/PageNavigation': { getPageNavigationTargets: function() { return []; } },
       './DateTime24HourInput': {}, './GridValidation': {}, './GridRichTextEditor': {},
       './ListControl.css': {}, './GridControl.css': {},
       './ListDesigner.css': {}, './GridDesigner.css': {},
-      '../shared/deterministicFullWidth': {}, '../shared/overrideCss': {},
+      '../shared/deterministicFullWidth': { updateResponsiveOptionalFullWidth() {} },
+      '../shared/overrideCss': { applyOverrideCss() {}, PropertyPaneOverrideCss: () => ({}) },
       '../shared/instanceNames': require('./loadInstanceNames')(root),
       '../../../config/package-solution.json': require(path.join(root, 'config', 'package-solution.json'))
     };
+    ['PropertyPaneButton', 'PropertyPaneCheckbox', 'PropertyPaneDropdown', 'PropertyPaneLabel',
+      'PropertyPaneTextField', 'PropertyPaneSlider'].forEach(name => {
+      imports['@microsoft/sp-webpart-base'][name] = (targetProperty, properties) => ({ targetProperty, properties });
+    });
+    imports['@microsoft/sp-webpart-base'].PropertyPaneButtonType = { Normal: 0, Primary: 1 };
     imports[project + 'WebPartStrings'] = strings;
     vm.runInNewContext(output, {
       exports: exports, document: document, window: window,
@@ -192,6 +205,116 @@ async function runProject(project) {
       failed += 1;
       console.error('FAIL ' + project + ': ' + name + ': ' + error.message);
     }
+  }
+
+  if (project === 'GridControl') {
+    await test('web part button settings preserve legacy defaults and forward independent visibility choices', async function() {
+      const page = fixture();
+      const webpart = new WebPart();
+      webpart.context = page.props.context;
+      webpart.context.instanceId = 'grid-actions';
+      webpart.domElement = document.createElement('div');
+      webpart.properties = { listName: 'Items' };
+      webpart._versioningEnabledByListName = { items: true };
+      const keys = ['showRefresh', 'showAdd', 'showEdit', 'showAddAttachments', 'showDelete', 'showHistory'];
+      for (const enabled of [true, false]) {
+        if (!enabled) { keys.forEach(key => { webpart.properties[key] = false; }); }
+        const configuration = webpart.getPropertyPaneConfiguration();
+        const group = configuration.pages.reduce((groups, page) => groups.concat(page.groups), [])
+          .find(group => group.groupName === strings.PropertyGroupButtons);
+        for (const key of keys) {
+          const field = group.groupFields.find(field => field.targetProperty === key);
+          assert(field, key + ' is independently configurable');
+          assert.strictEqual(field.properties.checked, enabled, key);
+        }
+        webpart.render();
+        for (const key of keys) {
+          assert.strictEqual(renderedElement.props[key], enabled, key + ' reaches the runtime without resetting stored false');
+        }
+      }
+    });
+
+    await test('row action visibility removes the whole Actions column and preserves attachment viewing and active edits', async function() {
+      const page = fixture();
+      const c = page.control;
+      await c.loadRows();
+      c.state.hasEditAccess = true;
+      c.state.fieldMetadataByName.attachments = {
+        internalName: 'Attachments', title: 'Attachments', typeAsString: 'Attachments', readOnly: true
+      };
+      c.state.rows[0].Attachments = true;
+      const container = () => {
+        const result = document.createElement('div');
+        result.innerHTML = ReactDomServer.renderToStaticMarkup(c.render());
+        return result;
+      };
+      const labels = result => Array.from(result.querySelectorAll('tbody .gc-row-actions button'), button => button.getAttribute('aria-label'));
+      for (const position of ['beginning', 'end']) {
+        c.props.actionButtonsPosition = position;
+        delete c.props.showEdit; delete c.props.showAddAttachments; delete c.props.showHistory;
+        c.props.historyAvailable = true;
+        assert.deepStrictEqual(labels(container()), [strings.RuntimeEdit, strings.RuntimeAttachmentsAdd, strings.RuntimeHistory]);
+        for (const key of ['showEdit', 'showAddAttachments', 'showHistory']) {
+          c.props[key] = false;
+          const hiddenLabel = { showEdit: strings.RuntimeEdit, showAddAttachments: strings.RuntimeAttachmentsAdd,
+            showHistory: strings.RuntimeHistory }[key];
+          assert(!labels(container()).includes(hiddenLabel), key);
+          c.props[key] = true;
+        }
+        c.props.showEdit = false; c.props.showAddAttachments = false; c.props.showHistory = false;
+        let result = container();
+        assert.strictEqual(result.querySelectorAll('.gc-actions-header, .gc-row-actions').length, 0);
+        assert(result.querySelector('.gc-attachment-count'), 'Attachment viewing is independent of the upload button');
+        assert.strictEqual(result.querySelector('thead tr').children.length, result.querySelector('tbody tr').children.length);
+        actionSnapshots.push('<section><h2>All Row Actions Hidden - ' + position + '</h2>' + result.innerHTML + '</section>');
+        c.state.editingItemId = 0;
+        result = container();
+        assert(result.querySelector('.gc-actions-header'), 'New rows retain their Save/Cancel column');
+        assert(result.querySelector('.gc-new-attachments input[type="file"]'), 'New-item uploads are not hidden');
+        c.state.editingItemId = 1;
+        c.state.editingValues = { Title: 'Keep draft' };
+        result = container();
+        assert(result.querySelector('button[aria-label="' + strings.RuntimeSave + '"]'));
+        assert(result.querySelector('button[aria-label="' + strings.RuntimeCancel + '"]'));
+        assert.strictEqual(result.querySelector('thead tr').children.length, result.querySelector('tr.gc-row-editing').children.length);
+        assert.strictEqual(c.state.editingValues.Title, 'Keep draft');
+        c.state.editingItemId = -1;
+        assert.strictEqual(container().querySelectorAll('.gc-actions-header, .gc-row-actions').length, 0);
+        c.props.showHistory = true;
+        c.props.historyAvailable = false;
+        assert.strictEqual(container().querySelectorAll('.gc-actions-header, .gc-row-actions').length, 0, 'Unavailable history does not leave a blank column');
+        c.props.showAddAttachments = true;
+        const attachmentMetadata = c.state.fieldMetadataByName.attachments;
+        delete c.state.fieldMetadataByName.attachments;
+        assert.strictEqual(container().querySelectorAll('.gc-actions-header, .gc-row-actions').length, 0, 'No upload action on lists without attachments');
+        c.state.fieldMetadataByName.attachments = attachmentMetadata;
+        assert.deepStrictEqual(labels(container()), [strings.RuntimeAttachmentsAdd]);
+        c.state.hasEditAccess = false;
+        assert.strictEqual(container().querySelectorAll('.gc-actions-header, .gc-row-actions').length, 0, 'Visibility cannot bypass edit access');
+        c.props.historyAvailable = true;
+        assert.deepStrictEqual(labels(container()), [strings.RuntimeHistory], 'History remains available to readers');
+        c.state.hasEditAccess = true;
+      }
+      for (const mode of ['text', 'iconText', 'icon']) {
+        Object.assign(c.props, { showEdit: true, showAddAttachments: true, showHistory: false, buttonDisplayMode: mode });
+        actionSnapshots.push('<section><h2>Edit And Attachments - ' + mode + '</h2>' + container().innerHTML + '</section>');
+      }
+    });
+
+    await test('grouped row colspans match visible columns with all row actions hidden', async function() {
+      const page = fixture();
+      const c = page.control;
+      await c.loadRows();
+      Object.assign(c.props, { showEdit: false, showAddAttachments: false, showHistory: false, showDelete: true });
+      c.state.hasEditAccess = true;
+      c.getGridGroupingConfig = () => ({ enabled: true, fields: ['Status'], collapsed: false });
+      const result = document.createElement('div');
+      result.innerHTML = ReactDomServer.renderToStaticMarkup(c.render());
+      assert.strictEqual(result.querySelectorAll('.gc-actions-header, .gc-row-actions').length, 0);
+      const span = result.querySelector('tbody td[colspan]');
+      assert(span, 'Grouped rows are rendered');
+      assert.strictEqual(Number(span.getAttribute('colspan')), result.querySelector('thead tr').children.length);
+    });
   }
 
   for (const noView of [false, true]) {
@@ -562,6 +685,16 @@ async function runProject(project) {
 async function main() {
   await runProject('ListControl');
   await runProject('GridControl');
+  if (process.env.GRID_ACTIONS_HTML && !failed) {
+    const css = fs.readFileSync(path.join(__dirname, '..', 'GridControl', 'src', 'webparts',
+      'gridControl', 'components', 'GridControl.css'), 'utf8');
+    const fabricCss = fs.readFileSync(path.join(__dirname, '..', 'DynamicForms', 'node_modules',
+      'office-ui-fabric-react', 'dist', 'css', 'fabric.css'), 'utf8');
+    const iconCss = fabricCss.match(/@font-face\s*\{[^}]*'FabricMDL2Icons'[^}]*\}|\.ms-Icon(?:--(?:Edit|Attach)::before)?\s*\{[^}]*\}/g).join('\n');
+    fs.writeFileSync(process.env.GRID_ACTIONS_HTML, '<!doctype html><html><head><meta charset="utf-8"><style>'
+      + iconCss + css + 'body{font:14px Segoe UI;padding:24px}section{margin-bottom:24px}</style></head><body>'
+      + actionSnapshots.join('') + '</body></html>');
+  }
   console.log(passed + ' passed, ' + failed + ' failed');
   process.exitCode = failed ? 1 : 0;
 }
