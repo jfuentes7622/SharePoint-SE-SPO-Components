@@ -1,5 +1,8 @@
 declare interface IGridControlWebPartStrings {
   LookupOrderEnable: string;
+  DesignerEnableInNew: string;
+  DesignerEnableInEdit: string;
+  DesignerFieldEnabledHint: string;
   LookupOrderHelp: string;
   LookupOrderLayout: string;
   LookupOrderLayoutStacked: string;

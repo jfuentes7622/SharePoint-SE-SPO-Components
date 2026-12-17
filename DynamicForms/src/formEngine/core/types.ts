@@ -166,6 +166,8 @@ export interface FormField {
   requiredMessage?: string;
   readOnly?: boolean | FilterExpression;
   disabled?: boolean;
+  enableInNew?: boolean;
+  enableInEdit?: boolean;
   onChange?: FieldAction[];
   validation?: ValidationRule[];
   config?: FieldConfig;

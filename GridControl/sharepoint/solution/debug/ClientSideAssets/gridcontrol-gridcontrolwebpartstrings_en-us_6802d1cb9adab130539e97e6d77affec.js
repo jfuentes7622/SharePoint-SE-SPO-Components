@@ -1,6 +1,9 @@
 define([], function() {
   return {
     "LookupOrderEnable": "Enable Selection Ordering",
+    "DesignerEnableInNew": "Enable In New",
+    "DesignerEnableInEdit": "Enable In Edit",
+    "DesignerFieldEnabledHint": "Choose when users can change this field. Disabled fields remain visible and keep their values and defaults. SharePoint-required columns still need a valid value or default.",
     "LookupOrderHelp": "Show selected values in their saved order and use Move Up or Move Down to change that order. Off by default. This changes selection order, not how available choices are sorted.",
     "LookupOrderLayout": "Selected Items Layout",
     "LookupOrderLayoutStacked": "Below Choices (Stacked)",

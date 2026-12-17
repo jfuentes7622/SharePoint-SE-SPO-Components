@@ -104,10 +104,96 @@ function fixture(project, multiChoice = false) {
     .map(item => nodes(item).find(node => node.type === 'span').props.children);
   const action = label => nodes(tree()).find(node => node.type === 'button' && node.props['aria-label'] === label);
   return { c, grid, field, schema, props, metadata, configure, tree, values, setValues, payload, selected, selectedLabels, action,
-    load, base, synchronous, strings, errors, markup: element => server.renderToStaticMarkup(element) };
+    load, base, synchronous, strings, errors, React, markup: element => server.renderToStaticMarkup(element) };
 }
 
 for (const project of ['DynamicForms', 'GridControl']) {
+  test(project + ' applies New/Edit enablement independently and inherits legacy disabled settings', () => {
+    const f = fixture(project, true);
+    f.field.required = true;
+    for (const settings of [{}, { disabled: true }, { enableInNew: false, enableInEdit: true },
+      { enableInNew: true, enableInEdit: false }, { enableInNew: false, enableInEdit: false },
+      { disabled: true, enableInNew: false, enableInEdit: true }]) {
+      delete f.field.disabled; delete f.field.enableInNew; delete f.field.enableInEdit;
+      Object.assign(f.field, settings);
+      f.configure(true);
+      for (const mode of ['new', 'edit']) {
+        f.props.mode = mode;
+        f.c.state.resolvedItemId = mode === 'new' ? 0 : 8;
+        f.c.state.editingItemId = mode === 'new' ? 0 : 8;
+        const setting = mode === 'new' ? settings.enableInNew : settings.enableInEdit;
+        const enabled = setting === undefined ? settings.disabled !== true : setting;
+        f.setValues(['Third', 'First']);
+        if (f.grid) { assert.equal(f.tree() !== null, enabled); }
+        else {
+          assert.ok(nodes(f.tree()).filter(node => node.type === 'input')
+            .every(node => !!node.props.disabled === !enabled));
+          assert.equal(nodes(f.tree()).some(node => node.type === 'button' && !node.props.disabled), enabled);
+        }
+        assert.deepEqual(json(f.values()), ['Third', 'First'], 'Disabling must not clear selections');
+        const payload = json(f.payload());
+        if (f.grid && !enabled) { assert.equal(Object.hasOwn(payload, 'Main'), false); }
+        else { assert.deepEqual(payload.Main, ['Third', 'First']); }
+        f.setValues([]);
+        const errors = f.grid ? f.c.validateEditingValues() : f.c.validateForm(f.schema).fieldErrors;
+        assert.equal(!!errors[f.grid ? 'Main' : 'main'], enabled, 'Required validation follows the active mode');
+      }
+    }
+    f.metadata.readOnly = true; f.field.readOnly = true;
+    f.field.enableInNew = true; f.field.enableInEdit = true;
+    f.configure(true);
+    if (f.grid) { assert.equal(f.tree(), null, 'Mode settings cannot unlock a SharePoint read-only column'); }
+    else { assert.ok(nodes(f.tree()).filter(node => node.type === 'input').every(node => node.props.disabled)); }
+  });
+
+  test(project + ' designer saves and reopens independent mode settings from legacy disabled fields', () => {
+    const f = fixture(project, true);
+    f.field.disabled = true;
+    const Designer = f.load(path.join(f.base, 'components', f.grid ? 'GridDesigner.tsx' : 'FormDesigner.tsx'))[
+      f.grid ? 'GridDesigner' : 'FormDesigner'];
+    let saved;
+    const props = Object.assign({}, f.props, {
+      schema: f.schema, schemaJson: JSON.stringify(f.schema), onSave: value => { saved = JSON.parse(value); },
+      onChange: value => { props.schema = value; }
+    });
+    const d = f.synchronous(new Designer(props));
+    d.state.loading = false; d.state.selectedFieldId = 'main';
+    const editor = () => f.grid ? d.renderFieldEditor() : d.renderFieldEditor(props.schema.steps[0].fields[0]);
+    const toggle = label => {
+      const wrapper = nodes(editor()).find(node => node.type === 'label'
+        && nodes(node).some(child => child.props && [].concat(child.props.children).includes(label)));
+      return nodes(wrapper).find(node => node.type === 'input');
+    };
+    assert.equal(toggle('Enable In New').props.checked, false);
+    assert.equal(toggle('Enable In Edit').props.checked, false);
+    toggle('Enable In Edit').props.onChange({ currentTarget: { checked: true } });
+    assert.equal(toggle('Enable In New').props.checked, false, 'Changing Edit must not enable New');
+    toggle('Enable In New').props.onChange({ currentTarget: { checked: true } });
+    toggle('Enable In New').props.onChange({ currentTarget: { checked: false } });
+    if (f.grid) { d.save(); } else { saved = json(props.schema); }
+    assert.equal(saved.steps[0].fields[0].enableInNew, false);
+    assert.equal(saved.steps[0].fields[0].enableInEdit, true);
+    const reopenedProps = Object.assign({}, props, { schema: saved, schemaJson: JSON.stringify(saved) });
+    const reopened = f.synchronous(new Designer(reopenedProps));
+    reopened.state.loading = false; reopened.state.selectedFieldId = 'main';
+    const reopenedEditor = () => f.grid ? reopened.renderFieldEditor() : reopened.renderFieldEditor(saved.steps[0].fields[0]);
+    const modeLabels = () => nodes(reopenedEditor()).filter(node => node.type === 'label'
+      && nodes(node).some(child => child.props && [].concat(child.props.children).some(text =>
+        text === 'Enable In New' || text === 'Enable In Edit')));
+    const modeInputs = () => modeLabels().map(label => nodes(label).find(node => node.type === 'input'));
+    assert.deepEqual(modeInputs().map(input => input.props.checked), [false, true]);
+    snapshots.push('<section class="mode-settings" id="mode-settings-' + project + '"><h2>' + project + ' - Mode Settings</h2>'
+      + f.markup(f.React.cloneElement(reopenedEditor(), {}, modeLabels())) + '</section>');
+    const reopenedField = f.grid ? reopened.state.fields[0] : saved.steps[0].fields[0];
+    reopenedField.generatedValue = { formula: "'Generated'" };
+    assert.ok(modeInputs().every(input => input.props.disabled && !input.props.checked));
+    delete reopenedField.generatedValue;
+    if (f.grid) {
+      reopened.state.sharePointFields = [{ internalName: 'Main', type: 'MultiChoice', readOnly: true }];
+    } else { reopenedField.readOnly = true; }
+    assert.ok(modeInputs().every(input => input.props.disabled && !input.props.checked));
+  });
+
   test(project + ' defaults to stacked selections and supports side-by-side without changing selection behavior', () => {
     const f = fixture(project);
     const sideBySide = () => nodes(f.tree()).find(node =>
@@ -504,6 +590,55 @@ for (const project of ['DynamicForms', 'GridControl']) {
   });
 }
 
+test('Grid Control initializes the destination mode and displays disabled new-row defaults without writing them', async () => {
+  const f = fixture('GridControl', true);
+  f.field.enableInNew = false; f.field.enableInEdit = true;
+  f.field.defaultValue = ['Second'];
+  f.configure(true);
+  f.c.state.editingItemId = 8;
+  f.c.beginNewRow();
+  assert.equal(f.c.state.editingItemId, 0);
+  assert.deepEqual(json(f.values()), ['Second']);
+  assert.equal(f.tree(), null);
+  const row = () => f.c.renderEditingRow(f.c.state.fields, {}, {}, []);
+  assert.match(f.markup(row()), /gc-read-only-value[^>]*>Second</);
+  assert.equal(Object.hasOwn(f.payload(), 'Main'), false);
+  snapshots.push('<section class="mode-new"><h2>Grid Control - Disabled In New</h2><table><tbody>'
+    + f.markup(row()) + '</tbody></table></section>');
+  await f.c.beginRowEdit({ ID: 8, Main: { results: ['First'] } });
+  assert.equal(f.c.state.editingItemId, 8);
+  assert.deepEqual(json(f.values()), ['First'], 'Edit hydration uses Edit settings even when leaving New mode');
+  assert.ok(f.tree());
+  f.field.enableInNew = true; f.field.enableInEdit = false; f.configure(true);
+  f.c.beginNewRow();
+  assert.deepEqual(json(f.values()), ['Second'], 'New initialization uses New settings even when leaving Edit mode');
+  assert.ok(f.tree());
+  await f.c.beginRowEdit({ ID: 8, Main: { results: ['Third'] } });
+  assert.equal(f.tree(), null);
+  assert.equal(Object.hasOwn(f.payload(), 'Main'), false);
+});
+
+test('Dynamic Forms uses effective Edit transitions without bypassing View, linked or conditional locks', () => {
+  const f = fixture('DynamicForms', true);
+  f.field.enableInNew = false; f.field.enableInEdit = true;
+  f.configure(true);
+  const inputs = () => nodes(f.tree()).filter(node => node.type === 'input');
+  assert.ok(inputs().every(node => node.props.disabled));
+  snapshots.push('<section class="mode-new"><h2>Dynamic Forms - Disabled In New</h2>' + f.markup(f.tree()) + '</section>');
+  f.c.state.resolvedItemId = 8; f.c.state.isPostCreateEditing = true;
+  assert.ok(inputs().every(node => !node.props.disabled), 'A just-created item uses Edit settings');
+  f.props.mode = 'view'; f.c.state.isPostCreateEditing = false;
+  assert.ok(inputs().every(node => node.props.disabled));
+  f.c.state.isViewEditing = true;
+  assert.ok(inputs().every(node => !node.props.disabled), 'Edit from View uses Edit settings');
+  f.props.linkedFieldTarget = 'Main';
+  assert.ok(inputs().every(node => node.props.disabled));
+  f.props.linkedFieldTarget = '';
+  f.schema.conditionalRules = [{ id: 'lock', sourceField: 'main', targetField: 'main', action: 'disable',
+    operator: 'contains', value: 'First', disabled: true }];
+  assert.ok(inputs().every(node => node.props.disabled));
+});
+
 test('Dynamic Forms ordered Choice selections retain exclusive-value locking', () => {
   const f = fixture('DynamicForms', true);
   f.configure(true);
@@ -655,11 +790,13 @@ test.after(() => {
     'sharePointDynamicForm', 'components', 'SharePointDynamicForm.module.css'), 'utf8');
   const gridCss = fs.readFileSync(path.join(__dirname, '..', 'GridControl', 'src', 'webparts',
     'gridControl', 'components', 'GridControl.css'), 'utf8');
+  const gridDesignerCss = fs.readFileSync(path.join(__dirname, '..', 'GridControl', 'src', 'webparts',
+    'gridControl', 'components', 'GridDesigner.css'), 'utf8');
   const fabricCss = fs.readFileSync(path.join(__dirname, '..', 'DynamicForms', 'node_modules',
     'office-ui-fabric-react', 'dist', 'css', 'fabric.css'), 'utf8');
   const iconCss = fabricCss.match(/@font-face\s*\{[^}]*'FabricMDL2Icons'[^}]*\}|\.ms-Icon(?:--(?:ChevronUp|ChevronDown|Cancel)::before)?\s*\{[^}]*\}/g).join('\n');
   fs.writeFileSync(process.env.LOOKUP_ORDER_HTML, '<!doctype html><html><head><meta charset="utf-8"><style>' +
-    iconCss + dynamicCss + gridCss + 'body{font:16px Segoe UI;padding:24px;display:flex;flex-wrap:wrap;align-items:flex-start;gap:24px}' +
+    iconCss + dynamicCss + gridCss + gridDesignerCss + 'body{font:16px Segoe UI;padding:24px;display:flex;flex-wrap:wrap;align-items:flex-start;gap:24px}' +
     'section{max-width:760px;flex-shrink:0}section.layout{width:360px}' +
     'section.narrow{width:240px;border:1px solid #ccc;padding:8px}h2{font-size:18px}' +
     '</style></head><body>' + snapshots.join('') + '</body></html>');

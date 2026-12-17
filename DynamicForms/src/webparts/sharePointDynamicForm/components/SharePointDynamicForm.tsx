@@ -3129,7 +3129,7 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
     }
     for (var i = 0; i < fields.length; i += 1) {
       var field = fields[i];
-      if (field.required !== true || !this.isFieldVisible(field, schema) || field.disabled === true || this.isFieldConditionallyDisabled(field)) {
+      if (field.required !== true || !this.isFieldVisible(field, schema) || !this.isFieldEnabledForMode(field) || this.isFieldConditionallyDisabled(field)) {
         continue;
       }
       var value = values[field.id];
@@ -3590,6 +3590,11 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
     return rules.length > 0 && rules[rules.length - 1].disabled !== false;
   }
 
+  private isFieldEnabledForMode(field: FormField): boolean {
+    var enabled = this.getEffectiveMode() === 'new' ? field.enableInNew : field.enableInEdit;
+    return typeof enabled === 'boolean' ? enabled : field.disabled !== true;
+  }
+
   private renderOrderedSelections(field: FormField, selectedValues: string[], disabled: boolean, options: ISelectOption[] = []): JSX.Element {
     var moveSelection = (index: number, offset: number): void => {
       var nextValues = selectedValues.slice(0);
@@ -3646,7 +3651,7 @@ export class SharePointDynamicFormContainer extends React.Component<SharePointDy
       (field.fieldName && field.fieldName.toLowerCase() === linkedFieldTarget)
     );
     
-    var disabled = effectiveMode === 'view' || field.readOnly === true || field.disabled === true || isLinkedField || this.isFieldConditionallyDisabled(field);
+    var disabled = effectiveMode === 'view' || field.readOnly === true || !this.isFieldEnabledForMode(field) || isLinkedField || this.isFieldConditionallyDisabled(field);
     var errorMessage = generatedError || this.state.fieldErrors[field.id];
     var placeholder = field.config && field.config.placeholder ? field.config.placeholder : undefined;
     var description = this.props.showFieldDescription ? (field.description || (field.config && field.config.helpText) || '') : '';

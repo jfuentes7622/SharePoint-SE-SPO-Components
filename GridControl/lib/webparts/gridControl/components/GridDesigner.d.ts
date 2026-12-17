@@ -38,6 +38,8 @@ export interface IGridDesignerField {
     requiredMessage?: string;
     readOnly?: boolean;
     disabled?: boolean;
+    enableInNew?: boolean;
+    enableInEdit?: boolean;
     defaultValue?: any;
     config?: any;
     validation?: any[];

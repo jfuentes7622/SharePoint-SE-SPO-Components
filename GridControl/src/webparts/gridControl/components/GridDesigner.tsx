@@ -42,6 +42,8 @@ export interface IGridDesignerField {
   requiredMessage?: string;
   readOnly?: boolean;
   disabled?: boolean;
+  enableInNew?: boolean;
+  enableInEdit?: boolean;
   defaultValue?: any;
   config?: any;
   validation?: any[];
@@ -246,6 +248,10 @@ function parseSchemaFields(schemaJson: string): IGridDesignerField[] {
   } catch (_error) {
     return [];
   }
+}
+
+function isFieldEnabled(field: IGridDesignerField, setting: 'enableInNew' | 'enableInEdit'): boolean {
+  return typeof field[setting] === 'boolean' ? field[setting] : field.readOnly !== true && field.disabled !== true;
 }
 
 function parseGrouping(schemaJson: string): IGridGroupingConfig {
@@ -898,7 +904,7 @@ export class GridDesigner extends React.Component<IGridDesignerProps, IGridDesig
               <span>{field.fieldName} · {getTypeLabel(field.type)}</span>
               <div className="gd-chips">
                 {field.required === true && <em>Required</em>}
-                {field.readOnly === true && <em>Read only</em>}
+                {!isFieldEnabled(field, 'enableInNew') && !isFieldEnabled(field, 'enableInEdit') && <em>Read Only</em>}
                 {field.visible === false && <em>Hidden</em>}
               </div>
             </div>
@@ -1043,7 +1049,19 @@ export class GridDesigner extends React.Component<IGridDesignerProps, IGridDesig
         <label>Column width<input type="text" value={field.gridWidth || ''} placeholder="180px or 20%" onChange={(ev) => this.updateSelectedField(function(next) { next.gridWidth = ev.currentTarget.value; })} /></label>
         <label className="gd-check"><input type="checkbox" checked={field.visible !== false} onChange={(ev) => this.updateSelectedField(function(next) { next.visible = ev.currentTarget.checked; })} /> Visible</label>
         <label className="gd-check"><input type="checkbox" checked={field.required === true || field.sharePointRequired === true} disabled={field.sharePointRequired === true} onChange={(ev) => this.updateSelectedField(function(next) { next.required = ev.currentTarget.checked; })} /> {field.sharePointRequired === true ? 'Required by SharePoint' : 'Required'}</label>
-        <label className="gd-check"><input type="checkbox" checked={field.readOnly === true || !!field.generatedValue} disabled={!!field.generatedValue} onChange={(ev) => this.updateSelectedField(function(next) { next.readOnly = ev.currentTarget.checked; })} /> Read only</label>
+        {(['enableInNew', 'enableInEdit'] as Array<'enableInNew' | 'enableInEdit'>).map((setting) => {
+          var source = this.state.sharePointFields.filter(function(candidate) {
+            return candidate.internalName.toLowerCase() === field.fieldName.toLowerCase();
+          })[0];
+          var locked = !!field.generatedValue || !!(source && source.readOnly);
+          return <label key={setting} className="gd-check"><input type="checkbox"
+            checked={!locked && isFieldEnabled(field, setting)} disabled={locked}
+            onChange={(ev) => {
+              var enabled = ev.currentTarget.checked;
+              this.updateSelectedField(function(next) { next[setting] = enabled; });
+            }} /> {setting === 'enableInNew' ? strings.DesignerEnableInNew : strings.DesignerEnableInEdit}</label>;
+        })}
+        <div className="gd-hint">{strings.DesignerFieldEnabledHint}</div>
         {this.renderGeneratedValue(field)}
         {((field.type === 'lookup' && sharePointType === 'lookupmulti')
           || (field.type === 'multiselect' && sharePointType === 'multichoice')) && <div>

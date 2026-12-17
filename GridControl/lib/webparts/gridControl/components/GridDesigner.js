@@ -219,6 +219,9 @@ function parseSchemaFields(schemaJson) {
         return [];
     }
 }
+function isFieldEnabled(field, setting) {
+    return typeof field[setting] === 'boolean' ? field[setting] : field.readOnly !== true && field.disabled !== true;
+}
 function parseGrouping(schemaJson) {
     var defaultGrouping = { field1: '', field2: '', collapsedByDefault: false, showCount: true };
     if (!String(schemaJson || '').trim()) {
@@ -958,7 +961,7 @@ var GridDesigner = (function (_super) {
                         getTypeLabel(field.type)),
                     React.createElement("div", { className: "gd-chips" },
                         field.required === true && React.createElement("em", null, "Required"),
-                        field.readOnly === true && React.createElement("em", null, "Read only"),
+                        !isFieldEnabled(field, 'enableInNew') && !isFieldEnabled(field, 'enableInEdit') && React.createElement("em", null, "Read Only"),
                         field.visible === false && React.createElement("em", null, "Hidden"))),
                 React.createElement("div", { className: "gd-column-actions" },
                     React.createElement("button", { type: "button", title: "Move up", disabled: index === 0, onClick: function (ev) { ev.stopPropagation(); _this.moveField(field.id, -1); } }, "\u2191"),
@@ -1117,9 +1120,20 @@ var GridDesigner = (function (_super) {
                 React.createElement("input", { type: "checkbox", checked: field.required === true || field.sharePointRequired === true, disabled: field.sharePointRequired === true, onChange: function (ev) { return _this.updateSelectedField(function (next) { next.required = ev.currentTarget.checked; }); } }),
                 " ",
                 field.sharePointRequired === true ? 'Required by SharePoint' : 'Required'),
-            React.createElement("label", { className: "gd-check" },
-                React.createElement("input", { type: "checkbox", checked: field.readOnly === true || !!field.generatedValue, disabled: !!field.generatedValue, onChange: function (ev) { return _this.updateSelectedField(function (next) { next.readOnly = ev.currentTarget.checked; }); } }),
-                " Read only"),
+            ['enableInNew', 'enableInEdit'].map(function (setting) {
+                var source = _this.state.sharePointFields.filter(function (candidate) {
+                    return candidate.internalName.toLowerCase() === field.fieldName.toLowerCase();
+                })[0];
+                var locked = !!field.generatedValue || !!(source && source.readOnly);
+                return React.createElement("label", { key: setting, className: "gd-check" },
+                    React.createElement("input", { type: "checkbox", checked: !locked && isFieldEnabled(field, setting), disabled: locked, onChange: function (ev) {
+                            var enabled = ev.currentTarget.checked;
+                            _this.updateSelectedField(function (next) { next[setting] = enabled; });
+                        } }),
+                    " ",
+                    setting === 'enableInNew' ? strings.DesignerEnableInNew : strings.DesignerEnableInEdit);
+            }),
+            React.createElement("div", { className: "gd-hint" }, strings.DesignerFieldEnabledHint),
             this.renderGeneratedValue(field),
             ((field.type === 'lookup' && sharePointType === 'lookupmulti')
                 || (field.type === 'multiselect' && sharePointType === 'multichoice')) && React.createElement("div", null,

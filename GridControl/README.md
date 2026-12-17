@@ -4,13 +4,36 @@ SPFx 1.5.1 editable SharePoint grid for SharePoint Server Subscription Edition.
 
 ## Current Version And Deployment
 
-- npm package: `1.0.140`; SharePoint solution/feature: `1.0.0.140`.
+- npm package: `1.0.141`; SharePoint solution/feature: `1.0.0.141`.
 - Package output: `sharepoint/solution/sps-grid-control.sppkg`.
 
 Use isolated Node 10.24.1 / npm 6.14.12 and the [SPFx 1.5.1 baseline](../docs/SPFx-Version.md).
 Follow [deployment validation](../docs/Deployment.md) for root checks, fresh package
 inspection, central package copies and authorized SE-farm acceptance. Release-specific
 versions below identify when a change was introduced, not the currently installed app.
+
+## Field Enablement By Mode
+
+Solution/feature **1.0.0.141** (npm **1.0.141**) replaces Grid Designer's
+**Read Only** checkbox with **Enable In New** and **Enable In Edit**. For a Status
+column editable only after creation, clear the former and select the latter.
+Disabled cells stay visible/read-only, including configured defaults in a new
+row. Their values are not cleared; existing read-only payload omission and
+validation behavior apply to the active mode. SharePoint-required columns still
+need a valid value/default, and document metadata requirements remain enforced.
+
+Legacy schemas inherit `readOnly`/`disabled` independently for each unset mode.
+An explicit mode setting supersedes the legacy designer flag for that mode;
+SharePoint read-only metadata, generated values and existing permission gates
+remain authoritative. Grid field initialization uses the destination New/Edit
+mode, including when switching directly between row editors. These settings
+do not grant SharePoint permissions or change storage serialization.
+
+Run `node --test tests/lookupOrdering.test.js` from the root with Node 22+
+and both projects' dependencies. On SE/SPO, verify designer save/reopen, legacy
+configurations, both mode combinations, new-row defaults, edit hydration,
+required document metadata and save/reload. Local validation is not deployment
+or authenticated farm acceptance.
 
 ## Independent Row Action Visibility
 

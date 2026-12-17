@@ -160,6 +160,8 @@ interface IGridSchemaField {
   requiredMessage?: string;
   readOnly?: any;
   disabled?: boolean;
+  enableInNew?: boolean;
+  enableInEdit?: boolean;
   defaultValue?: any;
   config?: any;
   validation?: any[];
@@ -3347,7 +3349,7 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
     this.setState({ selectedItemIds: selectedItemIds });
   }
 
-  private getGridFieldMetadata(field: IListFieldDefinition): IGridFieldMetadata | undefined {
+  private getGridFieldMetadata(field: IListFieldDefinition, mode?: 'new' | 'edit'): IGridFieldMetadata | undefined {
     var fieldName = String(field.RealFieldName || field.Name || '').toLowerCase();
     if (fieldName === 'linktitle' || fieldName === 'linktitlenomenu') {
       fieldName = 'title';
@@ -3383,11 +3385,14 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
     var schemaControlType = String(schemaField.type || '').toLowerCase();
     var effectiveType = isCompatibleGridControlType(metadata.typeAsString, schemaControlType)
       ? typeMap[schemaControlType] : metadata.typeAsString;
+    var editingMode = mode || (this.state.editingItemId === 0 ? 'new' : 'edit');
+    var enabled = editingMode === 'new' ? schemaField.enableInNew : schemaField.enableInEdit;
+    var schemaReadOnly = typeof enabled === 'boolean' ? !enabled : schemaField.readOnly === true || schemaField.disabled === true;
     return Object.assign({}, metadata, {
       title: schemaField.label || metadata.title,
       typeAsString: effectiveType,
       required: metadata.required || schemaField.required === true,
-      readOnly: schemaField.readOnly === true || schemaField.disabled === true || metadata.readOnly,
+      readOnly: schemaReadOnly || metadata.readOnly,
       description: metadata.description || schemaField.description || config.helpText,
       choices: sharePointChoices ? metadata.choices
         : (Array.isArray(config.choices) ? config.choices.map(function(choice: any) { return String(choice); }) : metadata.choices),
@@ -3395,8 +3400,8 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
     });
   }
 
-  private isEditableGridField(field: IListFieldDefinition): boolean {
-    var metadata = this.getGridFieldMetadata(field);
+  private isEditableGridField(field: IListFieldDefinition, mode?: 'new' | 'edit'): boolean {
+    var metadata = this.getGridFieldMetadata(field, mode);
     if (!metadata || metadata.readOnly || metadata.hidden) {
       return false;
     }
@@ -3536,8 +3541,8 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
     var loadRequest = this._loadRowsRequestId;
     var fields = this.getEditingFields();
     for (var i = 0; i < fields.length; i += 1) {
-      var metadata = this.getGridFieldMetadata(fields[i]);
-      if (metadata && this.isEditableGridField(fields[i])) {
+      var metadata = this.getGridFieldMetadata(fields[i], 'edit');
+      if (metadata && this.isEditableGridField(fields[i], 'edit')) {
         var rawValue = this.getRowFieldValue(row, fields[i]);
         if (metadata.typeAsString === 'Lookup' || metadata.typeAsString === 'LookupMulti'
           || metadata.typeAsString === 'User' || metadata.typeAsString === 'UserMulti') {
@@ -3596,9 +3601,10 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
     this._generatedEditRequest += 1;
     var fields = this.getEditingFields();
     for (var i = 0; i < fields.length; i += 1) {
-      var metadata = this.getGridFieldMetadata(fields[i]);
-      if (metadata && (this.isEditableGridField(fields[i]) || this.isDocumentLibrary() && metadata.required)) {
-        var schemaField = this.getGridSchemaField(metadata.internalName);
+      var metadata = this.getGridFieldMetadata(fields[i], 'new');
+      var schemaField = metadata && this.getGridSchemaField(metadata.internalName);
+      if (metadata && (this.isEditableGridField(fields[i], 'new') || this.isDocumentLibrary() && metadata.required
+        || schemaField && (typeof schemaField.enableInNew === 'boolean' || typeof schemaField.enableInEdit === 'boolean'))) {
         var initial = schemaField && schemaField.defaultValue !== undefined ? schemaField.defaultValue
           : this.isDocumentLibrary() && metadata.defaultValue !== undefined ? metadata.defaultValue
             : metadata.typeAsString === 'Boolean' ? false : metadata.typeAsString === 'MultiChoice' ? [] : '';
@@ -4378,7 +4384,7 @@ export class GridControl extends React.Component<IGridControlProps, IGridControl
           );
           return (
             <td key={field.Name} style={cellStyle}>
-              {editor || (isNew || !readOnlyMarkup ? null : (
+              {editor || (!readOnlyMarkup ? null : (
                 <span className="gc-read-only-value" title={strings.RuntimeReadOnlyCell} dangerouslySetInnerHTML={readOnlyMarkup} />
               ))}
             </td>

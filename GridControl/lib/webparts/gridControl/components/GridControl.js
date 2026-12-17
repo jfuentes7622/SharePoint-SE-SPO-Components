@@ -3338,7 +3338,7 @@ var GridControl = (function (_super) {
         }
         this.setState({ selectedItemIds: selectedItemIds });
     };
-    GridControl.prototype.getGridFieldMetadata = function (field) {
+    GridControl.prototype.getGridFieldMetadata = function (field, mode) {
         var fieldName = String(field.RealFieldName || field.Name || '').toLowerCase();
         if (fieldName === 'linktitle' || fieldName === 'linktitlenomenu') {
             fieldName = 'title';
@@ -3373,19 +3373,22 @@ var GridControl = (function (_super) {
         var schemaControlType = String(schemaField.type || '').toLowerCase();
         var effectiveType = isCompatibleGridControlType(metadata.typeAsString, schemaControlType)
             ? typeMap[schemaControlType] : metadata.typeAsString;
+        var editingMode = mode || (this.state.editingItemId === 0 ? 'new' : 'edit');
+        var enabled = editingMode === 'new' ? schemaField.enableInNew : schemaField.enableInEdit;
+        var schemaReadOnly = typeof enabled === 'boolean' ? !enabled : schemaField.readOnly === true || schemaField.disabled === true;
         return Object.assign({}, metadata, {
             title: schemaField.label || metadata.title,
             typeAsString: effectiveType,
             required: metadata.required || schemaField.required === true,
-            readOnly: schemaField.readOnly === true || schemaField.disabled === true || metadata.readOnly,
+            readOnly: schemaReadOnly || metadata.readOnly,
             description: metadata.description || schemaField.description || config.helpText,
             choices: sharePointChoices ? metadata.choices
                 : (Array.isArray(config.choices) ? config.choices.map(function (choice) { return String(choice); }) : metadata.choices),
             displayFormat: schemaField.type === 'datetime' ? displayFormat : metadata.displayFormat
         });
     };
-    GridControl.prototype.isEditableGridField = function (field) {
-        var metadata = this.getGridFieldMetadata(field);
+    GridControl.prototype.isEditableGridField = function (field, mode) {
+        var metadata = this.getGridFieldMetadata(field, mode);
         if (!metadata || metadata.readOnly || metadata.hidden) {
             return false;
         }
@@ -3541,8 +3544,8 @@ var GridControl = (function (_super) {
                         loadRequest = this._loadRowsRequestId;
                         fields = this.getEditingFields();
                         for (i = 0; i < fields.length; i += 1) {
-                            metadata = this.getGridFieldMetadata(fields[i]);
-                            if (metadata && this.isEditableGridField(fields[i])) {
+                            metadata = this.getGridFieldMetadata(fields[i], 'edit');
+                            if (metadata && this.isEditableGridField(fields[i], 'edit')) {
                                 rawValue = this.getRowFieldValue(row, fields[i]);
                                 if (metadata.typeAsString === 'Lookup' || metadata.typeAsString === 'LookupMulti'
                                     || metadata.typeAsString === 'User' || metadata.typeAsString === 'UserMulti') {
@@ -3625,9 +3628,10 @@ var GridControl = (function (_super) {
         this._generatedEditRequest += 1;
         var fields = this.getEditingFields();
         for (var i = 0; i < fields.length; i += 1) {
-            var metadata = this.getGridFieldMetadata(fields[i]);
-            if (metadata && (this.isEditableGridField(fields[i]) || this.isDocumentLibrary() && metadata.required)) {
-                var schemaField = this.getGridSchemaField(metadata.internalName);
+            var metadata = this.getGridFieldMetadata(fields[i], 'new');
+            var schemaField = metadata && this.getGridSchemaField(metadata.internalName);
+            if (metadata && (this.isEditableGridField(fields[i], 'new') || this.isDocumentLibrary() && metadata.required
+                || schemaField && (typeof schemaField.enableInNew === 'boolean' || typeof schemaField.enableInEdit === 'boolean'))) {
                 var initial = schemaField && schemaField.defaultValue !== undefined ? schemaField.defaultValue
                     : this.isDocumentLibrary() && metadata.defaultValue !== undefined ? metadata.defaultValue
                         : metadata.typeAsString === 'Boolean' ? false : metadata.typeAsString === 'MultiChoice' ? [] : '';
@@ -4505,7 +4509,7 @@ var GridControl = (function (_super) {
                 var fieldKey = _this.getFieldKey(field);
                 var columnStyle = conditionalStyle.columnStylesByFieldKey[fieldKey] || {};
                 var cellStyle = mergeStyleObjects(mergeStyleObjects(conditionalStyle.rowStyle, columnStyle), _this.getConfiguredColumnStyle(field));
-                return (React.createElement("td", { key: field.Name, style: cellStyle }, editor || (isNew || !readOnlyMarkup ? null : (React.createElement("span", { className: "gc-read-only-value", title: strings.RuntimeReadOnlyCell, dangerouslySetInnerHTML: readOnlyMarkup })))));
+                return (React.createElement("td", { key: field.Name, style: cellStyle }, editor || (!readOnlyMarkup ? null : (React.createElement("span", { className: "gc-read-only-value", title: strings.RuntimeReadOnlyCell, dangerouslySetInnerHTML: readOnlyMarkup })))));
             }),
             this.props.actionButtonsPosition !== 'beginning' && actions));
     };

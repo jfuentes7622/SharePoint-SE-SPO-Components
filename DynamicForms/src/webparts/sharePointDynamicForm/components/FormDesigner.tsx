@@ -2137,18 +2137,23 @@ export class FormDesigner extends React.Component<FormDesignerProps, FormDesigne
             <span>{strings.DesignerShowStep}</span>
           </label>
 
-          <label className={styles.designerCheckboxRow}>
-            <input
-              type="checkbox"
-              checked={field.disabled !== true && !field.generatedValue}
-              disabled={!!field.generatedValue}
-              onChange={(ev) => this.updateSelectedField(function(nextField) {
-                nextField.disabled = !ev.currentTarget.checked;
-                return nextField;
-              })}
-            />
-            <span>{strings.PropertyPanelFieldEnabled}</span>
-          </label>
+          {(['enableInNew', 'enableInEdit'] as Array<'enableInNew' | 'enableInEdit'>).map((setting) => (
+            <label key={setting} className={styles.designerCheckboxRow}>
+              <input
+                type="checkbox"
+                checked={!field.generatedValue && field.readOnly !== true && (typeof field[setting] === 'boolean' ? field[setting] : field.disabled !== true)}
+                disabled={!!field.generatedValue || field.readOnly === true}
+                onChange={(ev) => {
+                  var enabled = ev.currentTarget.checked;
+                  this.updateSelectedField(function(nextField) {
+                    nextField[setting] = enabled;
+                    return nextField;
+                  });
+                }}
+              />
+              <span>{setting === 'enableInNew' ? strings.PropertyPanelFieldEnableInNew : strings.PropertyPanelFieldEnableInEdit}</span>
+            </label>
+          ))}
           <div className={styles.designerPanelHint}>{strings.PropertyPanelFieldEnabledHint}</div>
 
           <label className={styles.designerFormLabel}>{strings.PropertyPanelHelpText}</label>

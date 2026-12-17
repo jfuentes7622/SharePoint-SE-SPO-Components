@@ -2,7 +2,7 @@
 
 ## Current Version And Deployment
 
-- npm package: `1.0.60`; SharePoint solution/feature: `1.0.0.130`.
+- npm package: `1.0.61`; SharePoint solution/feature: `1.0.0.131`.
 - Package output: `sharepoint/solution/sps-dynamic-form.sppkg`.
 
 Use isolated Node 10.24.1 / npm 6.14.12 and the [SPFx 1.5.1 baseline](../docs/SPFx-Version.md).
@@ -24,6 +24,29 @@ engine modules no longer present in this project and use test configuration
 unsupported by TypeScript 2.4. Those engine suites are not claimed as coverage.
 The separate Node 22+ UI regressions and test-farm acceptance below remain
 necessary.
+
+## Field Enablement By Mode
+
+Solution/feature **1.0.0.131** (npm **1.0.61**) replaces the designer's
+**Enabled** checkbox with independent **Enable In New** and **Enable In Edit**
+settings. For a Status field that users should only change after creation,
+clear **Enable In New** and select **Enable In Edit**, leaving the field visible.
+New-item defaults and existing values are preserved; the existing submit
+serialization is unchanged. Client-side required validation follows the active
+mode. SharePoint-required columns still need a valid value/default.
+
+Existing schemas without `enableInNew`/`enableInEdit` inherit their legacy
+`disabled` setting separately for each mode. An explicit mode setting supersedes
+that legacy flag only in that mode. View mode, read-only/generated fields,
+linked fields and conditional disabling remain protected. Post-create editing
+and Edit from View use the effective Edit mode. These are client UI settings,
+not SharePoint permissions.
+
+Run `node --test tests/lookupOrdering.test.js` from the repository root with
+Node 22+ and both projects' dependencies. On SE/SPO, save/reopen the designer,
+verify all New/Edit combinations and legacy schemas, and create/save/reload a
+visible Status field with New disabled and Edit enabled. Local tests and package
+inspection do not establish deployment or authenticated farm acceptance.
 
 ## Multi-Select Choice Ordering
 

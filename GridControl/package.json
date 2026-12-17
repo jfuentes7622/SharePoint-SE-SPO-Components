@@ -1,6 +1,6 @@
 {
   "name": "grid-control-se",
-  "version": "1.0.140",
+  "version": "1.0.141",
   "author": "Jose Fuentes <josefuentes@modulusse.com>",
   "private": true,
   "main": "lib/index.js",

@@ -327,6 +327,8 @@ declare interface ISharePointDynamicFormWebPartStrings {
   PropertyPanelFieldRequiredMessage: string;
   PropertyPanelFieldRequiredMessagePlaceholder: string;
   PropertyPanelFieldEnabled: string;
+  PropertyPanelFieldEnableInNew: string;
+  PropertyPanelFieldEnableInEdit: string;
   PropertyPanelFieldEnabledHint: string;
   PropertyPanelFieldMaxLength: string;
   PropertyPanelFieldChoices: string;

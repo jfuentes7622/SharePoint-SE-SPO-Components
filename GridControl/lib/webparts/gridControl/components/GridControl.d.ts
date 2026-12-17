@@ -369,8 +369,8 @@ export declare class GridControl extends React.Component<IGridControlProps, IGri
     private isItemChecked(itemId);
     private toggleItemChecked(itemId);
     private toggleVisibleItemsChecked(rows);
-    private getGridFieldMetadata(field);
-    private isEditableGridField(field);
+    private getGridFieldMetadata(field, mode?);
+    private isEditableGridField(field, mode?);
     private getRequiredDocumentFields(metadataByName?);
     private getEditingFields();
     private isRequiredValueMissing(value);
